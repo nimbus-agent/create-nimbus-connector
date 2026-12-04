@@ -140,12 +140,24 @@ function snapshot(dir: string, rel = "", out = new Map<string, string>()): Map<s
   return out;
 }
 
+/**
+ * UTF-16 code-unit order, the order a bare `.sort()` gives, spelled out. `localeCompare` would
+ * reorder names that differ by case or punctuation (`zz-a` against `zz_a`, `Z` against `a`), and
+ * both lists this sorts are order-sensitive: the fixture order is the generation order, which
+ * decides which fixture gets the `<id>-gen` fallback and the order the printed count edits build
+ * on each other, and the edited-file list is printed in a PASS line.
+ */
+function byCodeUnit(a: string, b: string): number {
+  if (a < b) return -1;
+  return a > b ? 1 : 0;
+}
+
 /** Every fixture spec, raw (to be written back with only name/title changed) and parsed. */
-function readFixtures(): { raw: Record<string, unknown>; spec: ConnectorSpec }[] {
+function readFixtures(): Fixture[] {
   const dir = join(repoRoot, "fixtures");
   return readdirSync(dir)
     .filter((f) => f.endsWith(".spec.json"))
-    .sort()
+    .sort(byCodeUnit)
     .map((f) => {
       const raw = JSON.parse(readFileSync(join(dir, f), "utf8")) as Record<string, unknown>;
       return { raw, spec: parseSpec(raw) };
@@ -158,7 +170,7 @@ function readFixtures(): { raw: Record<string, unknown>; spec: ConnectorSpec }[]
  * the mode the audit sets. Imports are by absolute path, so each module resolves its own imports
  * from the copy's node_modules.
  */
-async function checkToolNames(copy: string, planned: { spec: ConnectorSpec; id: string }[]) {
+async function checkToolNames(copy: string, planned: readonly Planned[]) {
   const mode = (await import(pathToFileURL(join(copy, "shared", "connector-mode.ts")).href)) as {
     setConnectorMode?: (m: string) => void;
     resetConnectorModeForTests?: () => void;
@@ -180,14 +192,21 @@ async function checkToolNames(copy: string, planned: { spec: ConnectorSpec; id: 
   resetConnectorModeForTests();
   setConnectorMode("gateway");
   try {
-    for (const { spec, id } of planned) {
-      const toolsPath = join(copy, "connectors", id, "src", "tools.ts");
+    // Every import starts at once: each module only evaluates under the mode set above, and the
+    // capture below — the part that touches shared state — stays one connector at a time, in plan
+    // order, so notes and failures keep their order.
+    const toolsPaths = planned.map(({ id }) => join(copy, "connectors", id, "src", "tools.ts"));
+    const mods = await Promise.all(
+      toolsPaths.map(async (p) => (await import(pathToFileURL(p).href)) as Record<string, unknown>),
+    );
+    for (const [i, { spec, id }] of planned.entries()) {
+      const toolsPath = toolsPaths[i] as string;
+      const mod = mods[i] as Record<string, unknown>;
       const namesConst = toolNamesConst(spec);
       const registerName = registerToolsFn(spec);
       for (const r of auditSkipReasons(readFileSync(toolsPath, "utf8"), namesConst, registerName)) {
         notes.push(`NOTE  audit:tool-names would skip ${id}: ${r}`);
       }
-      const mod = (await import(pathToFileURL(toolsPath).href)) as Record<string, unknown>;
       const register = mod[registerName];
       if (typeof register !== "function") {
         failures.push(`${id}: tools.ts exports no function ${registerName}`);
@@ -234,12 +253,144 @@ function sourceRoot(argv: readonly string[]): string {
   return source;
 }
 
+type Fixture = { raw: Record<string, unknown>; spec: ConnectorSpec };
+type Planned = { spec: ConnectorSpec; id: string };
+
+/**
+ * Copy the source checkout to `copy` without node_modules or .git. The target's biome.json enables
+ * git VCS integration (it reads .gitignore through it), and `.git` is not copied, so an empty
+ * repository restores that without carrying any history.
+ */
+function copyCheckout(source: string, copy: string): void {
+  cpSync(source, copy, {
+    recursive: true,
+    filter: (src) => {
+      const name = basename(src);
+      return name !== "node_modules" && name !== ".git";
+    },
+  });
+  const init = run(["git", "init", "-q"], copy);
+  if (!init.ok) fail("git init (the copy)", init.output);
+}
+
+/** The connector directories the copy already holds, which the plan must not reuse. */
+function existingConnectors(copy: string): Set<string> {
+  return new Set(
+    readdirSync(join(copy, "connectors"), { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .map((e) => e.name),
+  );
+}
+
+/**
+ * Generate one planned fixture into the copy through the real CLI, then apply exactly what the CLI
+ * printed, as an author following it would. Returns the printed edits it applied.
+ */
+function generateOne(
+  copy: string,
+  specDir: string,
+  raw: Record<string, unknown>,
+  { spec, id }: Planned,
+): PrintedEdit[] {
+  const pkgPath = join(copy, "package.json");
+  // Written from the fixture's own JSON with only name and title replaced, so the CLI parses
+  // exactly what an author's file would hold rather than this process's parsed form of it.
+  const specPath = join(specDir, `${id}.spec.json`);
+  writeFileSync(specPath, JSON.stringify({ ...raw, name: id, title: spec.title }, null, 2));
+  const gen = run(["bun", cli, "--spec", specPath], copy);
+  if (!gen.ok) fail(`generate ${id}`, gen.output);
+  // The CLI chose the path and edited exports itself; confirm it did both where the gate
+  // expects, so a CLI that wrote somewhere else cannot leave the check below checking nothing.
+  if (!existsSync(join(copy, "connectors", id, "src", "tools.ts"))) {
+    fail(`generate ${id}`, `connectors/${id}/src/tools.ts was not written\n${gen.output}`);
+  }
+  const after = exportKeys(JSON.parse(readFileSync(pkgPath, "utf8")));
+  if (!after.has(`./${id}`)) {
+    fail(`generate ${id}`, `package.json exports has no "./${id}"\n${gen.output}`);
+  }
+  // Apply exactly what the CLI printed before the next fixture: the CLI computes each edit from
+  // the copy as it stands, so the next builds on it.
+  let steps: ReturnType<typeof parseNextSteps>;
+  try {
+    steps = parseNextSteps(gen.output);
+  } catch (err) {
+    fail(`next steps printed for ${id}`, `${(err as Error).message}\n${gen.output}`);
+  }
+  if (steps.manual.length > 0) {
+    fail(`next steps printed for ${id}`, `printed as manual:\n${steps.manual.join("\n")}`);
+  }
+  if (steps.edits.length === 0) fail(`next steps printed for ${id}`, `none\n${gen.output}`);
+  // The CLI under test prints these, so it must not choose what they may touch: each is
+  // checked against what next-steps computes for this spec from the copy as it stands now.
+  const want = planNextSteps(spec, (rel) => readOrUndefined(join(copy, rel)), biomeFormatTs);
+  if (want.manual.length > 0) {
+    fail(`next steps for ${id}`, `next-steps computes manual steps:\n${want.manual.join("\n")}`);
+  }
+  const refused = refusedEdits(steps.edits, want.edits);
+  if (refused.length > 0) fail(`next steps printed for ${id}`, refused.join("\n"));
+  const files = new Map(steps.edits.map((e) => [e.file, readFileSync(join(copy, e.file), "utf8")]));
+  let edited: Map<string, string>;
+  try {
+    edited = applyEdits(files, steps.edits);
+  } catch (err) {
+    fail(`next steps printed for ${id}`, (err as Error).message);
+  }
+  for (const [rel, text] of edited) writeFileSync(join(copy, rel), text, "utf8");
+  return steps.edits;
+}
+
+/**
+ * The copy may differ from the source only by what the CLI wrote and what it printed. The
+ * expected content of each printed-step file is recomputed from the SOURCE, not read back from
+ * the copy, so an edit that landed anywhere but where it was printed is caught.
+ */
+function checkDrift(
+  before: ReadonlyMap<string, string>,
+  copy: string,
+  planned: readonly Planned[],
+  editedFiles: readonly string[],
+  printed: readonly PrintedEdit[],
+): void {
+  const expected = applyEdits(
+    new Map(editedFiles.map((f) => [f, before.get(f) as string])),
+    printed,
+  );
+  const drift = [
+    ...unexpectedChanges(before, snapshot(copy), {
+      generated: planned.map((p) => p.id),
+      expected,
+    }),
+    ...exportsOnlyAdded(
+      JSON.parse(before.get("package.json") as string),
+      JSON.parse(readFileSync(join(copy, "package.json"), "utf8")),
+      planned.map((p) => p.id),
+    ),
+  ];
+  if (drift.length > 0)
+    fail("copy differs only by the generation and the printed steps", drift.join("\n"));
+}
+
+/** `bun install --frozen-lockfile`, then each step of the copy's `check`, in order. */
+function runCheck(copy: string, steps: readonly string[]): string[] {
+  const passed: string[] = [];
+  const install = run(["bun", "install", "--frozen-lockfile"], copy);
+  if (!install.ok) fail("bun install --frozen-lockfile", install.output);
+  passed.push("bun install --frozen-lockfile");
+  for (const step of steps) {
+    console.log(`$ bun run ${step}`);
+    const r = run(["bun", "run", step], copy);
+    if (!r.ok) fail(step, r.output);
+    passed.push(step);
+  }
+  return passed;
+}
+
 /** Copy, generate, apply the printed steps, install, check. Returns PASS lines and steps run. */
 async function gate(
   source: string,
   before: ReadonlyMap<string, string>,
 ): Promise<{ passed: string[]; steps: string[] }> {
-  const fixtures = readFixtures();
+  const fixtures: Fixture[] = readFixtures();
   // The expected WRITES entry is Biome-formatted, as the CLI formats it.
   await initFormatter();
   const tmp = mkdtempSync(join(tmpdir(), "cnc-acceptance-"));
@@ -248,122 +399,29 @@ async function gate(
   const passed: string[] = [];
 
   try {
-    cpSync(source, copy, {
-      recursive: true,
-      filter: (src) => {
-        const name = basename(src);
-        return name !== "node_modules" && name !== ".git";
-      },
-    });
-    // The target's biome.json enables git VCS integration (it reads .gitignore through it), and
-    // `.git` was not copied. An empty repository restores that without carrying any history.
-    const init = run(["git", "init", "-q"], copy);
-    if (!init.ok) fail("git init (the copy)", init.output);
+    copyCheckout(source, copy);
     mkdirSync(specDir);
 
-    const pkgPath = join(copy, "package.json");
-    const pkg: unknown = JSON.parse(readFileSync(pkgPath, "utf8"));
+    const pkg: unknown = JSON.parse(readFileSync(join(copy, "package.json"), "utf8"));
     const steps = checkSteps(pkg);
-    const existing = new Set(
-      readdirSync(join(copy, "connectors"), { withFileTypes: true })
-        .filter((e) => e.isDirectory())
-        .map((e) => e.name),
-    );
     const planned = planFixtures(
-      existing,
+      existingConnectors(copy),
       exportKeys(pkg),
       fixtures.map((f) => f.spec),
     );
 
     const printed: PrintedEdit[] = [];
-    for (const [i, { spec, id }] of planned.entries()) {
-      // Written from the fixture's own JSON with only name and title replaced, so the CLI parses
-      // exactly what an author's file would hold rather than this process's parsed form of it.
-      const raw = (fixtures[i] as { raw: Record<string, unknown> }).raw;
-      const specPath = join(specDir, `${id}.spec.json`);
-      writeFileSync(specPath, JSON.stringify({ ...raw, name: id, title: spec.title }, null, 2));
-      const gen = run(["bun", cli, "--spec", specPath], copy);
-      if (!gen.ok) fail(`generate ${id}`, gen.output);
-      // The CLI chose the path and edited exports itself; confirm it did both where the gate
-      // expects, so a CLI that wrote somewhere else cannot leave the check below checking nothing.
-      if (!existsSync(join(copy, "connectors", id, "src", "tools.ts"))) {
-        fail(`generate ${id}`, `connectors/${id}/src/tools.ts was not written\n${gen.output}`);
-      }
-      const after = exportKeys(JSON.parse(readFileSync(pkgPath, "utf8")));
-      if (!after.has(`./${id}`)) {
-        fail(`generate ${id}`, `package.json exports has no "./${id}"\n${gen.output}`);
-      }
-      // Apply exactly what the CLI printed, as an author following it would, before the next
-      // fixture: the CLI computes each edit from the copy as it stands, so the next builds on it.
-      let steps: ReturnType<typeof parseNextSteps>;
-      try {
-        steps = parseNextSteps(gen.output);
-      } catch (err) {
-        fail(`next steps printed for ${id}`, `${(err as Error).message}\n${gen.output}`);
-      }
-      if (steps.manual.length > 0) {
-        fail(`next steps printed for ${id}`, `printed as manual:\n${steps.manual.join("\n")}`);
-      }
-      if (steps.edits.length === 0) fail(`next steps printed for ${id}`, `none\n${gen.output}`);
-      // The CLI under test prints these, so it must not choose what they may touch: each is
-      // checked against what next-steps computes for this spec from the copy as it stands now.
-      const want = planNextSteps(spec, (rel) => readOrUndefined(join(copy, rel)), biomeFormatTs);
-      if (want.manual.length > 0) {
-        fail(
-          `next steps for ${id}`,
-          `next-steps computes manual steps:\n${want.manual.join("\n")}`,
-        );
-      }
-      const refused = refusedEdits(steps.edits, want.edits);
-      if (refused.length > 0) fail(`next steps printed for ${id}`, refused.join("\n"));
-      const files = new Map(
-        steps.edits.map((e) => [e.file, readFileSync(join(copy, e.file), "utf8")]),
-      );
-      let edited: Map<string, string>;
-      try {
-        edited = applyEdits(files, steps.edits);
-      } catch (err) {
-        fail(`next steps printed for ${id}`, (err as Error).message);
-      }
-      for (const [rel, text] of edited) writeFileSync(join(copy, rel), text, "utf8");
-      printed.push(...steps.edits);
+    for (const [i, p] of planned.entries()) {
+      printed.push(...generateOne(copy, specDir, (fixtures[i] as Fixture).raw, p));
     }
     passed.push(`generate ${planned.length} fixtures (${planned.map((p) => p.id).join(", ")})`);
-    const editedFiles = [...new Set(printed.map((e) => e.file))].sort();
+    const editedFiles = [...new Set(printed.map((e) => e.file))].sort(byCodeUnit);
     passed.push(`apply the ${printed.length} edits the CLI printed, to ${editedFiles.join(", ")}`);
 
-    // The copy may differ from the source only by what the CLI wrote and what it printed. The
-    // expected content of each printed-step file is recomputed from the SOURCE, not read back from
-    // the copy, so an edit that landed anywhere but where it was printed is caught.
-    const expected = applyEdits(
-      new Map(editedFiles.map((f) => [f, before.get(f) as string])),
-      printed,
-    );
-    const drift = [
-      ...unexpectedChanges(before, snapshot(copy), {
-        generated: planned.map((p) => p.id),
-        expected,
-      }),
-      ...exportsOnlyAdded(
-        JSON.parse(before.get("package.json") as string),
-        JSON.parse(readFileSync(pkgPath, "utf8")),
-        planned.map((p) => p.id),
-      ),
-    ];
-    if (drift.length > 0)
-      fail("copy differs only by the generation and the printed steps", drift.join("\n"));
+    checkDrift(before, copy, planned, editedFiles, printed);
     passed.push("copy differs from the source only by the generation and the printed steps");
 
-    const install = run(["bun", "install", "--frozen-lockfile"], copy);
-    if (!install.ok) fail("bun install --frozen-lockfile", install.output);
-    passed.push("bun install --frozen-lockfile");
-
-    for (const step of steps) {
-      console.log(`$ bun run ${step}`);
-      const r = run(["bun", "run", step], copy);
-      if (!r.ok) fail(step, r.output);
-      passed.push(step);
-    }
+    passed.push(...runCheck(copy, steps));
 
     const names = await checkToolNames(copy, planned);
     for (const n of names.notes) console.log(n);
@@ -384,6 +442,26 @@ async function gate(
   }
 }
 
+/**
+ * What the run did to the source checkout: its git status, when it is a repository, and every
+ * file against the snapshot taken before. Empty when the checkout is untouched.
+ */
+function touchedSource(
+  source: string,
+  statusBefore: string | undefined,
+  before: ReadonlyMap<string, string>,
+): string[] {
+  const touched: string[] = [];
+  if (gitStatus(source) !== statusBefore) touched.push(`git status changed in ${source}`);
+  const after = snapshot(source);
+  const moved = [...new Set([...before.keys(), ...after.keys()])].filter(
+    (rel) => before.get(rel) !== after.get(rel),
+  );
+  if (moved.length > 0)
+    touched.push(`files changed in ${source}: ${moved.slice(0, 20).join(", ")}`);
+  return touched;
+}
+
 async function main(argv: readonly string[]): Promise<void> {
   const source = sourceRoot(argv);
   // Two records of the source: its git status when it is a repository, and always a snapshot of
@@ -402,14 +480,7 @@ async function main(argv: readonly string[]): Promise<void> {
 
   // Checked on every outcome, a crash included: a gate that wrote the author's tree is broken
   // whatever it reports.
-  const touched: string[] = [];
-  if (gitStatus(source) !== statusBefore) touched.push(`git status changed in ${source}`);
-  const after = snapshot(source);
-  const moved = [...new Set([...before.keys(), ...after.keys()])].filter(
-    (rel) => before.get(rel) !== after.get(rel),
-  );
-  if (moved.length > 0)
-    touched.push(`files changed in ${source}: ${moved.slice(0, 20).join(", ")}`);
+  const touched = touchedSource(source, statusBefore, before);
   if (thrown !== undefined) {
     if (touched.length > 0) console.error(`\nFAIL  checkout untouched\n${touched.join("\n")}`);
     throw thrown.err;

@@ -166,26 +166,41 @@ export function unexpectedChanges(
   const problems: string[] = [];
   for (const [rel, text] of after) {
     if (rel === "package.json") continue;
-    if (generatedDir(rel)) {
-      if (before.has(rel)) {
-        problems.push(`${rel} existed in the source, inside a generated connector`);
-      }
-      continue;
-    }
-    const want = opts.expected.get(rel) ?? before.get(rel);
-    if (want === undefined) problems.push(`${rel} added`);
-    else if (want !== text) {
-      problems.push(
-        opts.expected.has(rel)
-          ? `${rel} is not its printed edits applied to the source`
-          : `${rel} changed`,
-      );
-    }
+    const problem = generatedDir(rel)
+      ? generatedFileProblem(rel, before)
+      : sourceFileProblem(rel, text, before, opts.expected);
+    if (problem !== undefined) problems.push(problem);
   }
   for (const rel of before.keys()) {
     if (!after.has(rel)) problems.push(`${rel} removed`);
   }
   return problems;
+}
+
+/** A file under a generated `connectors/<id>/` must not have existed in the source. */
+function generatedFileProblem(
+  rel: string,
+  before: ReadonlyMap<string, string>,
+): string | undefined {
+  return before.has(rel) ? `${rel} existed in the source, inside a generated connector` : undefined;
+}
+
+/**
+ * Any other file must be the source's bytes, or for a printed-step file the source with exactly
+ * the printed steps applied.
+ */
+function sourceFileProblem(
+  rel: string,
+  text: string,
+  before: ReadonlyMap<string, string>,
+  expected: ReadonlyMap<string, string>,
+): string | undefined {
+  const want = expected.get(rel) ?? before.get(rel);
+  if (want === undefined) return `${rel} added`;
+  if (want === text) return undefined;
+  return expected.has(rel)
+    ? `${rel} is not its printed edits applied to the source`
+    : `${rel} changed`;
 }
 
 /**
@@ -240,7 +255,7 @@ export function checkSteps(pkg: unknown): string[] {
       ? (scripts as Record<string, unknown>).check
       : undefined;
   if (typeof check !== "string") {
-    throw new Error('the checkout\'s package.json has no "check" script');
+    throw new TypeError('the checkout\'s package.json has no "check" script');
   }
   return check.split("&&").map((part) => {
     const m = STEP.exec(part.trim());
