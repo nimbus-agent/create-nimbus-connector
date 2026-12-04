@@ -648,12 +648,35 @@ export async function main(argv: readonly string[]): Promise<void> {
   await generatePackage(opts);
 }
 
+/** Where a run writes and what it found there, all settled before anything is generated. */
+type GenerationPlan = {
+  readonly root: string | undefined;
+  readonly outDir: string;
+  readonly dirExisted: boolean;
+  readonly ranges: DependencyRanges | undefined;
+  readonly rootEdit: RootEdit | undefined;
+  readonly wiringDir: string | undefined;
+};
+
 /** The default command: a spec (from `--spec` or the prompts) generated, previewed or written. */
 async function generatePackage(opts: CliOptions): Promise<void> {
   const spec =
     opts.specPath !== undefined ? await parseSpecFile(opts.specPath) : promptForSpec(opts.name);
+  const plan = planGeneration(opts, spec);
 
-  const target = opts.standalone ? "standalone" : "servers";
+  await initFormatter();
+  warnIfUnformatted(plan.outDir);
+
+  const { files, wiring } = buildOutput(opts, spec, plan);
+  if (opts.dryRun) printDryRun(opts, spec, plan, files, wiring);
+  else await writeOutput(opts, spec, plan, files, wiring);
+}
+
+/**
+ * Locate the output and read the checkout it lands in, refusing what cannot be written before any
+ * generation work.
+ */
+function planGeneration(opts: CliOptions, spec: ConnectorSpec): GenerationPlan {
   // The servers target writes into a nimbus-mcp-servers checkout: found from --out-dir when given
   // (so --out-dir <root>/connectors/<name> still registers the export), otherwise from cwd.
   const root = opts.standalone ? undefined : findServersRoot(opts.outDir ?? process.cwd());
@@ -680,16 +703,22 @@ async function generatePackage(opts: CliOptions): Promise<void> {
     opts.gatewayWiring === undefined
       ? undefined
       : join(assertNimbusRoot(opts.gatewayWiring), "packages", "gateway", "src", "connectors");
+  return { root, outDir, dirExisted, ranges, rootEdit, wiringDir };
+}
 
-  await initFormatter();
-  warnIfUnformatted(outDir);
-
+/** The package's files and, with --gateway-wiring, the wiring's — both computed, neither written. */
+function buildOutput(
+  opts: CliOptions,
+  spec: ConnectorSpec,
+  plan: GenerationPlan,
+): { files: GeneratedFile[]; wiring: WiringOutput | undefined } {
+  const { ranges, wiringDir } = plan;
   // generate() and formatAll() are synchronous — do not await them.
   // exactOptionalPropertyTypes: spread rather than pass `license: undefined`, which would
   // trip generate()'s servers-target guard on `!== undefined`.
   const files = formatAll(
     generate(spec, {
-      target,
+      target: opts.standalone ? "standalone" : "servers",
       ...(opts.license === undefined ? {} : { license: opts.license }),
       ...(ranges === undefined ? {} : { ranges }),
     }),
@@ -701,29 +730,45 @@ async function generatePackage(opts: CliOptions): Promise<void> {
     wiringDir === undefined ? undefined : { dir: wiringDir, files: formatAll(emitWiring(spec)) };
   // Checked before dry-run too, so a preview accurately reports what a real run would do.
   if (wiring !== undefined) assertWiringTargetsAbsent(wiring.dir, wiring.files, opts.force);
+  return { files, wiring };
+}
 
-  if (opts.dryRun) {
-    console.log(`Would write ${files.length} files to ${outDir}/\n`);
-    console.log(renderTree(files));
-    if (rootEdit !== undefined) {
-      console.log(`\nWould add ${rootEdit.line} to ${rootEdit.pkgPath}`);
-      console.log(
-        renderRootSteps(spec, rootEdit.root, { replacing: dirExisted || rootEdit.replaced }),
-      );
-    } else if (!opts.standalone && root !== undefined) {
-      console.log(`\n${renderMisplacedSteps(spec, root, outDir, dirExisted)}`);
-    }
-    if (!opts.standalone && root === undefined) console.log(`\n${noRootNote(spec)}`);
-    if (wiring !== undefined) {
-      console.log(
-        `\nWould write ${wiring.files.length} Gateway wiring file(s) to ${wiring.dir}/\n`,
-      );
-      console.log(renderTree(wiring.files));
-      console.log(`\n${renderWiringInstructions(spec)}`);
-    }
-    return;
+/** --dry-run: report what a real run would write and print, writing nothing. */
+function printDryRun(
+  opts: CliOptions,
+  spec: ConnectorSpec,
+  plan: GenerationPlan,
+  files: readonly GeneratedFile[],
+  wiring: WiringOutput | undefined,
+): void {
+  const { root, outDir, dirExisted, rootEdit } = plan;
+  console.log(`Would write ${files.length} files to ${outDir}/\n`);
+  console.log(renderTree(files));
+  if (rootEdit !== undefined) {
+    console.log(`\nWould add ${rootEdit.line} to ${rootEdit.pkgPath}`);
+    console.log(
+      renderRootSteps(spec, rootEdit.root, { replacing: dirExisted || rootEdit.replaced }),
+    );
+  } else if (!opts.standalone && root !== undefined) {
+    console.log(`\n${renderMisplacedSteps(spec, root, outDir, dirExisted)}`);
   }
+  if (!opts.standalone && root === undefined) console.log(`\n${noRootNote(spec)}`);
+  if (wiring !== undefined) {
+    console.log(`\nWould write ${wiring.files.length} Gateway wiring file(s) to ${wiring.dir}/\n`);
+    console.log(renderTree(wiring.files));
+    console.log(`\n${renderWiringInstructions(spec)}`);
+  }
+}
 
+/** A real run: the package, then the root export, then the wiring, each reported as written. */
+async function writeOutput(
+  opts: CliOptions,
+  spec: ConnectorSpec,
+  plan: GenerationPlan,
+  files: readonly GeneratedFile[],
+  wiring: WiringOutput | undefined,
+): Promise<void> {
+  const { root, outDir, dirExisted, rootEdit } = plan;
   await writeFiles(files, outDir);
   console.log(`Created ${outDir}/ (${files.length} files)`);
   // Last on purpose: every check that can fail (read, parse, duplicate key, entry shape) already

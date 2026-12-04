@@ -927,6 +927,19 @@ const SCOPE_KIND = /^[a-z][a-z0-9_]*$/;
 const SCOPE_KIND_MESSAGE =
   "a scope kind must start with a lowercase letter and use only a-z, 0-9 and _";
 
+/** One tool as {@link checkWriteSafety} reads it. */
+type WriteSafetyTool = {
+  name: string;
+  effect: "read" | "write" | "delete";
+  args: Record<string, { type: string; optional?: boolean; default?: unknown }>;
+  mutates?: string;
+  recoverable?: boolean;
+  scopeTarget?: { kind: string; arg: string };
+  preState?: { path: string };
+};
+
+type AddWriteSafetyIssue = (path: (string | number)[], message: string) => void;
+
 /**
  * The write-safety rules for ONE tool. A write tool (`effect` other than "read") declares what it
  * mutates, whether that is recoverable, and which argument names the scope it touches; a read
@@ -934,36 +947,39 @@ const SCOPE_KIND_MESSAGE =
  * an author will set and then believe — the same stance the `rows`/`maxLimit` check takes.
  *
  * The cross-tool half (kind membership in `writeScope`) lives on the connector schema, which is
- * the only place that sees both.
+ * the only place that sees both. The checks run in this order, each phase a step below.
  */
-function checkWriteSafety(
-  t: {
-    name: string;
-    effect: "read" | "write" | "delete";
-    args: Record<string, { type: string; optional?: boolean; default?: unknown }>;
-    mutates?: string | undefined;
-    recoverable?: boolean | undefined;
-    scopeTarget?: { kind: string; arg: string } | undefined;
-    preState?: { path: string } | undefined;
-  },
-  ctx: z.RefinementCtx,
-): void {
-  const add = (path: (string | number)[], message: string) =>
+function checkWriteSafety(t: WriteSafetyTool, ctx: z.RefinementCtx): void {
+  const add: AddWriteSafetyIssue = (path, message) =>
     ctx.addIssue({ code: "custom", path, message });
 
   if (t.effect === "read") {
-    for (const field of WRITE_SAFETY_TOOL_FIELDS) {
-      if (t[field] !== undefined) {
-        add(
-          [field],
-          `"${field}" is only valid on a tool with "effect" "write" or "delete" — "${t.name}" ` +
-            'is "read", so it mutates nothing for the field to describe',
-        );
-      }
-    }
+    refuseWriteFieldsOnRead(t, add);
     return;
   }
+  requireWriteFields(t, add);
+  checkPreStateAgainstRecoverable(t, add);
+  if (t.scopeTarget !== undefined) checkScopeTargetArg(t, t.scopeTarget.arg, add);
+  if (t.preState !== undefined && !t.preState.path.startsWith("/")) {
+    add(["preState", "path"], '"preState.path" must start with "/"');
+  }
+}
 
+/** A read tool mutates nothing, so it may carry none of the write-safety fields. */
+function refuseWriteFieldsOnRead(t: WriteSafetyTool, add: AddWriteSafetyIssue): void {
+  for (const field of WRITE_SAFETY_TOOL_FIELDS) {
+    if (t[field] !== undefined) {
+      add(
+        [field],
+        `"${field}" is only valid on a tool with "effect" "write" or "delete" — "${t.name}" ` +
+          'is "read", so it mutates nothing for the field to describe',
+      );
+    }
+  }
+}
+
+/** A write tool must declare its mutation id, its recoverability and its scope. */
+function requireWriteFields(t: WriteSafetyTool, add: AddWriteSafetyIssue): void {
   for (const field of ["mutates", "recoverable", "scopeTarget"] as const) {
     if (t[field] === undefined) {
       add(
@@ -973,6 +989,10 @@ function checkWriteSafety(
       );
     }
   }
+}
+
+/** `preState` is required exactly when the write is not recoverable. */
+function checkPreStateAgainstRecoverable(t: WriteSafetyTool, add: AddWriteSafetyIssue): void {
   if (t.recoverable === false && t.preState === undefined) {
     add(
       ["preState"],
@@ -987,32 +1007,32 @@ function checkWriteSafety(
         "before-state read",
     );
   }
-  if (t.scopeTarget !== undefined) {
-    const declared = Object.hasOwn(t.args, t.scopeTarget.arg)
-      ? t.args[t.scopeTarget.arg]
-      : undefined;
-    if (declared === undefined) {
-      add(
-        ["scopeTarget", "arg"],
-        `"scopeTarget.arg" ${JSON.stringify(t.scopeTarget.arg)} is not a declared arg of "${t.name}"`,
-      );
-    } else if (declared.type !== "string") {
-      add(
-        ["scopeTarget", "arg"],
-        `"scopeTarget.arg" ${JSON.stringify(t.scopeTarget.arg)} must be a "string" arg, not ` +
-          `"${declared.type}" — it names the scope the write touches`,
-      );
-    } else if (declared.optional === true && declared.default === undefined) {
-      add(
-        ["scopeTarget", "arg"],
-        `"scopeTarget.arg" ${JSON.stringify(t.scopeTarget.arg)} is optional with no default, so a ` +
-          "caller could omit the very argument the scope check judges — make it required, or give " +
-          "it a string default",
-      );
-    }
-  }
-  if (t.preState !== undefined && !t.preState.path.startsWith("/")) {
-    add(["preState", "path"], '"preState.path" must start with "/"');
+}
+
+/**
+ * `scopeTarget.arg` must be a declared string arg the caller cannot omit: required, or optional
+ * with a default.
+ */
+function checkScopeTargetArg(t: WriteSafetyTool, arg: string, add: AddWriteSafetyIssue): void {
+  const declared = Object.hasOwn(t.args, arg) ? t.args[arg] : undefined;
+  if (declared === undefined) {
+    add(
+      ["scopeTarget", "arg"],
+      `"scopeTarget.arg" ${JSON.stringify(arg)} is not a declared arg of "${t.name}"`,
+    );
+  } else if (declared.type !== "string") {
+    add(
+      ["scopeTarget", "arg"],
+      `"scopeTarget.arg" ${JSON.stringify(arg)} must be a "string" arg, not ` +
+        `"${declared.type}" — it names the scope the write touches`,
+    );
+  } else if (declared.optional === true && declared.default === undefined) {
+    add(
+      ["scopeTarget", "arg"],
+      `"scopeTarget.arg" ${JSON.stringify(arg)} is optional with no default, so a ` +
+        "caller could omit the very argument the scope check judges — make it required, or give " +
+        "it a string default",
+    );
   }
 }
 

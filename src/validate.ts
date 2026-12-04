@@ -409,27 +409,7 @@ export function validateSpec(spec: ConnectorSpec): void {
  */
 function validateEnvAccessorsUsed(spec: ConnectorSpec): void {
   if (spec.style === "rest-kit") return;
-  const used = new Set<string>();
-  // The fetch helper's references count only when a helper is emitted — asked of the two
-  // spec-language predicates renderReadHelper and renderWriteHelper themselves decide by. An
-  // all-stub spec emits none, so its headers accessor and any ${env.X} in its base or inline
-  // headers would call nothing. `consent` is left false: the one helper it adds (a before-state
-  // read) implies a write tool, and a write tool already emits the write helper.
-  if (emitsReadHelper(spec) || emitsWriteHelper(spec)) {
-    if (spec.fetchHelper.headers !== undefined) used.add(spec.fetchHelper.headers);
-    const templates = [
-      spec.fetchHelper.base,
-      ...Object.values(spec.fetchHelper.inlineHeaders ?? {}),
-    ];
-    for (const t of templates) for (const n of envRefNames(t)) used.add(n);
-  }
-  for (const t of spec.tools) {
-    const paths = [t.path, ...(t.pathWhen ?? []).map((g) => g.path), t.preState?.path];
-    for (const path of paths) {
-      if (path === undefined) continue;
-      for (const seg of parsePathTemplate(path)) if (seg.kind === "env") used.add(seg.name);
-    }
-  }
+  const used = new Set([...fetchHelperEnvCalls(spec), ...toolPathEnvCalls(spec)]);
   for (const e of spec.env) {
     if (used.has(e.local)) continue;
     throw new Error(
@@ -439,6 +419,35 @@ function validateEnvAccessorsUsed(spec: ConnectorSpec): void {
         "and typecheck refuse. Reference it, or remove the env entry.",
     );
   }
+}
+
+/**
+ * The env accessors the fetch helper calls. Its references count only when a helper is emitted —
+ * asked of the two spec-language predicates renderReadHelper and renderWriteHelper themselves
+ * decide by. An all-stub spec emits none, so its headers accessor and any ${env.X} in its base or
+ * inline headers would call nothing. `consent` is left false: the one helper it adds (a
+ * before-state read) implies a write tool, and a write tool already emits the write helper.
+ */
+function fetchHelperEnvCalls(spec: ConnectorSpec): string[] {
+  if (!emitsReadHelper(spec) && !emitsWriteHelper(spec)) return [];
+  const names: string[] = [];
+  if (spec.fetchHelper.headers !== undefined) names.push(spec.fetchHelper.headers);
+  const templates = [spec.fetchHelper.base, ...Object.values(spec.fetchHelper.inlineHeaders ?? {})];
+  for (const t of templates) names.push(...envRefNames(t));
+  return names;
+}
+
+/** The env accessors a tool's path, guard paths or before-state path call. */
+function toolPathEnvCalls(spec: ConnectorSpec): string[] {
+  const names: string[] = [];
+  for (const t of spec.tools) {
+    const paths = [t.path, ...(t.pathWhen ?? []).map((g) => g.path), t.preState?.path];
+    for (const path of paths) {
+      if (path === undefined) continue;
+      for (const seg of parsePathTemplate(path)) if (seg.kind === "env") names.push(seg.name);
+    }
+  }
+  return names;
 }
 
 /**
