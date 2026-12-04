@@ -433,28 +433,26 @@ function deriveRestKitSpec(
   // The read factory carries the connector's fields when there is one; a connector whose every
   // tool is a write builds only the write factory, which carries the same three.
   const registrar = readRegistrar ?? writeRegistrar;
+  // The write registrar and the reader its before-state reads go through, when there is one.
+  const writeTools =
+    writeRegistrar === undefined
+      ? undefined
+      : {
+          registrar: writeRegistrar.registrar,
+          reader: {
+            kind: "rest" as const,
+            fetch: writeRegistrar.fetchLocal,
+            tokenEnv: writeRegistrar.tokenEnv,
+            serviceLabel: writeRegistrar.serviceLabel,
+          },
+        };
   // recognizeRestTools needs the registrars' own names to know which calls are its
   // registrations — nothing to search for without one, so tools stays undefined rather than
   // scanning for a name that was never recognized.
   const tools =
     registrar === undefined
       ? undefined
-      : recognizeRestTools(
-          frame.toolStatements,
-          claims,
-          readRegistrar?.registrar,
-          writeRegistrar === undefined
-            ? undefined
-            : {
-                registrar: writeRegistrar.registrar,
-                reader: {
-                  kind: "rest",
-                  fetch: writeRegistrar.fetchLocal,
-                  tokenEnv: writeRegistrar.tokenEnv,
-                  serviceLabel: writeRegistrar.serviceLabel,
-                },
-              },
-        );
+      : recognizeRestTools(frame.toolStatements, claims, readRegistrar?.registrar, writeTools);
   const restFetchHelper = recognizeRestFetchHelper(frame.verifyStatements, claims);
 
   // Same totality rule as the shared path in deriveSharedStyleSpec, checked before either

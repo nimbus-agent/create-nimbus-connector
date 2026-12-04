@@ -337,6 +337,60 @@ function exportsConst(statements: readonly AstNode[], name: string): boolean {
   return statements.some((s) => constDecl(exportedDeclaration(s))?.name === name);
 }
 
+type FrameRefusal = { readonly refused: string };
+
+/** The one exported `function <register>` declaration, or why there is none. */
+function registerDeclaration(
+  statements: readonly AstNode[],
+  bootstrap: Bootstrap,
+): AstNode | FrameRefusal {
+  const declarations = statements.filter(
+    (s) => functionName(exportedDeclaration(s)) === bootstrap.register,
+  );
+  const declaration = declarations.length === 1 ? declarations[0] : undefined;
+  if (declaration !== undefined) return declaration;
+  return {
+    refused: exportsConst(statements, bootstrap.register)
+      ? "frame:registrar-not-a-declaration"
+      : "frame:no-register-export",
+  };
+}
+
+/** The one `<ID>_TOOL_NAMES` statement and the names it lists. */
+function toolNamesStatement(
+  statements: readonly AstNode[],
+  bootstrap: Bootstrap,
+): { node: AstNode; names: NonNullable<ReturnType<typeof toolNamesList>> } | FrameRefusal {
+  const namesConst = toolNamesConstFor(bootstrap.name);
+  const namesNodes = statements.filter((s) => toolNamesList(s, namesConst) !== undefined);
+  const namesNode = namesNodes.length === 1 ? namesNodes[0] : undefined;
+  const toolNames = toolNamesList(namesNode, namesConst);
+  if (namesNode === undefined || toolNames === undefined) {
+    return { refused: "frame:no-tool-names" };
+  }
+  return { node: namesNode, names: toolNames };
+}
+
+/**
+ * The frame's style, from the import that sets it, and that import to claim: read-only-kit needs
+ * its registrar type import; otherwise the rest-kit import, when present, makes it rest-kit.
+ */
+function frameStyleOf(
+  statements: readonly AstNode[],
+  readOnly: boolean,
+): { style: FrameStyle; claims: AstNode[] } | FrameRefusal {
+  if (readOnly) {
+    const typeImport = statements.find(isRegistrarTypeImport);
+    if (typeImport === undefined) return { refused: "frame:no-registrar-type-import" };
+    return { style: "read-only-kit", claims: [typeImport] };
+  }
+  // Exact, as for the other frame imports: a different depth is a module this emitter never
+  // writes, so it stays unclaimed and blocks rather than deriving.
+  const restImport = statements.find((s) => importSource(s) === REST_TOOL_KIT);
+  if (restImport === undefined) return { style: "hand-rolled", claims: [] };
+  return { style: "rest-kit", claims: [restImport] };
+}
+
 /**
  * `tools.ts` as a `Frame`, or the frame element that refused it.
  *
@@ -349,46 +403,23 @@ export function recognizeServersFrame(
   claims: ClaimSet,
   bootstrap: Bootstrap,
   source: string,
-): ServersFrame | { readonly refused: string } {
-  const declarations = statements.filter(
-    (s) => functionName(exportedDeclaration(s)) === bootstrap.register,
-  );
-  const declaration = declarations.length === 1 ? declarations[0] : undefined;
-  if (declaration === undefined) {
-    return {
-      refused: exportsConst(statements, bootstrap.register)
-        ? "frame:registrar-not-a-declaration"
-        : "frame:no-register-export",
-    };
-  }
+): ServersFrame | FrameRefusal {
+  const declaration = registerDeclaration(statements, bootstrap);
+  if ("refused" in declaration) return declaration;
 
-  const namesConst = toolNamesConstFor(bootstrap.name);
-  const namesNodes = statements.filter((s) => toolNamesList(s, namesConst) !== undefined);
-  const namesNode = namesNodes.length === 1 ? namesNodes[0] : undefined;
-  const toolNames = toolNamesList(namesNode, namesConst);
-  if (namesNode === undefined || toolNames === undefined) {
-    return { refused: "frame:no-tool-names" };
-  }
+  const toolNames = toolNamesStatement(statements, bootstrap);
+  if ("refused" in toolNames) return toolNames;
 
-  let style: FrameStyle;
-  const frameClaims: AstNode[] = [namesNode, ...statements.filter(isToolsFrameImport)];
+  const frameClaims: AstNode[] = [toolNames.node, ...statements.filter(isToolsFrameImport)];
   const readOnly = bootstrap.entry === "read-only";
   const registerFn = readOnly
     ? readOnlyRegistrar(declaration, bootstrap)
     : connectorServerRegistrar(declaration, bootstrap, source);
   if ("refused" in registerFn) return registerFn;
-  if (readOnly) {
-    const typeImport = statements.find(isRegistrarTypeImport);
-    if (typeImport === undefined) return { refused: "frame:no-registrar-type-import" };
-    style = "read-only-kit";
-    frameClaims.push(typeImport);
-  } else {
-    // Exact, as for the other frame imports: a different depth is a module this emitter never
-    // writes, so it stays unclaimed and blocks rather than deriving.
-    const restImport = statements.find((s) => importSource(s) === REST_TOOL_KIT);
-    style = restImport === undefined ? "hand-rolled" : "rest-kit";
-    if (restImport !== undefined) frameClaims.push(restImport);
-  }
+  const frameStyle = frameStyleOf(statements, readOnly);
+  if ("refused" in frameStyle) return frameStyle;
+  const { style } = frameStyle;
+  frameClaims.push(...frameStyle.claims);
   // The consent import comes with the consent registrar, in the one form `CONSENT_IMPORT` writes.
   // Required rather than merely claimed when present: a module missing it would derive, and
   // re-emit WITH it.
@@ -410,7 +441,7 @@ export function recognizeServersFrame(
     // hand-rolled and rest-kit scan the whole (spliced) module, as they always have.
     toolStatements: readOnly ? body : verifyStatements,
     verifyStatements,
-    toolNames,
+    toolNames: toolNames.names,
     readRegistrar: registerFn.readRegistrar,
     ...(registerFn.kinds === undefined ? {} : { writeScope: { kinds: registerFn.kinds } }),
   };

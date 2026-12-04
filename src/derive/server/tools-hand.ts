@@ -226,6 +226,27 @@ function writeCall(node: AstNode): WriteCall | undefined {
 }
 
 /**
+ * One registration's shape. A `registerWriteTool(...)` call goes through
+ * {@link recognizeWriteShape}; a `reg(...)` call is tried, in this order, as a plain form, a
+ * search tool, then a stub — the first that recognizes it wins.
+ */
+function recognizeRegShape(
+  call: AstNode | undefined,
+  write: WriteCall | undefined,
+  helperLocal: string,
+): ToolShape | undefined {
+  if (write !== undefined) return recognizeWriteShape(write, helperLocal);
+  if (call === undefined) return undefined;
+  const parts = regCallParts(call);
+  if (parts === undefined) return recognizeSearchShape(call, helperLocal);
+  return (
+    recognizeOne(parts, helperLocal) ??
+    recognizeSearchShape(call, helperLocal) ??
+    recognizeStubShape(parts)
+  );
+}
+
+/**
  * A `registerWriteTool(...)` registration: its handler read by the same recognizers a `reg(...)`
  * call goes through — the plain forms, the guard ladder, the query branch, the stub — and its
  * config by server/consent.ts, against the args the handler yielded.
@@ -237,7 +258,7 @@ function writeCall(node: AstNode): WriteCall | undefined {
  */
 function recognizeWriteShape(write: WriteCall, helperLocal: string): ToolShape | undefined {
   const inner = recognizeOne(write.parts, helperLocal) ?? recognizeStubShape(write.parts);
-  if (inner === undefined || !inner.isBlock) return undefined;
+  if (!inner?.isBlock) return undefined;
   const fields = inner.fields as ToolFields;
   const config = recognizeWriteConfig(write.config, fields, { kind: "helper", local: helperLocal });
   if (config === undefined) return undefined;
@@ -742,13 +763,7 @@ export function recognizeTools(
 
   const shapes: ToolShape[] = [];
   for (const { call, write } of regs) {
-    const parts = call === undefined ? undefined : regCallParts(call);
-    const shape =
-      write === undefined
-        ? ((parts === undefined ? undefined : recognizeOne(parts, helperLocal)) ??
-          (call === undefined ? undefined : recognizeSearchShape(call, helperLocal)) ??
-          (parts === undefined ? undefined : recognizeStubShape(parts)))
-        : recognizeWriteShape(write, helperLocal);
+    const shape = recognizeRegShape(call, write, helperLocal);
     if (shape === undefined) return undefined;
     shapes.push(shape);
   }

@@ -347,9 +347,12 @@ function preStatePath(
   return { path, readsArg, args: merged };
 }
 
-/** The arrow's parameter list: `(args)` exactly when the path reads an arg, `()` otherwise. */
-function paramsMatch(params: readonly AstNode[], readsArg: boolean): boolean {
-  return readsArg ? params.length === 1 && isIdent(params[0], ARGS) : params.length === 0;
+/**
+ * Whether the arrow's parameter list is the one the emitter writes for this path: `(args)` exactly
+ * when the path reads an arg, `()` otherwise.
+ */
+function paramsFitPath(params: readonly AstNode[], path: PreStatePath): boolean {
+  return path.readsArg ? params.length === 1 && isIdent(params[0], ARGS) : params.length === 0;
 }
 
 /** `async (args) => ({ before: await <local>(<path>) })` — through the read helper. */
@@ -365,7 +368,7 @@ function helperPreState(
   if (props?.length !== 1 || props[0]?.key !== "before") return undefined;
   const call = callTo(awaited(props[0].value), local, 1);
   const path = preStatePath(call?.[0], args, reads);
-  if (path === undefined || !paramsMatch(arrow.params, path.readsArg)) return undefined;
+  if (path === undefined || !paramsFitPath(arrow.params, path)) return undefined;
   return path;
 }
 
@@ -408,7 +411,7 @@ function restPreState(
   reads: ReadonlySet<string>,
 ): PreStatePath | undefined {
   const arrow = arrowFn(node);
-  if (arrow === undefined || !arrow.isAsync) return undefined;
+  if (!arrow?.isAsync) return undefined;
   const statements = blockBody(arrow.body);
   if (statements?.length !== 3) return undefined;
   const [fetchStmt, guard, ret] = statements;
@@ -429,7 +432,7 @@ function restPreState(
   if (memberOn(returned[0].value, "res") !== "json") return undefined;
 
   const path = preStatePath(call?.[1], args, reads);
-  if (path === undefined || !paramsMatch(arrow.params, path.readsArg)) return undefined;
+  if (path === undefined || !paramsFitPath(arrow.params, path)) return undefined;
   return path;
 }
 
@@ -498,7 +501,7 @@ export function recognizeWriteConfig(
     reader.kind === "helper"
       ? helperPreState(preStateProp.value, reader.local, scope.args, reads)
       : restPreState(preStateProp.value, reader, scope.args, reads);
-  if (path === undefined || !path.path.startsWith("/")) return undefined;
+  if (!path?.path.startsWith("/")) return undefined;
   return {
     fields: { ...fields, preState: { path: path.path } },
     args: path.args,

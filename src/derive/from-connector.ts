@@ -111,9 +111,9 @@ function missingWriteSafety(spec: Record<string, unknown>): string[] {
 }
 
 /**
- * The derived spec with a `"TODO: …"` placeholder in every write-safety field it lacks — the same
- * placeholders `--from-openapi` prints, and refused by `parseSpec` for the same reason (see
- * `WRITE_SAFETY_PLACEHOLDER`). Only an absent field is filled, so nothing the read recovered is
+ * The derived spec with a {@link WRITE_SAFETY_PLACEHOLDER} value in every write-safety field it
+ * lacks — the same placeholders `--from-openapi` prints, and refused by `parseSpec` for the same
+ * reason (see that constant). Only an absent field is filled, so nothing the read recovered is
  * overwritten.
  */
 function withWriteSafetyPlaceholders(spec: Record<string, unknown>): Record<string, unknown> {
@@ -164,10 +164,24 @@ function rejectedByValidate(spec: Record<string, unknown>): Blocker | undefined 
   }
 }
 
-export async function deriveFromDirectory(
-  dir: string,
-  options: { partial?: boolean } = {},
-): Promise<FromConnectorResult> {
+type ConnectorTarget = "servers" | "standalone";
+
+/** What `deriveSpec` reads, or the missing file that stops the read before it starts. */
+type ConnectorSources =
+  | { ok: true; target: ConnectorTarget; files: Parameters<typeof deriveSpec>[0] }
+  | { ok: false; blockers: readonly Blocker[] };
+
+/** A failure: refused outright, or under `--partial` the marker-keyed draft. */
+function blockedResult(
+  partial: boolean,
+  target: ConnectorTarget,
+  blockers: readonly Blocker[],
+): FromConnectorResult {
+  return partial ? partialResult(target, blockers) : { ok: false, blockers };
+}
+
+/** Read the connector directory's files and decide its target, as `deriveSpec` will route it. */
+async function readConnectorSources(dir: string): Promise<ConnectorSources> {
   const serverPath = join(dir, "src", "server.ts");
   const manifestPath = join(dir, "nimbus.extension.json");
   const filterPath = join(dir, "src", "search-filter.ts");
@@ -186,7 +200,7 @@ export async function deriveFromDirectory(
   // The target is a generate() option rather than a spec field, so it is reported separately.
   // Decided by `targetOf`, as deriveSpec routes. An unparseable server is reported by deriveSpec
   // as a parse error; until then it is taken as the default target, which needs tools.ts.
-  let target: "servers" | "standalone";
+  let target: ConnectorTarget;
   let serverStatements: AstNode[] | undefined;
   try {
     serverStatements = parseModule(server);
@@ -201,43 +215,65 @@ export async function deriveFromDirectory(
     return { ok: false, blockers: [missing("src/tools.ts")] };
   }
   const tools = target === "servers" ? await Bun.file(toolsPath).text() : undefined;
+  return {
+    ok: true,
+    target,
+    files: {
+      server,
+      manifest,
+      filter,
+      tools,
+      ...(serverStatements === undefined ? {} : { serverStatements }),
+    },
+  };
+}
 
-  const derivation = deriveSpec({
-    server,
-    manifest,
-    filter,
-    tools,
-    ...(serverStatements === undefined ? {} : { serverStatements }),
-  });
-  if (!derivation.ok) {
-    if (options.partial !== true) return { ok: false, blockers: derivation.blockers };
-    return partialResult(target, derivation.blockers);
-  }
+/**
+ * A standalone write connector's derived spec cannot carry its write-safety fields. Undefined when
+ * the spec is not that, or states every field; otherwise the blocker, or under `--partial` the
+ * draft with each field a placeholder.
+ */
+function standaloneWriteSafetyResult(
+  target: ConnectorTarget,
+  spec: Record<string, unknown>,
+  partial: boolean,
+): FromConnectorResult | undefined {
+  if (target !== "standalone") return undefined;
+  const unstated = missingWriteSafety(spec);
+  if (unstated.length === 0) return undefined;
+  const blocker: Blocker = {
+    kind: STANDALONE_WRITE_SAFETY,
+    detail:
+      "a standalone package does not emit its write-safety fields, so they cannot be read " +
+      `back. State each in the spec by hand: ${unstated.join("; ")}.`,
+    line: 0,
+  };
+  if (!partial) return { ok: false, blockers: [blocker] };
+  return partialResult(target, [blocker], withWriteSafetyPlaceholders(spec), [
+    'a standalone package does not emit its write-safety fields, so each is a "TODO:" ' +
+      `placeholder parseSpec refuses until you replace it: ${unstated.join("; ")}. Delete ` +
+      '"preState" from a tool you mark recoverable.',
+  ]);
+}
 
-  if (target === "standalone") {
-    const unstated = missingWriteSafety(derivation.spec);
-    if (unstated.length > 0) {
-      const blocker: Blocker = {
-        kind: STANDALONE_WRITE_SAFETY,
-        detail:
-          "a standalone package does not emit its write-safety fields, so they cannot be read " +
-          `back. State each in the spec by hand: ${unstated.join("; ")}.`,
-        line: 0,
-      };
-      if (options.partial !== true) return { ok: false, blockers: [blocker] };
-      return partialResult(target, [blocker], withWriteSafetyPlaceholders(derivation.spec), [
-        'a standalone package does not emit its write-safety fields, so each is a "TODO:" ' +
-          `placeholder parseSpec refuses until you replace it: ${unstated.join("; ")}. Delete ` +
-          '"preState" from a tool you mark recoverable.',
-      ]);
-    }
-  }
+/** Read, derive, then refuse what the generator cannot regenerate, each phase in turn. */
+export async function deriveFromDirectory(
+  dir: string,
+  options: { partial?: boolean } = {},
+): Promise<FromConnectorResult> {
+  const partial = options.partial === true;
+  const sources = await readConnectorSources(dir);
+  if (!sources.ok) return { ok: false, blockers: sources.blockers };
+  const { target } = sources;
+
+  const derivation = deriveSpec(sources.files);
+  if (!derivation.ok) return blockedResult(partial, target, derivation.blockers);
+
+  const writeSafety = standaloneWriteSafetyResult(target, derivation.spec, partial);
+  if (writeSafety !== undefined) return writeSafety;
 
   const rejection = rejectedByValidate(derivation.spec);
-  if (rejection !== undefined) {
-    if (options.partial !== true) return { ok: false, blockers: [rejection] };
-    return partialResult(target, [rejection]);
-  }
+  if (rejection !== undefined) return blockedResult(partial, target, [rejection]);
 
   // Task 5 attaches the ambiguity as a SIBLING on Derivation, never inside `spec` — so there is
   // nothing to strip. That placement is forced, not stylistic: ConnectorSpecSchema is a
