@@ -171,15 +171,6 @@ type ConnectorSources =
   | { ok: true; target: ConnectorTarget; files: Parameters<typeof deriveSpec>[0] }
   | { ok: false; blockers: readonly Blocker[] };
 
-/** A failure: refused outright, or under `--partial` the marker-keyed draft. */
-function blockedResult(
-  partial: boolean,
-  target: ConnectorTarget,
-  blockers: readonly Blocker[],
-): FromConnectorResult {
-  return partial ? partialResult(target, blockers) : { ok: false, blockers };
-}
-
 /** Read the connector directory's files and decide its target, as `deriveSpec` will route it. */
 async function readConnectorSources(dir: string): Promise<ConnectorSources> {
   const serverPath = join(dir, "src", "server.ts");
@@ -265,15 +256,18 @@ export async function deriveFromDirectory(
   const sources = await readConnectorSources(dir);
   if (!sources.ok) return { ok: false, blockers: sources.blockers };
   const { target } = sources;
+  // A failure: refused outright, or under `--partial` the marker-keyed draft.
+  const blocked = (blockers: readonly Blocker[]): FromConnectorResult =>
+    partial ? partialResult(target, blockers) : { ok: false, blockers };
 
   const derivation = deriveSpec(sources.files);
-  if (!derivation.ok) return blockedResult(partial, target, derivation.blockers);
+  if (!derivation.ok) return blocked(derivation.blockers);
 
   const writeSafety = standaloneWriteSafetyResult(target, derivation.spec, partial);
   if (writeSafety !== undefined) return writeSafety;
 
   const rejection = rejectedByValidate(derivation.spec);
-  if (rejection !== undefined) return blockedResult(partial, target, [rejection]);
+  if (rejection !== undefined) return blocked([rejection]);
 
   // Task 5 attaches the ambiguity as a SIBLING on Derivation, never inside `spec` — so there is
   // nothing to strip. That placement is forced, not stylistic: ConnectorSpecSchema is a

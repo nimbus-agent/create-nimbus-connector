@@ -419,9 +419,10 @@ async function gate(
     passed.push(`apply the ${printed.length} edits the CLI printed, to ${editedFiles.join(", ")}`);
 
     checkDrift(before, copy, planned, editedFiles, printed);
-    passed.push("copy differs from the source only by the generation and the printed steps");
-
-    passed.push(...runCheck(copy, steps));
+    passed.push(
+      "copy differs from the source only by the generation and the printed steps",
+      ...runCheck(copy, steps),
+    );
 
     const names = await checkToolNames(copy, planned);
     for (const n of names.notes) console.log(n);
