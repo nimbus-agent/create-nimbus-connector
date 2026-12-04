@@ -17,7 +17,16 @@ section carries no `###` sub-heading and no bulleted entry. The gate runs before
 `npm publish`, because npm cannot unpublish after 72 hours; the recovery path when it fires
 is written next to the step.
 
-### BREAKING: the default target is now nimbus-mcp-servers
+*Nothing pending.*
+
+## [0.14.0](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.13.4...create-nimbus-connector-v0.14.0) (2026-12-04)
+
+
+### Features
+
+* target nimbus-mcp-servers by default ([#140](https://github.com/nimbus-agent/create-nimbus-connector/issues/140)) ([22a036f](https://github.com/nimbus-agent/create-nimbus-connector/commit/22a036fe9af3ebdb1c1b704477ba80a847fe4871))
+
+### Breaking: the default target is now nimbus-mcp-servers
 
 The generator writes the layout the live `nimbus-mcp-servers` repository uses, not the deleted
 `packages/mcp-connectors/` layout. `--standalone` output is unchanged.
@@ -74,15 +83,6 @@ printed edits, runs the target's own `check` steps with `--frozen-lockfile`, che
 
 **Known limit.** The target's `audit:tool-names` silently skips one-line names lists (18 of the 29
 fixtures), so acceptance runs its own check.
-
-*Nothing pending.*
-
-## [0.14.0](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.13.4...create-nimbus-connector-v0.14.0) (2026-12-04)
-
-
-### Features
-
-* target nimbus-mcp-servers by default ([#140](https://github.com/nimbus-agent/create-nimbus-connector/issues/140)) ([22a036f](https://github.com/nimbus-agent/create-nimbus-connector/commit/22a036fe9af3ebdb1c1b704477ba80a847fe4871))
 
 ## [0.13.4](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.13.3...create-nimbus-connector-v0.13.4) (2026-10-04)
 
