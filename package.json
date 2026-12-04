@@ -1,6 +1,6 @@
 {
   "name": "create-nimbus-connector",
-  "version": "0.13.4",
+  "version": "0.14.0",
   "description": "Generate a Nimbus MCP connector package from a small JSON spec — for a nimbus-mcp-servers checkout, or standalone.",
   "keywords": [
     "nimbus",

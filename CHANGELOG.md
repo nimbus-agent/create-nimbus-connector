@@ -77,6 +77,13 @@ fixtures), so acceptance runs its own check.
 
 *Nothing pending.*
 
+## [0.14.0](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.13.4...create-nimbus-connector-v0.14.0) (2026-12-04)
+
+
+### Features
+
+* target nimbus-mcp-servers by default ([#140](https://github.com/nimbus-agent/create-nimbus-connector/issues/140)) ([22a036f](https://github.com/nimbus-agent/create-nimbus-connector/commit/22a036fe9af3ebdb1c1b704477ba80a847fe4871))
+
 ## [0.13.4](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.13.3...create-nimbus-connector-v0.13.4) (2026-10-04)
 
 
