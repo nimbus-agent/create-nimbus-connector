@@ -1,4 +1,5 @@
-import { DEFAULT_STANDALONE_LICENSE, MONOREPO_LICENSE } from "../license.ts";
+import { DEFAULT_STANDALONE_LICENSE, SERVERS_LICENSE } from "../license.ts";
+import type { DependencyRanges } from "../servers-root.ts";
 import type { ConnectorSpec } from "../spec.ts";
 import type { GeneratedFile } from "../types.ts";
 import { validateSpec } from "../validate.ts";
@@ -8,35 +9,40 @@ import { emitPackageJson } from "./package-json.ts";
 import { emitReadme } from "./readme.ts";
 import { emitSandboxTest } from "./sandbox-test.ts";
 import { emitSearchFilter } from "./search-filter.ts";
-import { emitServer } from "./server/index.ts";
+import { emitServer, emitTools } from "./server/index.ts";
 import { emitTsconfig } from "./tsconfig.ts";
 
-export type GenerateTarget = "monorepo" | "standalone";
+export type GenerateTarget = "servers" | "standalone";
 export type GenerateOptions = {
   target?: GenerateTarget;
-  /** Standalone only. Omitted means DEFAULT_STANDALONE_LICENSE. Never valid for monorepo. */
+  /** Standalone only. Omitted means DEFAULT_STANDALONE_LICENSE. Never valid for servers. */
   license?: string;
+  /** Servers only: the dependency ranges of the checkout the package is written into. */
+  ranges?: DependencyRanges;
 };
 
 /** Pure. Returns UNFORMATTED files — callers pass the result through formatAll(). */
 export function generate(spec: ConnectorSpec, options: GenerateOptions = {}): GeneratedFile[] {
-  const target = options.target ?? "monorepo";
+  const target = options.target ?? "servers";
 
-  // Fail loudly rather than silently dropping the value. A monorepo connector's license is
-  // not a choice: the package lives inside the AGPL Nimbus repo, imports AGPL code through
-  // ../../shared/*, and its package.json is byte-diffed against 94 real connectors.
+  // Fail loudly rather than silently dropping the value. A servers-target connector's license
+  // is not a choice: the package lives inside the AGPL nimbus-mcp-servers repo and imports AGPL
+  // code through ../../../shared/*.
   if (options.license !== undefined && target !== "standalone") {
     throw new Error(
-      "license is only configurable for the standalone target; a monorepo-target connector " +
-        `is ${MONOREPO_LICENSE} unconditionally.`,
+      "license is only configurable for the standalone target; a servers-target connector " +
+        `is ${SERVERS_LICENSE} unconditionally.`,
     );
   }
   const license =
-    target === "standalone" ? (options.license ?? DEFAULT_STANDALONE_LICENSE) : MONOREPO_LICENSE;
+    target === "standalone" ? (options.license ?? DEFAULT_STANDALONE_LICENSE) : SERVERS_LICENSE;
 
   validateSpec(spec);
   return [
     emitServer(spec, target),
+    // The servers target splits the connector: src/server.ts is the bootstrap, src/tools.ts
+    // the tool surface. Standalone keeps everything in src/server.ts.
+    ...(target === "servers" ? [emitTools(spec)] : []),
     // Seventh file, emitted only for a spec with a search tool — a read-only spec never
     // reaches this branch, which is what keeps the six-file fixtures byte-safe.
     ...((): GeneratedFile[] => {
@@ -44,12 +50,12 @@ export function generate(spec: ConnectorSpec, options: GenerateOptions = {}): Ge
       return f === undefined ? [] : [f];
     })(),
     emitSandboxTest(),
-    emitPackageJson(spec, target, license),
+    emitPackageJson(spec, target, license, options.ranges),
     emitManifest(spec),
     emitTsconfig(target),
     emitReadme(spec, target, license),
-    // Standalone only: a monorepo connector inherits the workspace root's biome.json,
-    // so emitting one there would both be dead weight and break the six-file byte-diff.
+    // Standalone only: a servers-target connector inherits the repository root's biome.json,
+    // so emitting one there would be dead weight.
     ...(target === "standalone" ? [emitBiomeJson()] : []),
   ];
 }

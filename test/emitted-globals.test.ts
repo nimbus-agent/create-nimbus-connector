@@ -132,7 +132,12 @@ function freeIdentifiers(source: string): Set<string> {
         // The head of `A.B.C` is the binding; the rest are property lookups on it.
         let head: unknown = node["typeName"];
         while (isNode(head) && head.type === "TSQualifiedName") head = head["left"];
-        if (isNode(head) && head.type === "Identifier") referenced.add(head["name"] as string);
+        // `x as const` parses as a TSAsExpression whose type is a reference to `const` — the
+        // keyword, not a binding (src/tools.ts's `<ID>_TOOL_NAMES` is the only place it appears).
+        const asConst = parentType === "TSAsExpression" && isNode(head) && head["name"] === "const";
+        if (isNode(head) && head.type === "Identifier" && !asConst) {
+          referenced.add(head["name"] as string);
+        }
         break;
       }
       default:
@@ -250,7 +255,7 @@ beforeAll(async () => {
   const out: { label: string; free: ReadonlySet<string> }[] = [];
   for (const [label, doc] of [...documents, ...SYNTHETIC]) {
     const spec: ConnectorSpec = parseSpec(doc);
-    for (const target of ["monorepo", "standalone"] as const) {
+    for (const target of ["servers", "standalone"] as const) {
       const files = formatAll(generate(spec, { target }));
       const wiring = spec.tools.some((t) => t.name.endsWith("_list"))
         ? formatAll(emitWiring(spec))

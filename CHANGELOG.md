@@ -17,6 +17,64 @@ section carries no `###` sub-heading and no bulleted entry. The gate runs before
 `npm publish`, because npm cannot unpublish after 72 hours; the recovery path when it fires
 is written next to the step.
 
+### BREAKING: the default target is now nimbus-mcp-servers
+
+The generator writes the layout the live `nimbus-mcp-servers` repository uses, not the deleted
+`packages/mcp-connectors/` layout. `--standalone` output is unchanged.
+
+**What you must change.**
+
+- **Run it from inside a nimbus-mcp-servers checkout.** The default output is `connectors/<name>/`
+  there (a `src/server.ts` bootstrap, a `src/tools.ts` with `register<Title>Tools` and
+  `<ID>_TOOL_NAMES`, `../../../shared/*` imports, a tsconfig extending `../../tsconfig.base.json`,
+  `private: true`). The CLI finds the checkout by walking up from `--out-dir` or the current
+  directory, registers the root `package.json` `exports` key and reads the dependency ranges from the
+  root. Outside a checkout it writes `connectors/<name>/` and says root edits were skipped. Anything
+  that expected `packages/mcp-connectors/<name>/` must be repointed.
+- **Apply the printed steps.** The CLI prints, and never makes, the edits the checkout still needs:
+  the count in `scripts/connector-gates.test.ts`, the counts in `docs/standalone-launcher.md`, and for a
+  write connector the `WRITES` entry and import in `scripts/connector-write-scope.test.ts`. Apply them
+  before generating another connector.
+- **Specs with write tools must declare their write safety.** Add `writeScope.kinds` to the connector
+  and, on each write tool, `mutates`, `recoverable` (no default), `scopeTarget { kind, arg }`, and
+  `preState { path }` when it is not recoverable. A `scopeTarget.arg` must be a required argument, or an
+  optional one with a string default. `--from-openapi` writes `TODO:` placeholders for these that fail
+  validation until replaced.
+- **`--standalone` specs need the write-safety fields too, and they are not emitted there.** The same
+  fields are required and validated on a `--standalone` spec with write tools, but standalone output
+  does not carry them, so the package alone cannot say what its writes mutate.
+- **`--from-connector` on a `--standalone` write connector now blocks.** It reports a
+  `standalone-write-safety` blocker naming each write-safety field to state; with `--partial` it
+  prints the derived tools with `TODO:` placeholders in those fields, which fail validation until
+  replaced. Blocker reports now print each blocker's detail under its label.
+- **`--force` now governs replacement.** A non-empty existing connector directory is refused without it;
+  it also covers an existing `exports` key and `--gateway-wiring` files. An unreadable root
+  `package.json` refuses the run. It is an error with `--standalone` and no `--gateway-wiring`. A
+  replacement adds no connector, so it prints no count or `WRITES` edit, only a manual step.
+- **`--nimbus-root` and `--gateway-wiring` take a current Nimbus checkout**, recognised by
+  `packages/gateway/src/connectors` plus `packages/gateway/package.json`. A pre-move checkout is no
+  longer valid.
+- **`--from-connector` reads `server.ts`, `tools.ts` and the write-safety fields.** Its bar is this
+  generator's own output: against nimbus-mcp-servers at `413f9b7`, 0 of 100 live connectors derive
+  without a blocker (64 fail on the bootstrap, 10 on consent forms, 9 on a missing `tools.ts`).
+- **Validation is stricter.** A spec whose env accessor nothing calls is refused. Generated imports use
+  `import type` when every imported name is a type.
+- **Outside a checkout, the dependency ranges are nimbus-mcp-servers' current ones.** Inside a
+  checkout the CLI reads them from its root `package.json`. Outside one it now writes
+  `@modelcontextprotocol/sdk` `1.32.2`, `@nimbus-dev/sdk` `^2.3.0` and `zod` `^4.6.7`, instead of
+  `1.30.0`, `^1.8.1` and `^4.4.2`. The old MCP SDK pin is inside the ranges of six advisories fixed in
+  1.31.0 to 1.32.0, including GHSA-6qxp-vccf-f47h and GHSA-46jr-4wx8-v453.
+
+**Gates.** The byte gates are removed: `diff:golden`, `reach`, `reach:baseline`,
+`fixtures/expectations.json` and `fixtures/reach-baseline.json`. `bun run acceptance --servers-root
+<checkout>` replaces them: it generates every fixture into a copy of the checkout, applies exactly the
+printed edits, runs the target's own `check` steps with `--frozen-lockfile`, checks each
+`<ID>_TOOL_NAMES` itself and verifies the source checkout is untouched. `bun run preflight` takes
+`--nimbus-root` and `--servers-root`; each root gate skips by name without its root (six gates).
+
+**Known limit.** The target's `audit:tool-names` silently skips one-line names lists (18 of the 29
+fixtures), so acceptance runs its own check.
+
 *Nothing pending.*
 
 ## [0.13.4](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.13.3...create-nimbus-connector-v0.13.4) (2026-10-04)

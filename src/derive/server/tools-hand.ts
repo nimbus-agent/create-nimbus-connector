@@ -19,10 +19,21 @@ import {
 import { type ArgFields, recognizeArgs, type SchemaShape, schemaShapeOf } from "./args.ts";
 import { type BodyTool, recognizeBodyExpr } from "./body.ts";
 import { recognizeConditionalPath } from "./conditional-path.ts";
+import {
+  combineStaticStyles,
+  recognizeWriteConfig,
+  WRITE_REGISTRAR,
+  type WriteFields,
+} from "./consent.ts";
 import { mergeHoistedArgs, recognizeHoistedBlock, splitHoists } from "./hoists.ts";
 import { type PathLocal, recognizePath } from "./path-template.ts";
 import { type BasePrefix, PATH_LOCAL, type QueryEntry, recognizeQueryBlock } from "./query.ts";
-import { recognizeSearchTool, regCallParts, type SearchToolFields } from "./search.ts";
+import {
+  type RegCallParts,
+  recognizeSearchTool,
+  regCallParts,
+  type SearchToolFields,
+} from "./search.ts";
 
 /**
  * The inverse of src/emit/server/tools-hand.ts's renderTool — recovers one `reg(...)` call's
@@ -85,7 +96,7 @@ export type ToolFields = {
    * existence, the same reason `method` is omitted for GET.
    */
   body?: Record<string, string>;
-};
+} & Partial<WriteFields>;
 
 /**
  * The connector-wide `handlerStyle` recovered from the SET of recognized tools, not from any
@@ -119,6 +130,8 @@ export type ToolFields = {
  *     written as an expression body at all. `recognizeConditionalTool`'s own docstring carries the
  *     rest of the reasoning, including what counting it would do to a connector that pairs one
  *     concise tool with one guarded one.
+ *   - a write tool on the servers target: the `writeConfig === undefined` conjunct fails, because
+ *     the one-liner has no slot for the consent config — see `recognizeWriteShape`.
  *
  * `basePrefix` is set only for a query tool, whose `new URL(...)` was rendered with the fetch
  * helper's base spliced in ahead of the path. It is not a spec field — it is a fact about this
@@ -185,6 +198,78 @@ export function toolColumns<F>(shapes: readonly ColumnSource<F>[]): {
 function isRegCall(node: AstNode): AstNode | undefined {
   const call = expressionOf(node);
   return isIdent(calleeOf(call), "reg") ? call : undefined;
+}
+
+/**
+ * `registerWriteTool(name, config, description, schema, handler)` -> the config, and the other four
+ * arguments as the `reg(...)` call they would be without it: `registrationHead` writes the config
+ * SECOND, and nothing else about the registration differs.
+ */
+type WriteCall = { readonly config: AstNode; readonly parts: RegCallParts };
+
+function writeCall(node: AstNode): WriteCall | undefined {
+  const call = expressionOf(node);
+  if (!isIdent(calleeOf(call), WRITE_REGISTRAR)) return undefined;
+  const args = callArgs(call);
+  if (args?.length !== 5) return undefined;
+  const [nameNode, config, descriptionNode, schemaNode, handlerNode] = args as [
+    AstNode,
+    AstNode,
+    AstNode,
+    AstNode,
+    AstNode,
+  ];
+  const name = stringLit(nameNode);
+  const description = stringLit(descriptionNode);
+  if (name === undefined || description === undefined) return undefined;
+  return { config, parts: { name, description, schemaNode, handlerNode } };
+}
+
+/**
+ * One registration's shape. A `registerWriteTool(...)` call goes through
+ * {@link recognizeWriteShape}; a `reg(...)` call is tried, in this order, as a plain form, a
+ * search tool, then a stub — the first that recognizes it wins.
+ */
+function recognizeRegShape(
+  call: AstNode | undefined,
+  write: WriteCall | undefined,
+  helperLocal: string,
+): ToolShape | undefined {
+  if (write !== undefined) return recognizeWriteShape(write, helperLocal);
+  if (call === undefined) return undefined;
+  const parts = regCallParts(call);
+  if (parts === undefined) return recognizeSearchShape(call, helperLocal);
+  return (
+    recognizeOne(parts, helperLocal) ??
+    recognizeSearchShape(call, helperLocal) ??
+    recognizeStubShape(parts)
+  );
+}
+
+/**
+ * A `registerWriteTool(...)` registration: its handler read by the same recognizers a `reg(...)`
+ * call goes through — the plain forms, the guard ladder, the query branch, the stub — and its
+ * config by server/consent.ts, against the args the handler yielded.
+ *
+ * Never the concise one-liner: `renderTool` gives a write tool the block form whatever
+ * `handlerStyle` says, since the one-liner has no slot for a config. For the same reason a write
+ * tool carries no `handlerStyle` evidence, and is one of the forced-block shapes `ToolShape`'s
+ * docstring lists.
+ */
+function recognizeWriteShape(write: WriteCall, helperLocal: string): ToolShape | undefined {
+  const inner = recognizeOne(write.parts, helperLocal) ?? recognizeStubShape(write.parts);
+  if (!inner?.isBlock) return undefined;
+  const fields = inner.fields as ToolFields;
+  const config = recognizeWriteConfig(write.config, fields, { kind: "helper", local: helperLocal });
+  if (config === undefined) return undefined;
+  const style = combineStaticStyles(inner.staticStyle, config.staticStyle);
+  if (!style.ok) return undefined;
+  return {
+    ...inner,
+    fields: { ...fields, args: config.args, ...config.fields },
+    votesHandlerStyle: false,
+    ...(style.value === undefined ? {} : { staticStyle: style.value }),
+  };
 }
 
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -448,9 +533,7 @@ function recognizeConditionalTool(
   };
 }
 
-function recognizeOne(call: AstNode, helperLocal: string): ToolShape | undefined {
-  const parts = regCallParts(call);
-  if (parts === undefined) return undefined;
+function recognizeOne(parts: RegCallParts, helperLocal: string): ToolShape | undefined {
   const { name, description, schemaNode, handlerNode } = parts;
 
   const arrow = arrowFn(handlerNode);
@@ -605,9 +688,7 @@ export function recognizeStubHandler(node: AstNode, name: string, requireAsync: 
  * docstring for why (the identical reasoning that renamed `isSearch` to `votesHandlerStyle` in
  * the first place, restated for a third shape rather than re-derived here).
  */
-function recognizeStubShape(call: AstNode): ToolShape | undefined {
-  const parts = regCallParts(call);
-  if (parts === undefined) return undefined;
+function recognizeStubShape(parts: RegCallParts): ToolShape | undefined {
   const { name, description, schemaNode, handlerNode } = parts;
   if (!recognizeStubHandler(handlerNode, name, true)) return undefined;
 
@@ -658,12 +739,21 @@ export function recognizeTools(
   statements: readonly AstNode[],
   claims: ClaimSet,
   helperLocal: string | undefined,
+  consent = false,
 ): ToolsResult | undefined {
   if (helperLocal === undefined) return undefined;
 
+  // A write tool's `registerWriteTool(...)` call is a registration like `reg(...)`, in the same
+  // spec order — `renderHandRolledTools` interleaves the two exactly as `spec.tools` lists them.
+  // Collected only once the frame recognized the registrar it calls (`consent`); otherwise each one
+  // stays unclaimed and blocks by name.
   const regs = statements
-    .map((statement) => ({ statement, call: isRegCall(statement) }))
-    .filter((entry): entry is { statement: AstNode; call: AstNode } => entry.call !== undefined);
+    .map((statement) => ({
+      statement,
+      call: isRegCall(statement),
+      write: consent ? writeCall(statement) : undefined,
+    }))
+    .filter((entry) => entry.call !== undefined || entry.write !== undefined);
 
   // A frame with zero reg() calls is not a hand-rolled connector with no tools — it is this
   // recognizer failing to find any reg() calls at all (e.g. a module this plan's recognizers
@@ -672,11 +762,8 @@ export function recognizeTools(
   if (regs.length === 0) return undefined;
 
   const shapes: ToolShape[] = [];
-  for (const { call } of regs) {
-    const shape =
-      recognizeOne(call, helperLocal) ??
-      recognizeSearchShape(call, helperLocal) ??
-      recognizeStubShape(call);
+  for (const { call, write } of regs) {
+    const shape = recognizeRegShape(call, write, helperLocal);
     if (shape === undefined) return undefined;
     shapes.push(shape);
   }

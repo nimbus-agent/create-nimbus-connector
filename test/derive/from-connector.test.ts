@@ -7,11 +7,17 @@ import {
   deriveFromDirectory,
   PARTIAL_MARKER,
   renderBlockers,
+  STANDALONE_WRITE_SAFETY,
 } from "../../src/derive/from-connector.ts";
 import { generate } from "../../src/emit/index.ts";
 import { formatAll, initFormatter } from "../../src/format.ts";
-import { parseSpec } from "../../src/spec.ts";
+import { parseSpec, WRITE_SAFETY_PLACEHOLDER } from "../../src/spec.ts";
 import { tempDirs } from "../support/tmp.ts";
+
+/** A fixture spec as JSON: the shape these tests read fields off, never a validated spec. */
+type SpecJson = Record<string, unknown> & {
+  tools: (Record<string, unknown> & { name: string; effect?: string })[];
+};
 
 const tmp = tempDirs();
 afterAll(tmp.cleanup);
@@ -50,9 +56,10 @@ describe("deriveFromDirectory", () => {
   it("reports blockers by name rather than throwing", async () => {
     const dir = tmp.make("from-connector-");
     await emitInto("zzscratch", dir);
-    // Append a statement no recognizer models. The totality rule must surface it.
-    const server = join(dir, "src", "server.ts");
-    await Bun.write(server, `${await Bun.file(server).text()}\nconst leftover = compute();\n`);
+    // Append a statement no recognizer models to src/tools.ts, the module every recognizer reads.
+    // The totality rule must surface it.
+    const tools = join(dir, "src", "tools.ts");
+    await Bun.write(tools, `${await Bun.file(tools).text()}\nconst leftover = compute();\n`);
 
     const result = await deriveFromDirectory(dir);
     expect(result.ok).toBe(false);
@@ -62,6 +69,190 @@ describe("deriveFromDirectory", () => {
       expect(text).toContain("cannot read");
       expect(text).toMatch(/statement:|call:/);
     }
+  });
+
+  it("names a missing src/tools.ts beside a servers-target bootstrap", async () => {
+    const dir = tmp.make("from-connector-");
+    await emitInto("zzscratch", dir);
+    await Bun.file(join(dir, "src", "tools.ts")).delete();
+
+    const result = await deriveFromDirectory(dir);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.blockers.map((b) => b.kind)).toEqual(["missing-file:src/tools.ts"]);
+    expect(result.blockers[0]?.detail).toBe("src/tools.ts was not found");
+  });
+
+  it("recovers a write connector's write-safety fields from src/tools.ts", async () => {
+    const dir = tmp.make("from-connector-");
+    await emitInto("zzwrite", dir);
+    const result = await deriveFromDirectory(dir);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.spec.writeScope).toEqual({ kinds: ["item"] });
+    const tools = result.spec.tools as Record<string, unknown>[];
+    expect(tools.find((t) => t.name === "zzwrite_item_delete")).toMatchObject({
+      effect: "delete",
+      mutates: "item.delete",
+      recoverable: false,
+      scopeTarget: { kind: "item", arg: "itemId" },
+      preState: { path: "/v1/items/${arg.itemId|enc}" },
+    });
+  });
+
+  it("blocks on a scopeTargetOf that is not the emitted form rather than guessing its arg", async () => {
+    const dir = tmp.make("from-connector-");
+    await emitInto("zzwrite", dir);
+    const tools = join(dir, "src", "tools.ts");
+    const text = await Bun.file(tools).text();
+    // A target computed from the arg rather than read from it: the arg is still plainly there,
+    // which is exactly why reading it out would be a guess.
+    const edited = text.replace("value: args.itemId }", "value: args.itemId.trim() }");
+    expect(edited).not.toBe(text);
+    await Bun.write(tools, edited);
+
+    const result = await deriveFromDirectory(dir);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.blockers.map((b) => b.kind)).toEqual([
+      "call:reg",
+      "call:registerWriteTool",
+      "call:registerWriteTool",
+    ]);
+    expect(result.blockers.every((b) => b.file === "src/tools.ts")).toBe(true);
+  });
+
+  it("decides the target from the imports, not from the text: a comment naming the kit is not one", async () => {
+    const dir = tmp.make("from-connector-");
+    await emitInto("zzscratch", dir);
+    const server = join(dir, "src", "server.ts");
+    await Bun.write(
+      server,
+      `// not "@nimbus-dev/sdk/connector-kit"\n${await Bun.file(server).text()}`,
+    );
+    const tools = join(dir, "src", "tools.ts");
+    const toolsText = await Bun.file(tools).text();
+    await Bun.file(tools).delete();
+
+    const missing = await deriveFromDirectory(dir);
+    expect(missing.ok).toBe(false);
+    if (!missing.ok) {
+      expect(missing.blockers.map((b) => b.kind)).toEqual(["missing-file:src/tools.ts"]);
+    }
+
+    await Bun.write(tools, toolsText);
+    const result = await deriveFromDirectory(dir);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.target).toBe("servers");
+  });
+
+  it("reports an unparseable src/server.ts as a parse error rather than throwing", async () => {
+    const dir = tmp.make("from-connector-");
+    await emitInto("zzscratch", dir);
+    await Bun.write(join(dir, "src", "server.ts"), "const = ;\n");
+    const result = await deriveFromDirectory(dir);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.blockers.map((b) => b.kind)).toEqual(["parse-error"]);
+  });
+
+  it("needs no src/tools.ts for a standalone connector, which is one file", async () => {
+    const dir = tmp.make("from-connector-");
+    const raw = JSON.parse(
+      await Bun.file(join(import.meta.dir, "..", "..", "fixtures", "zzscratch.spec.json")).text(),
+    );
+    await writeFiles(formatAll(generate(parseSpec(raw), { target: "standalone" })), dir);
+    expect(await Bun.file(join(dir, "src", "tools.ts")).exists()).toBe(false);
+
+    const result = await deriveFromDirectory(dir);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.target).toBe("standalone");
+  });
+
+  // Standalone output carries no write-safety fields (validated but not emitted), so a standalone
+  // write connector reads back into a spec parseSpec refuses. The report must name the fields, not
+  // only a label.
+  async function emitStandalone(fixture: string): Promise<{ dir: string; raw: SpecJson }> {
+    const dir = tmp.make("from-connector-");
+    const raw = JSON.parse(
+      await Bun.file(join(import.meta.dir, "..", "..", "fixtures", `${fixture}.spec.json`)).text(),
+    ) as SpecJson;
+    await writeFiles(formatAll(generate(parseSpec(raw), { target: "standalone" })), dir);
+    return { dir, raw };
+  }
+
+  it("blocks on a standalone write connector and names every write-safety field to state", async () => {
+    const { dir } = await emitStandalone("zzwrite");
+    const result = await deriveFromDirectory(dir);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.blockers.map((b) => b.kind)).toEqual([STANDALONE_WRITE_SAFETY]);
+    const detail = result.blockers[0]?.detail ?? "";
+    expect(detail).toContain("writeScope.kinds");
+    for (const tool of ["zzwrite_item_create", "zzwrite_item_delete"]) {
+      expect(detail).toContain(`${tool}: mutates, recoverable, scopeTarget, preState`);
+    }
+    // The CLI prints renderBlockers, so the fields must reach it, not only the result object.
+    expect(renderBlockers(dir, result.blockers)).toContain(detail);
+  });
+
+  it("drafts a standalone write connector under --partial with TODO placeholders that refuse", async () => {
+    const { dir, raw } = await emitStandalone("zzwrite");
+    const result = await deriveFromDirectory(dir, { partial: true });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.target).toBe("standalone");
+    const marker = (result.spec as Record<string, { blockers: string[] }>)[PARTIAL_MARKER];
+    expect(marker?.blockers).toEqual([STANDALONE_WRITE_SAFETY]);
+    // The derived tools are carried, not dropped: the draft is the spec plus placeholders.
+    const tools = result.spec.tools as SpecJson[];
+    expect(tools.map((t) => t.name)).toEqual(raw.tools.map((t) => t.name));
+    expect(result.spec.writeScope).toEqual({ kinds: [WRITE_SAFETY_PLACEHOLDER.writeScopeKind] });
+    for (const tool of tools.filter((t) => t.effect !== undefined && t.effect !== "read")) {
+      expect(tool).toMatchObject({
+        mutates: WRITE_SAFETY_PLACEHOLDER.mutates,
+        recoverable: WRITE_SAFETY_PLACEHOLDER.recoverable,
+        scopeTarget: {
+          kind: WRITE_SAFETY_PLACEHOLDER.scopeKind,
+          arg: WRITE_SAFETY_PLACEHOLDER.scopeArg,
+        },
+        preState: { path: WRITE_SAFETY_PLACEHOLDER.preStatePath },
+      });
+    }
+    // Refused twice over: by the marker, and by the placeholders once the marker is deleted.
+    expect(() => parseSpec(result.spec)).toThrow();
+    const { [PARTIAL_MARKER]: _marker, ...unmarked } = result.spec;
+    expect(() => parseSpec(unmarked)).toThrow(/mutates/);
+    // The note lists the fields to fill, in the same words as the blocker detail.
+    expect(result.notes).toHaveLength(2);
+    expect(result.notes[1]).toContain("writeScope.kinds");
+    expect(result.notes[1]).toContain("zzwrite_item_delete: mutates");
+
+    // Filling each placeholder with what the spec declared makes the draft a spec again — the
+    // placeholders sit exactly where the missing facts go, and nothing else was lost.
+    const filled = {
+      ...unmarked,
+      writeScope: raw.writeScope,
+      tools: tools.map((t) => {
+        const declared = raw.tools.find((r) => r.name === t.name);
+        if (declared === undefined || t.effect === undefined || t.effect === "read") return t;
+        const { preState: _p, ...rest } = t;
+        return {
+          ...rest,
+          mutates: declared.mutates,
+          recoverable: declared.recoverable,
+          scopeTarget: declared.scopeTarget,
+          ...(declared.preState === undefined ? {} : { preState: declared.preState }),
+        };
+      }),
+    };
+    expect(() => parseSpec(filled)).not.toThrow();
+  });
+
+  it("leaves a standalone read-only connector alone: no write-safety blocker", async () => {
+    const { dir } = await emitStandalone("zzscratch");
+    const result = await deriveFromDirectory(dir, { partial: true });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.spec).not.toHaveProperty(PARTIAL_MARKER);
   });
 
   it("names the missing file rather than throwing a raw ENOENT", async () => {
@@ -81,9 +272,9 @@ describe("deriveFromDirectory", () => {
   it("rejects a derived spec that RESERVED_IDENTIFIERS would refuse, rather than reporting success", async () => {
     const dir = tmp.make("from-connector-");
     await emitInto("zzscratch", dir);
-    const server = join(dir, "src", "server.ts");
-    const renamed = (await Bun.file(server).text()).replaceAll("zzGet", "token");
-    await Bun.write(server, renamed);
+    const tools = join(dir, "src", "tools.ts");
+    const renamed = (await Bun.file(tools).text()).replaceAll("zzGet", "token");
+    await Bun.write(tools, renamed);
 
     const result = await deriveFromDirectory(dir);
     expect(result.ok).toBe(false);
@@ -96,9 +287,9 @@ describe("deriveFromDirectory", () => {
   it("the same reserved-identifier rejection becomes a partial draft under --partial", async () => {
     const dir = tmp.make("from-connector-");
     await emitInto("zzscratch", dir);
-    const server = join(dir, "src", "server.ts");
-    const renamed = (await Bun.file(server).text()).replaceAll("zzGet", "token");
-    await Bun.write(server, renamed);
+    const tools = join(dir, "src", "tools.ts");
+    const renamed = (await Bun.file(tools).text()).replaceAll("zzGet", "token");
+    await Bun.write(tools, renamed);
 
     const result = await deriveFromDirectory(dir, { partial: true });
     expect(result.ok).toBe(true);
@@ -114,8 +305,8 @@ describe("deriveFromDirectory", () => {
     await emitInto("zzscratch", dir);
     // Same unrecognized-construct trigger as "reports blockers by name" above, but this time
     // asking for a draft instead of only a blocker report.
-    const server = join(dir, "src", "server.ts");
-    await Bun.write(server, `${await Bun.file(server).text()}\nconst leftover = compute();\n`);
+    const tools = join(dir, "src", "tools.ts");
+    await Bun.write(tools, `${await Bun.file(tools).text()}\nconst leftover = compute();\n`);
 
     const result = await deriveFromDirectory(dir, { partial: true });
     expect(result.ok).toBe(true);
@@ -136,6 +327,19 @@ describe("deriveFromDirectory", () => {
 });
 
 describe("renderBlockers", () => {
+  it("prints each blocker's detail under its label, every line of it", () => {
+    const rendered = renderBlockers("/x", [
+      {
+        kind: "rejected-by-validate",
+        detail: "Invalid connector spec:\n  writeScope: required",
+        line: 0,
+      },
+    ]);
+    expect(rendered).toContain(
+      "  rejected-by-validate\n      Invalid connector spec:\n        writeScope: required",
+    );
+  });
+
   it("names the file when a blocker did not come from src/server.ts", () => {
     const rendered = renderBlockers("/x", [
       { kind: "function:shorten", detail: "function shorten…", line: 3, file: "src/tools.ts" },

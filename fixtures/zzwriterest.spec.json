@@ -12,6 +12,7 @@
     { "vars": ["ZZWRITEREST_TOKEN"], "local": "authHeaders", "bindings": ["t"], "auth": "bearer" }
   ],
   "fetchHelper": { "local": "zzwriteRestFetch", "base": "https://api.zzwriterest.test" },
+  "writeScope": { "kinds": ["item"] },
   "tools": [
     { "name": "zzwriterest_item_list", "description": "List items.", "path": "/v1/items" },
     {
@@ -19,6 +20,10 @@
       "description": "Update an item's title.",
       "method": "PATCH",
       "effect": "write",
+      "mutates": "item.update",
+      "recoverable": false,
+      "scopeTarget": { "kind": "item", "arg": "itemId" },
+      "preState": { "path": "/v1/items/${arg.itemId|enc}" },
       "args": {
         "itemId": { "type": "string", "min": 1 },
         "title": { "type": "string", "min": 1 },

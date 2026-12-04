@@ -1,4 +1,7 @@
 import { describe, expect, it } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { generate } from "../src/emit/index.ts";
 import { parseSpec } from "../src/spec.ts";
 import { validateSpec } from "../src/validate.ts";
 
@@ -11,7 +14,9 @@ function specWith(over: Record<string, unknown>) {
     style: "hand-rolled",
     env: [{ vars: ["SENTRY_ORG_SLUG"], local: "org", bindings: ["o"], required: true }],
     fetchHelper: { local: "sentryGet", base: "${env.org}", headers: "headers" },
-    tools: [],
+    // One fetching tool, so the fetch helper is emitted and the accessors its base and headers
+    // name are called (src/validate.ts refuses an accessor nothing calls).
+    tools: [{ name: "sentry_issue_list", description: "List issues.", path: "/issues/" }],
     ...over,
   });
 }
@@ -80,6 +85,27 @@ describe("validateSpec", () => {
     expect(() => validateSpec(s)).toThrow(/org/);
   });
 
+  // src/tools.ts declares both at module scope on the servers target, so a spec identifier of
+  // either name is a duplicate declaration there.
+  it("rejects a fetchHelper local colliding with the register function", () => {
+    const s = specWith({
+      fetchHelper: { local: "registerSentryTools", base: "https://x", headers: "headers" },
+    });
+    expect(() => validateSpec(s)).toThrow(/registerSentryTools/);
+  });
+
+  it("rejects a base const colliding with the tool-names const", () => {
+    const s = specWith({
+      fetchHelper: {
+        local: "sentryGet",
+        base: "https://x",
+        headers: "headers",
+        baseConst: "SENTRY_TOOL_NAMES",
+      },
+    });
+    expect(() => validateSpec(s)).toThrow(/SENTRY_TOOL_NAMES/);
+  });
+
   it("rejects duplicate tool names", () => {
     const t = { name: "dup_tool", description: "d.", path: "/a" };
     expect(() => validateSpec(specWith({ tools: [t, t] }))).toThrow(/dup_tool/);
@@ -103,7 +129,8 @@ describe("validateSpec", () => {
       // existed, that mismatch was accepted and this spec quietly described a connector whose
       // generated source called an undeclared `org()`. The subject here is the registrar-name
       // collision, so the base is made irrelevant to it rather than the new rule loosened.
-      fetchHelper: { local: "sentryGet", base: "https://example.test", headers: "headers" },
+      // `headers` names the one accessor, which every non-rest-kit accessor must have a caller.
+      fetchHelper: { local: "sentryGet", base: "https://example.test", headers: "registerFooTool" },
     });
     expect(() => validateSpec(s)).not.toThrow();
   });
@@ -817,7 +844,9 @@ describe("an env entry's bindings", () => {
       style: "hand-rolled",
       env: [{ ...entry }, { vars: ["ZZBIND_TOKEN"], local: "headers", auth: "bearer" }],
       fetchHelper: { local: "zzGet", base: "https://api.zzbind.test", headers: "headers" },
-      tools: [],
+      // The entry under test needs a caller, or the unused-accessor rule refuses every case here
+      // before the binding rule is reached. A path reference is the caller that names it.
+      tools: [{ name: "zzbind_item_get", description: "d.", path: "/v1/${env.v}" }],
     });
   }
 
@@ -957,4 +986,110 @@ describe("an env entry's bindings", () => {
     );
     expect(() => validateSpec(cc("body", ["encodeBasicAuthHeader", "secret"]))).not.toThrow();
   });
+});
+
+/**
+ * An env accessor nothing calls. nimbus-mcp-servers' lint (`noUnusedVariables`) and typecheck
+ * (TS6133) both refuse the uncalled function the emitter would declare, so the spec is refused
+ * first, naming the accessor. Found by `bun run acceptance` on the zzauth fixture.
+ */
+describe("an env accessor nothing calls", () => {
+  const base = {
+    name: "zzunused",
+    displayName: "ZZ Unused",
+    description: "d.",
+    serviceLabel: "ZZ Unused",
+    style: "hand-rolled",
+    fetchHelper: { local: "zzGet", base: "https://api.zzunused.test", headers: "authHeaders" },
+    tools: [{ name: "zzunused_item_list", description: "d.", path: "/v1/items" }],
+  };
+  const auth = { vars: ["ZZUNUSED_TOKEN"], local: "authHeaders", bindings: ["t"], auth: "bearer" };
+  const spare = { vars: ["ZZUNUSED_KEY"], local: "basicHeaders", bindings: ["k"], auth: "basic" };
+
+  it("is refused, naming the accessor and its variable", () => {
+    const s = parseSpec({ ...base, env: [auth, spare] });
+    expect(() => validateSpec(s)).toThrow(/"basicHeaders" \(for ZZUNUSED_KEY\) is never called/);
+  });
+
+  it("is refused when only the fetch helper names it and every tool is a stub", () => {
+    // No helper is emitted for an all-stub spec (src/emit/server/fetch-helper.ts), so
+    // fetchHelper.headers and a ${env.X} in its base or inline headers call nothing.
+    const tools = [{ name: "zzunused_item_list", description: "d.", impl: "stub" }];
+    expect(() => validateSpec(parseSpec({ ...base, env: [auth], tools }))).toThrow(
+      /"authHeaders" \(for ZZUNUSED_TOKEN\) is never called/,
+    );
+    const inline = {
+      local: "zzGet",
+      base: "https://${env.authHeaders}",
+      inlineHeaders: { "X-Key": "${env.authHeaders}" },
+    };
+    expect(() =>
+      validateSpec(parseSpec({ ...base, env: [auth], tools, fetchHelper: inline })),
+    ).toThrow(/"authHeaders" \(for ZZUNUSED_TOKEN\) is never called/);
+  });
+
+  it("is accepted once a tool path calls it", () => {
+    const tools = [
+      { name: "zzunused_item_list", description: "d.", path: "/v1/${env.basicHeaders}" },
+    ];
+    expect(() => validateSpec(parseSpec({ ...base, env: [auth, spare], tools }))).not.toThrow();
+  });
+
+  it("is accepted when the fetch helper's base or an inline header calls it", () => {
+    const viaBase = { ...base.fetchHelper, base: "https://${env.basicHeaders}" };
+    expect(() =>
+      validateSpec(parseSpec({ ...base, env: [auth, spare], fetchHelper: viaBase })),
+    ).not.toThrow();
+    const inline = {
+      local: "zzGet",
+      base: "https://api.zzunused.test",
+      inlineHeaders: { Authorization: "${env.authHeaders}", "X-Key": "${env.basicHeaders}" },
+    };
+    expect(() =>
+      validateSpec(parseSpec({ ...base, env: [auth, spare], fetchHelper: inline })),
+    ).not.toThrow();
+  });
+
+  it("is accepted when a guard path or a before-state path is the only caller", () => {
+    const guarded = {
+      name: "zzunused_item_list",
+      description: "d.",
+      args: { q: { type: "string", optional: true } },
+      path: "/v1/items",
+      pathWhen: [{ absent: "q", path: "/v1/${env.basicHeaders}" }],
+    };
+    expect(() =>
+      validateSpec(parseSpec({ ...base, env: [auth, spare], tools: [guarded] })),
+    ).not.toThrow();
+  });
+});
+
+/**
+ * The rule above names the callers from the SPEC. This checks it against the emitter: in every
+ * fixture's emitted source, each non-rest-kit accessor appears more than once — declared, and
+ * called. If the emitter gained a caller the rule does not know, a valid spec would be refused;
+ * if the rule credited a caller the emitter does not write, an uncalled function would slip by.
+ */
+describe("the unused-accessor rule agrees with the emitter", () => {
+  const dir = join(import.meta.dir, "..", "fixtures");
+  const fixtures = readdirSync(dir).filter((f) => f.endsWith(".spec.json"));
+
+  it("finds fixtures with accessors at all", () => {
+    expect(fixtures.length).toBeGreaterThan(20);
+  });
+
+  for (const f of fixtures) {
+    it(`${f}: every accessor is called in the emitted source`, () => {
+      const spec = parseSpec(JSON.parse(readFileSync(join(dir, f), "utf8")));
+      if (spec.style === "rest-kit") return;
+      const src = generate(spec)
+        .filter((g) => g.path.at(-1)?.endsWith(".ts"))
+        .map((g) => g.content)
+        .join("\n");
+      const uncalled = spec.env
+        .map((e) => e.local)
+        .filter((l) => src.split(/[^A-Za-z0-9_$]+/).filter((w) => w === l).length < 2);
+      expect(uncalled).toEqual([]);
+    });
+  }
 });

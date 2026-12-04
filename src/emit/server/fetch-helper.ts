@@ -1,4 +1,9 @@
-import { type ConnectorSpec, isEnvRefHeaderValue } from "../../spec.ts";
+import {
+  type ConnectorSpec,
+  emitsReadHelper,
+  emitsWriteHelper,
+  isEnvRefHeaderValue,
+} from "../../spec.ts";
 import { objectKey } from "./env.ts";
 
 /** Replace ${env.X} with X() inside a base or header template. */
@@ -21,10 +26,11 @@ function resolveEnvRefs(tpl: string): string {
  * error under its biome.json. The question is asked of the two functions that decide rather
  * than restated, so the gate cannot drift from what is actually emitted.
  */
-export function renderBaseConst(spec: ConnectorSpec): string | undefined {
+export function renderBaseConst(spec: ConnectorSpec, consent = false): string | undefined {
   const { baseConst, base } = spec.fetchHelper;
   if (baseConst === undefined) return undefined;
-  const emitsHelper = renderReadHelper(spec) !== undefined || renderWriteHelper(spec) !== undefined;
+  const emitsHelper =
+    renderReadHelper(spec, consent) !== undefined || renderWriteHelper(spec) !== undefined;
   return emitsHelper ? `const ${baseConst} = ${JSON.stringify(base)};` : undefined;
 }
 
@@ -130,8 +136,7 @@ function renderRestKitFetchHelper(spec: ConnectorSpec): string {
  * the corpus — argocd has agPost because argocd posts.
  */
 export function renderWriteHelper(spec: ConnectorSpec): string | undefined {
-  if (!spec.tools.some((t) => t.method !== "GET")) return undefined;
-  if (spec.style === "rest-kit") return undefined; // the registrar's buildInit carries it
+  if (!emitsWriteHelper(spec)) return undefined;
 
   const fh = spec.fetchHelper;
   const base = baseExpr(spec);
@@ -182,15 +187,17 @@ export function renderWriteHelper(spec: ConnectorSpec): string | undefined {
  *
  * rest-kit is unconditional, and not for symmetry's sake: `makeRestToolRegistrar` is handed
  * the helper as its `fetch:` option, so the factory line references it whatever the tools
- * do — including for a spec with no tools at all.
+ * do — including for a spec with no tools at all. On the servers target a connector whose
+ * every tool is a write has no read factory, but it has `makeRestWriteToolRegistrar`, which is
+ * handed the same helper.
  *
  * Read-only and mixed specs are unaffected, which is what keeps newrelic/datadog/grafana/
  * sentry byte-identical.
  */
-export function renderReadHelper(spec: ConnectorSpec): string | undefined {
-  if (spec.style === "rest-kit") return renderFetchHelper(spec);
-  const called = spec.tools.some((t) => t.method === "GET" && t.impl !== "stub");
-  return called ? renderFetchHelper(spec) : undefined;
+export function renderReadHelper(spec: ConnectorSpec, consent = false): string | undefined {
+  // When it is emitted is decided in the spec language (emitsReadHelper), where src/validate.ts
+  // asks the same question without importing an emitter.
+  return emitsReadHelper(spec, consent) ? renderFetchHelper(spec) : undefined;
 }
 
 export function renderFetchHelper(spec: ConnectorSpec): string {

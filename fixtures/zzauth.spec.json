@@ -2,22 +2,14 @@
   "name": "zzauth",
   "title": "Zzauth",
   "displayName": "ZZ Auth",
-  "description": "Throwaway auth-expressiveness fixture, hand-rolled style. Matches no real connector. Exercises a fused authScheme accessor, a fused one-var basic accessor, and a fused accessor carrying two extraHeaders — none of which any single real-connector fixture combines.",
+  "description": "Throwaway auth-expressiveness fixture, hand-rolled style. Matches no real connector. Exercises a fused authScheme accessor. Its two former siblings, a fused one-var basic accessor and a fused accessor carrying two extraHeaders, live in zzauthbasic and zzauthextra, because a fetch helper calls one accessor and an uncalled one is refused.",
   "serviceLabel": "ZZ Auth",
   "style": "hand-rolled",
   "network": ["api.zzauth.test"],
   "syncInterval": 300,
   "minNimbusVersion": "0.2.0",
   "env": [
-    { "vars": ["ZZAUTH_TOKEN"], "local": "authHeaders", "bindings": ["t"], "auth": "bearer", "authScheme": "Token" },
-    { "vars": ["ZZAUTH_KEY"], "local": "basicHeaders", "bindings": ["k"], "auth": "basic" },
-    {
-      "vars": ["ZZAUTH_SECRET"],
-      "local": "extraHeadersAuth",
-      "bindings": ["s"],
-      "auth": "bearer",
-      "extraHeaders": { "X-Zzauth-Second": "2", "X-Zzauth-First": "1" }
-    }
+    { "vars": ["ZZAUTH_TOKEN"], "local": "authHeaders", "bindings": ["t"], "auth": "bearer", "authScheme": "Token" }
   ],
   "fetchHelper": { "local": "zzauthGet", "base": "https://api.zzauth.test", "headers": "authHeaders" },
   "tools": [

@@ -82,9 +82,9 @@ describe("parsePathTemplate", () => {
   });
 
   // The Express arm matches "/:" and not a bare colon, because a colon inside a query value
-  // is ordinary. This exact path is sentry's, one of the four byte-locked golden fixtures:
-  // if this ever throws, `diff:golden` drops sentry from 6/6 and the corpus stops
-  // reproducing.
+  // is ordinary. This exact path is sentry's, one of the four fixtures that were byte-locked by the
+  // since-retired diff:golden: if this ever throws, a real connector's path stops being
+  // expressible.
   it("accepts a colon inside a query value — is:unresolved is not a placeholder", () => {
     const tpl = "/projects/${env.org}/${arg.projectSlug}/issues/?query=is:unresolved";
     expect(() => parsePathTemplate(tpl)).not.toThrow();

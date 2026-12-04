@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { emitServer } from "../../../src/emit/server/index.ts";
+import { emitServer, emitTools } from "../../../src/emit/server/index.ts";
 import { renderSearchTool } from "../../../src/emit/server/search.ts";
 import { parseSpec } from "../../../src/spec.ts";
 
@@ -134,22 +134,21 @@ const SEARCH = {
 };
 
 describe("emitServer search imports", () => {
-  it("imports both search helpers and the filter, monorepo", () => {
-    const out = emitServer(specWith([SEARCH]), "monorepo").content;
+  it("imports both search helpers and the filter into tools.ts, servers target", () => {
+    const out = emitTools(specWith([SEARCH])).content;
     expect(out).toContain(
-      'import { matchesResult, searchToolInputSchema } from "../../shared/mcp-search-tool.ts";',
+      'import { matchesResult, searchToolInputSchema } from "../../../shared/mcp-search-tool.ts";',
     );
     expect(out).toContain('import { filterMercuryAccounts } from "./search-filter.ts";');
   });
 
   it("omits searchToolInputSchema when every search tool inlines its schema", () => {
-    const out = emitServer(
+    const out = emitTools(
       specWith([
         { ...SEARCH, args: { appSlug: { type: "string", min: 1 } }, path: "/a/${arg.appSlug}/b" },
       ]),
-      "monorepo",
     ).content;
-    expect(out).toContain('import { matchesResult } from "../../shared/mcp-search-tool.ts";');
+    expect(out).toContain('import { matchesResult } from "../../../shared/mcp-search-tool.ts";');
     expect(out).not.toContain("searchToolInputSchema");
   });
 
@@ -191,10 +190,10 @@ describe("emitServer search imports", () => {
     expect(out).toContain("searchToolInputSchema(100)");
   });
 
-  it("keeps importing the shared helper on monorepo, where it does resolve", () => {
-    const out = emitServer(specWith([SEARCH]), "monorepo").content;
+  it("keeps importing the shared helper on the servers target, where it does resolve", () => {
+    const out = emitTools(specWith([SEARCH])).content;
     expect(out).toContain(
-      'import { matchesResult, searchToolInputSchema } from "../../shared/mcp-search-tool.ts";',
+      'import { matchesResult, searchToolInputSchema } from "../../../shared/mcp-search-tool.ts";',
     );
     expect(out).not.toContain("function searchToolInputSchema(");
   });
@@ -202,7 +201,7 @@ describe("emitServer search imports", () => {
   it("alphabetises the filter names, which Biome's organizeImports requires", () => {
     // Declared items-then-events; emitted events-then-items. A single-filter connector cannot
     // see this, which is why every golden fixture stayed green while it was wrong.
-    const out = emitServer(
+    const out = emitTools(
       specWith([
         { ...SEARCH, name: "mercury_b_search", filter: { export: "filterItems", fields: ["id"] } },
         {
@@ -212,7 +211,6 @@ describe("emitServer search imports", () => {
           filter: { export: "filterEvents", fields: ["id"] },
         },
       ]),
-      "monorepo",
     ).content;
     expect(out).toContain('import { filterEvents, filterItems } from "./search-filter.ts";');
   });
@@ -221,12 +219,12 @@ describe("emitServer search imports", () => {
     // `handRolledImportLines` carries its own copy of the search block and the filter block;
     // the read-only-kit assertions above prove nothing about it, and no fixture combines
     // `style: "hand-rolled"` with a search tool (checked across fixtures/*.spec.json), so this
-    // is the only thing standing between a dropped block and a generated `src/server.ts` that
-    // calls matchesResult/searchToolInputSchema without importing them — TS2304 in the
+    // is the only thing standing between a dropped block and a generated module that
+    // calls matchesResult/searchToolInputSchema without importing them (now `src/tools.ts`) — TS2304 in the
     // generated package, and invisible to every golden snapshot.
-    const out = emitServer(specWith([SEARCH], "hand-rolled"), "monorepo").content;
+    const out = emitTools(specWith([SEARCH], "hand-rolled")).content;
     expect(out).toContain(
-      'import { matchesResult, searchToolInputSchema } from "../../shared/mcp-search-tool.ts";',
+      'import { matchesResult, searchToolInputSchema } from "../../../shared/mcp-search-tool.ts";',
     );
     expect(out).toContain('import { filterMercuryAccounts } from "./search-filter.ts";');
     // Sorted with the rest of the relative-import group rather than appended after it.
@@ -234,9 +232,8 @@ describe("emitServer search imports", () => {
   });
 
   it("emits no search imports for a spec with no search tool", () => {
-    const out = emitServer(
+    const out = emitTools(
       specWith([{ name: "mercury_list", description: "List.", path: "/api/v1/accounts" }]),
-      "monorepo",
     ).content;
     expect(out).not.toContain("mcp-search-tool");
     expect(out).not.toContain("search-filter");

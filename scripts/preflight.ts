@@ -1,10 +1,10 @@
 /**
  * `bun run preflight` — the local gate sequence, in one command.
  *
- * The gates were always separate commands, four of them need a checkout of the AGPL Nimbus
- * monorepo, and the order between two of them matters. That is a sequence a person runs from
- * memory or a list, which means the failure mode is not a gate going red but a gate quietly not
- * being run at all.
+ * The gates were always separate commands, two of them each need a checkout of another AGPL
+ * repository (`--nimbus-root`, `--servers-root`), and their order matters. That is a sequence a
+ * person runs from memory or a list, which means the failure mode is not a gate going red but a
+ * gate quietly not being run at all.
  *
  * This is the driver only. Which gate runs, in what order, whether the run may call itself fully
  * verified, and which of PASS/FAIL/SKIP each gate is printed as are all decided in
@@ -14,7 +14,7 @@
  * live here, which put the SKIP-vs-PASS label on the untested side of that seam.
  *
  * What stays here is what needs subprocesses: spawning each command with inherited stdio, so the
- * gate's own output — `diff:golden`'s per-fixture counts above all — reaches the screen as it
+ * gate's own output — `bun test`'s failure listing above all — reaches the screen as it
  * would have if it had been run directly. A preflight that swallowed that output and printed
  * PASS would be asking to be trusted about the very thing the underlying gate exists to show.
  */
@@ -27,17 +27,22 @@ import { GATE_COUNT, parseArgs, runPreflight, toCheck, verdict } from "./_lib/pr
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 function main(argv: readonly string[]): void {
-  const { nimbusRoot } = parseArgs(argv);
+  const roots = parseArgs(argv);
 
   console.log(`Preflight: ${GATE_COUNT} gates, in order.`);
   console.log(
-    nimbusRoot === undefined
-      ? "Nimbus root: none given — the four gates that need the monorepo will SKIP.\n"
-      : `Nimbus root: ${nimbusRoot}\n`,
+    roots.nimbusRoot === undefined
+      ? "Nimbus root: none given — wiring:conformance will SKIP."
+      : `Nimbus root: ${roots.nimbusRoot}`,
+  );
+  console.log(
+    roots.serversRoot === undefined
+      ? "nimbus-mcp-servers root: none given — acceptance will SKIP.\n"
+      : `nimbus-mcp-servers root: ${roots.serversRoot}\n`,
   );
 
   const report = runPreflight({
-    nimbusRoot,
+    ...roots,
     run: (cmd) => {
       // Echoed before it runs, so the wall of inherited output that follows is attributable to a
       // gate. It also puts the exact command line on screen for a reader who wants to re-run one
@@ -69,9 +74,9 @@ function main(argv: readonly string[]): void {
   if (report.results.some((r) => r.status === "fail")) process.exit(1);
 }
 
-// Guarded as every other driver here is, so importing this file does not run eight subprocesses
-// and call process.exit. `bun scripts/preflight.ts [--nimbus-root <path>]` is unaffected —
-// import.meta.main is true for the entry point.
+// Guarded as every other driver here is, so importing this file does not run every gate
+// and call process.exit. `bun scripts/preflight.ts [--nimbus-root <p>] [--servers-root <p>]`
+// is unaffected — import.meta.main is true for the entry point.
 if (import.meta.main) {
   main(process.argv.slice(2));
 }

@@ -86,6 +86,7 @@ export function bearerSpec(base: string): unknown {
     minNimbusVersion: "0.2.0",
     env: [{ vars: ["RTBEARER_TOKEN"], local: "headers", bindings: ["t"], auth: "bearer" }],
     fetchHelper: { local: "rtGet", base, headers: "headers" },
+    writeScope: { kinds: ["item"] },
     tools: [
       {
         name: "rt_list",
@@ -105,6 +106,9 @@ export function bearerSpec(base: string): unknown {
         path: "/items",
         method: "POST",
         effect: "write",
+        mutates: "item.create",
+        recoverable: true,
+        scopeTarget: { kind: "item", arg: "title" },
         args: {
           title: { type: "string" },
           draft: { type: "boolean", optional: true },
@@ -117,6 +121,10 @@ export function bearerSpec(base: string): unknown {
         path: "/items/${arg.id|enc}",
         method: "PATCH",
         effect: "write",
+        mutates: "item.update",
+        recoverable: false,
+        scopeTarget: { kind: "item", arg: "id" },
+        preState: { path: "/items/${arg.id|enc}" },
         args: { id: { type: "string" }, title: { type: "string" } },
       },
       {
@@ -125,6 +133,10 @@ export function bearerSpec(base: string): unknown {
         path: "/items/${arg.id|enc}",
         method: "DELETE",
         effect: "delete",
+        mutates: "item.delete",
+        recoverable: false,
+        scopeTarget: { kind: "item", arg: "id" },
+        preState: { path: "/items/${arg.id|enc}" },
         args: { id: { type: "string" } },
       },
       { name: "rt_boom", description: "Trigger a 500.", path: "/boom" },
@@ -174,6 +186,7 @@ export function restKitSpec(base: string): unknown {
     minNimbusVersion: "0.2.0",
     env: [{ vars: ["RTREST_TOKEN"], local: "authHeaders", bindings: ["t"], auth: "bearer" }],
     fetchHelper: { local: "rtRestFetch", base },
+    writeScope: { kinds: ["item"] },
     tools: [
       { name: "rr_list", description: "List.", path: "/items" },
       {
@@ -182,6 +195,9 @@ export function restKitSpec(base: string): unknown {
         path: "/items",
         method: "POST",
         effect: "write",
+        mutates: "item.create",
+        recoverable: true,
+        scopeTarget: { kind: "item", arg: "title" },
         args: { title: { type: "string" }, draft: { type: "boolean", optional: true } },
       },
       {
@@ -190,6 +206,10 @@ export function restKitSpec(base: string): unknown {
         path: "/items/${arg.id|enc}",
         method: "PATCH",
         effect: "write",
+        mutates: "item.update",
+        recoverable: false,
+        scopeTarget: { kind: "item", arg: "id" },
+        preState: { path: "/items/${arg.id|enc}" },
         args: { id: { type: "string" }, title: { type: "string" } },
       },
     ],

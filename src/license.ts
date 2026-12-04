@@ -1,23 +1,23 @@
 /**
- * The license a monorepo-target connector carries, unconditionally. The package sits inside
- * the AGPL Nimbus repo and imports AGPL code from `../../shared/*`, and its `package.json`
+ * The license a servers-target connector carries, unconditionally. The package sits inside
+ * the AGPL nimbus-mcp-servers repo and imports AGPL code from `../../shared/*`, and its `package.json`
  * is byte-locked against 94 real connectors. This is not configurable.
  */
-export const MONOREPO_LICENSE = "AGPL-3.0-only";
+export const SERVERS_LICENSE = "AGPL-3.0-only";
 
 /**
  * The license a standalone connector carries when `--license` is not given.
  *
  * A standalone package is the user's own code, produced by an MIT tool and depending only
- * on the MIT SDK — nothing about it obliges copyleft, so it must not inherit the monorepo's
+ * on the MIT SDK — nothing about it obliges copyleft, so it must not inherit the servers target's
  * AGPL stamp. `UNLICENSED` is npm's marker for "no license granted": it is the honest
  * default for a package whose author has not chosen one yet, and it is a deliberate
  * non-choice rather than a wrong choice made on the author's behalf.
  */
 export const DEFAULT_STANDALONE_LICENSE = "UNLICENSED";
 
-export function defaultLicenseFor(target: "monorepo" | "standalone"): string {
-  return target === "standalone" ? DEFAULT_STANDALONE_LICENSE : MONOREPO_LICENSE;
+export function defaultLicenseFor(target: "servers" | "standalone"): string {
+  return target === "standalone" ? DEFAULT_STANDALONE_LICENSE : SERVERS_LICENSE;
 }
 
 /** An SPDX short identifier or license-exception id, e.g. MIT, Apache-2.0, LicenseRef-Acme. */

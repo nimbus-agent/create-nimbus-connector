@@ -14,15 +14,22 @@ beforeAll(async () => {
   await initParser();
 });
 
-/** The emitted src/server.ts and nimbus.extension.json for a raw spec object. */
-function emitted(raw: unknown): { server: string; manifest: string } {
+/**
+ * The emitted bootstrap (`server`), `src/tools.ts` and nimbus.extension.json for a raw spec
+ * object — on the servers target every tool is in tools.ts, which is what the tests mutate.
+ */
+function emitted(raw: unknown): { server: string; tools: string; manifest: string } {
   const files = formatAll(generate(parseSpec(raw)));
   const pick = (p: string): string => {
     const f = files.find((x) => x.path.join("/") === p);
     if (f === undefined) throw new Error(`no ${p} emitted`);
     return f.content;
   };
-  return { server: pick("src/server.ts"), manifest: pick("nimbus.extension.json") };
+  return {
+    server: pick("src/server.ts"),
+    tools: pick("src/tools.ts"),
+    manifest: pick("nimbus.extension.json"),
+  };
 }
 
 const BASE_SPEC = {
@@ -120,11 +127,11 @@ describe("style recovery", () => {
         },
       ],
     };
-    const { server, manifest } = emitted(raw);
-    expect(server).toContain('"/v1/items/y"');
-    const mutated = server.replace('"/v1/items/y"', "`/v1/items/y`");
+    const { server, tools, manifest } = emitted(raw);
+    expect(tools).toContain('"/v1/items/y"');
+    const mutated = tools.replace('"/v1/items/y"', "`/v1/items/y`");
 
-    const d = deriveSpec({ server: mutated, manifest });
+    const d = deriveSpec({ server, tools: mutated, manifest });
     expect(d.ok).toBe(false);
     if (!d.ok) expect(d.blockers[0]?.kind).toBe("style:mixed-static-path");
   });
@@ -143,11 +150,11 @@ describe("style recovery", () => {
         { name: "zzstylerest_item_other", description: "Get another item.", path: "/v1/items/b" },
       ],
     };
-    const { server, manifest } = emitted(raw);
-    expect(server).toContain('"/v1/items/b"');
-    const mutated = server.replace('"/v1/items/b"', "`/v1/items/b`");
+    const { server, tools, manifest } = emitted(raw);
+    expect(tools).toContain('"/v1/items/b"');
+    const mutated = tools.replace('"/v1/items/b"', "`/v1/items/b`");
 
-    const d = deriveSpec({ server: mutated, manifest });
+    const d = deriveSpec({ server, tools: mutated, manifest });
     expect(d.ok).toBe(false);
     if (!d.ok) expect(d.blockers[0]?.kind).toBe("style:mixed-static-path");
   });
@@ -277,8 +284,8 @@ describe("Step 6b: the vote's forced value re-emits byte-identical output for ev
     it(`${name}: forcing argsSchemaStyle/staticPathStyle to the vote's value changes nothing`, async () => {
       const raw = JSON.parse(readFileSync(join(FIXTURES_DIR, `${name}.spec.json`), "utf8"));
       const spec = parseSpec(raw);
-      const original = formatAll(generate(spec)).find((f) => f.path.join("/") === "src/server.ts");
-      if (original === undefined) throw new Error(`${name} emitted no src/server.ts`);
+      const original = formatAll(generate(spec)).find((f) => f.path.join("/") === "src/tools.ts");
+      if (original === undefined) throw new Error(`${name} emitted no src/tools.ts`);
 
       const body = parseModule(original.content);
       const schemaShapes = collectSchemaShapes(body);
@@ -302,9 +309,9 @@ describe("Step 6b: the vote's forced value re-emits byte-identical output for ev
       }
 
       const forced = formatAll(generate(parseSpec(forcedRaw))).find(
-        (f) => f.path.join("/") === "src/server.ts",
+        (f) => f.path.join("/") === "src/tools.ts",
       );
-      if (forced === undefined) throw new Error(`${name} (forced) emitted no src/server.ts`);
+      if (forced === undefined) throw new Error(`${name} (forced) emitted no src/tools.ts`);
 
       expect(forced.content).toBe(original.content);
     });

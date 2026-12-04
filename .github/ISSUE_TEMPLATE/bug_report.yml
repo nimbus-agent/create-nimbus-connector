@@ -55,7 +55,7 @@ body:
       label: Target
       options:
         - standalone
-        - monorepo
+        - nimbus-mcp-servers (default)
         - both
         - not sure
     validations:

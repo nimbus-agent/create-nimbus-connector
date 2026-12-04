@@ -11,10 +11,18 @@ import {
   expressionOf,
   identName,
   isIdent,
+  isShorthandProperty,
+  objectExpressionProperties,
   stringLit,
 } from "../read.ts";
 import { recognizeArgs, type SchemaShape, schemaShapeOf } from "./args.ts";
 import { recognizeBodyExpr } from "./body.ts";
+import {
+  combineStaticStyles,
+  type PreStateReader,
+  recognizeWriteConfig,
+  WRITE_REGISTRAR,
+} from "./consent.ts";
 import { type HoistedBlock, mergeHoistedArgs, recognizeHoistedBlock } from "./hoists.ts";
 import { recognizePath } from "./path-template.ts";
 import { type BasePrefix, recognizeQueryBlock } from "./query.ts";
@@ -68,13 +76,13 @@ type Factory = {
  * `bareKeyedProps`. `renderRestKitTools` writes all four as identifiers, and the underlying parse
  * resolves `{ "fetch": … }` to the same `key` as `{ fetch: … }` — so the quoted spelling recovered
  * the identical four fields and re-emitted the bare form: different bytes, an unchanged spec,
- * invisible to `diff:golden`, to the round trip and to the totality rule alike. See `Prop.bareKey`
- * (src/derive/read.ts) for why formatting does not close this.
+ * invisible to the since-retired `diff:golden`, to the round trip and to the totality rule alike.
+ * See `Prop.bareKey` (src/derive/read.ts) for why formatting does not close this.
  */
-function recognizeFactory(statement: AstNode): Factory | undefined {
+function recognizeFactory(statement: AstNode, write = false): Factory | undefined {
   const decl = constDecl(statement);
   if (decl === undefined) return undefined;
-  const args = callTo(decl.init, "makeRestToolRegistrar", 1);
+  const args = callTo(decl.init, write ? "makeRestWriteToolRegistrar" : "makeRestToolRegistrar", 1);
   if (args === undefined) return undefined;
 
   const props = bareKeyedProps(args[0]);
@@ -92,7 +100,14 @@ function recognizeFactory(statement: AstNode): Factory | undefined {
   ) {
     return undefined;
   }
-  if (registrarProp.key !== "registrar" || !isIdent(registrarProp.value, "reg")) return undefined;
+  if (write) {
+    // `registerWriteTool,` — the SHORTHAND `renderRestKitTools` writes, which Babel parses to the
+    // same key and value as the longhand `registerWriteTool: registerWriteTool`.
+    const first = objectExpressionProperties(args[0])?.[0];
+    if (registrarProp.key !== WRITE_REGISTRAR || !isShorthandProperty(first)) return undefined;
+  } else if (registrarProp.key !== "registrar" || !isIdent(registrarProp.value, "reg")) {
+    return undefined;
+  }
 
   if (tokenEnvProp.key !== "tokenEnv") return undefined;
   const tokenEnv = stringLit(tokenEnvProp.value);
@@ -143,8 +158,7 @@ type RegistrarCallParts = {
  * The per-element `undefined` checks are `noUncheckedIndexedAccess` bookkeeping, not a second
  * arity test: the length check above them already fixed the count at four or five.
  */
-function registrarCallParts(call: AstNode): RegistrarCallParts | undefined {
-  const args = callArgs(call);
+function registrarCallParts(args: readonly AstNode[] | undefined): RegistrarCallParts | undefined {
   if (args?.length !== 4 && args?.length !== 5) return undefined;
 
   const nameNode = args[0];
@@ -221,10 +235,10 @@ const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
  * method's VALUE through `JSON.stringify` and writes both KEYS as identifiers; the underlying
  * parse resolves `{ "method": … }` to the same `key` as `{ method: … }`, so the quoted spelling
  * recovered the identical `method` and `body` and re-emitted the bare form — different bytes, an
- * unchanged spec, and invisible to `diff:golden`, to the round trip and to the totality rule
- * alike, which is the shape of every defect this branch has had to find by reading rather than by
- * running. `body.ts`'s `fieldName` already refuses a quoted key for the same reason, one module
- * over. See `Prop.bareKey` (src/derive/read.ts) for why formatting does not close it.
+ * unchanged spec, and invisible to the since-retired `diff:golden`, to the round trip and to the
+ * totality rule alike, which is the shape of every defect this branch has had to find by reading
+ * rather than by running. `body.ts`'s `fieldName` already refuses a quoted key for the same reason,
+ * one module over. See `Prop.bareKey` (src/derive/read.ts) for why formatting does not close it.
  *
  * **The parameter/body correspondence is pinned in both directions.** `renderTool`'s `initParam`
  * is `"()"` exactly when `bodyExpr` is undefined and `"(parsed)"` exactly when it is not — forced
@@ -366,8 +380,7 @@ function hoistedBlockTool(
   );
 }
 
-function recognizeOneCall(call: AstNode): ToolShape | undefined {
-  const parts = registrarCallParts(call);
+function recognizeOneCall(parts: RegistrarCallParts | undefined): ToolShape | undefined {
   if (parts === undefined) return undefined;
   const { name, description, schemaNode, pathFnNode, initFnNode } = parts;
 
@@ -484,6 +497,56 @@ export function recognizeRestRegistrar(
 }
 
 /**
+ * The servers target's second factory, `const register<Title>WriteTool =
+ * makeRestWriteToolRegistrar({ registerWriteTool, tokenEnv, serviceLabel, fetch })` — the write
+ * twin `renderRestKitTools` builds over the consent registrar. Wiring like the read factory, and
+ * claimed on the same terms; the caller holds its three fields against the read factory's, since
+ * the emitter writes both from the same spec fields.
+ */
+export function recognizeRestWriteRegistrar(
+  statements: readonly AstNode[],
+  claims: ClaimSet,
+): RestRegistrarFields | undefined {
+  const factory = statements
+    .map((statement) => recognizeFactory(statement, true))
+    .find((f): f is Factory => f !== undefined);
+  if (factory === undefined) return undefined;
+
+  claims.claim(factory.statement, "rest-write-factory");
+  return {
+    registrar: factory.registrar,
+    serviceLabel: factory.serviceLabel,
+    tokenEnv: factory.tokenEnv,
+    fetchLocal: factory.fetchLocal,
+  };
+}
+
+/**
+ * `<writeRegistrar>(name, config, description, schema, pathFn[, initFn])`: the config, then the
+ * same registration `recognizeOneCall` reads with the config taken out — `registrationHead` writes
+ * it SECOND, and the two factories take the same callbacks.
+ */
+function recognizeWriteCall(call: AstNode, reader: PreStateReader): ToolShape | undefined {
+  const args = callArgs(call);
+  const config = args?.[1];
+  if (args === undefined || config === undefined) return undefined;
+  const inner = recognizeOneCall(registrarCallParts([args[0]!, ...args.slice(2)]));
+  if (inner === undefined) return undefined;
+  const recognized = recognizeWriteConfig(config, inner.fields, reader);
+  if (recognized === undefined) return undefined;
+  const style = combineStaticStyles(inner.staticStyle, recognized.staticStyle);
+  if (!style.ok) return undefined;
+  return {
+    ...inner,
+    fields: { ...inner.fields, args: recognized.args, ...recognized.fields },
+    staticStyle: style.value,
+  };
+}
+
+/** The write factory's name and the before-state reader its fields make. */
+export type RestWriteContext = { readonly registrar: string; readonly reader: PreStateReader };
+
+/**
  * Every `<registrar>(...)` call — REGISTRATIONS, not wiring. All-or-nothing, matching
  * tools-hand.ts's `recognizeTools`: a connector with nine recognized calls and one bespoke
  * handler is not nine-tenths regenerable, it is blocked, and nothing is claimed unless every
@@ -512,15 +575,25 @@ export type RestToolsResult = {
 export function recognizeRestTools(
   statements: readonly AstNode[],
   claims: ClaimSet,
-  registrar: string,
+  registrar: string | undefined,
+  write?: RestWriteContext,
 ): RestToolsResult | undefined {
+  // Both factories' calls, in statement order — `renderRestKitTools` interleaves them as
+  // `spec.tools` lists them — and all or nothing across the two.
   const calls = statements
-    .map((statement) => ({ statement, call: isRegistrarCall(statement, registrar) }))
-    .filter((entry): entry is { statement: AstNode; call: AstNode } => entry.call !== undefined);
+    .map((statement) => ({
+      statement,
+      call: registrar === undefined ? undefined : isRegistrarCall(statement, registrar),
+      writeCall: write === undefined ? undefined : isRegistrarCall(statement, write.registrar),
+    }))
+    .filter((entry) => entry.call !== undefined || entry.writeCall !== undefined);
 
   const shapes: ToolShape[] = [];
-  for (const { call } of calls) {
-    const shape = recognizeOneCall(call);
+  for (const { call, writeCall } of calls) {
+    const shape =
+      writeCall === undefined || write === undefined
+        ? recognizeOneCall(registrarCallParts(callArgs(call)))
+        : recognizeWriteCall(writeCall, write.reader);
     if (shape === undefined) return undefined;
     shapes.push(shape);
   }

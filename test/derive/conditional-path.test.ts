@@ -4,10 +4,8 @@ import { createClaimSet } from "../../src/derive/claims.ts";
 import { functionBody } from "../../src/derive/read.ts";
 import { recognizeConditionalPath } from "../../src/derive/server/conditional-path.ts";
 import { pathFromJsonResult, recognizeTools } from "../../src/derive/server/tools-hand.ts";
-import { generate } from "../../src/emit/index.ts";
-import { formatAll, initFormatter } from "../../src/format.ts";
-import { parseSpec } from "../../src/spec.ts";
-import { displayPath } from "../../src/types.ts";
+import { initFormatter } from "../../src/format.ts";
+import { moduleStatements } from "../support/servers-layout.ts";
 
 beforeAll(async () => {
   await initFormatter();
@@ -256,15 +254,8 @@ describe("recognizeTools reads a conditional-endpoint tool", () => {
     ],
   };
 
-  function emittedServer(spec: unknown): string {
-    const files = formatAll(generate(parseSpec(spec)));
-    const f = files.find((x) => displayPath(x.path) === "src/server.ts");
-    if (f === undefined) throw new Error("no src/server.ts emitted");
-    return f.content;
-  }
-
   it("recovers pathWhen and the fallthrough path from emitted bytes", () => {
-    const statements = parseModule(emittedServer(SPEC));
+    const statements = moduleStatements(SPEC);
     const claims = createClaimSet();
     const result = recognizeTools(statements, claims, "zzGet");
     expect(result?.tools).toHaveLength(1);
@@ -280,7 +271,7 @@ describe("recognizeTools reads a conditional-endpoint tool", () => {
     // a guarded block with no hoists is NOT evidence of handlerStyle: "block". Voting would put a
     // field in the derived spec its author never wrote — and would make `recognizeTools` refuse a
     // connector pairing this tool with a concise one outright.
-    const statements = parseModule(emittedServer(SPEC));
+    const statements = moduleStatements(SPEC);
     const result = recognizeTools(statements, createClaimSet(), "zzGet");
     expect(result?.handlerStyle).toBeUndefined();
   });

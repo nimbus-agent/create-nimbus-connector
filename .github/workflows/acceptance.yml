@@ -9,9 +9,10 @@ name: acceptance
 # changed nothing related. Keeping them separate means a network blip fails *this* workflow
 # and leaves the merge gate honest. That is also why neither is listed as a required check.
 #
-# `diff:golden` and `wiring:conformance` still cannot run here: both need a checkout of the
-# Nimbus monorepo, a separate AGPL-3.0-only repository that this MIT repository refused to
-# vendor and that this runner does not have. They remain local pre-merge gates — see ci.yml.
+# `wiring:conformance` and `acceptance` cannot run here: they need a checkout of the Nimbus
+# repository and of nimbus-mcp-servers, separate AGPL-3.0-only repositories that this MIT
+# repository refused to vendor and that this runner does not have. They remain local pre-merge
+# gates — see ci.yml.
 
 on:
   pull_request:

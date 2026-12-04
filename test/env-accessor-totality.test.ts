@@ -8,7 +8,8 @@ import { EnvSchema, type EnvSpec, parseSpec } from "../src/spec.ts";
  * The defect this file closes is the minimal entry: `{ "vars": ["X"], "local": "acc" }`, with
  * `required` left at its schema default of `false`. It emits
  * `function acc(): string { const x = process.env["X"]?.trim(); return x; }` — TS2322 in the
- * generated package — and no fixture has that shape, so `diff:golden` never saw it.
+ * generated package — and no fixture has that shape, so the since-retired `diff:golden` never saw
+ * it.
  *
  * A test that asserted the refusal message would have been worth nothing: the refusal is the
  * fix, and restating it proves only that the schema agrees with itself. What this file asserts

@@ -1,14 +1,15 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { generate } from "../../src/emit/index.ts";
-import { emitServer } from "../../src/emit/server/index.ts";
+import { emitServer, emitTools } from "../../src/emit/server/index.ts";
 import { emitWiring } from "../../src/emit/wiring.ts";
 import { formatAll, initFormatter } from "../../src/format.ts";
 import { run } from "../../src/golden/run.ts";
 import { parseSpec } from "../../src/spec.ts";
 import { tempDirs } from "../support/tmp.ts";
+import { parseSpecSansWriteSafety } from "../support/write-safety.ts";
 
 /**
  * This project's OWN pinned `@biomejs/biome` binary — the same version
@@ -51,17 +52,17 @@ const BIOME_BIN = join(
  * proves the emitted skeleton is internally well-typed and free of unread declarations. It
  * cannot prove the skeleton matches Nimbus's current interface; the emitted bodies only
  * throw, so there is nothing here for a member-name mismatch to break, and a real drift in
- * `Syncable` would have to be caught by regenerating against the monorepo.
+ * `Syncable` would have to be caught by `wiring:conformance` against a Nimbus checkout.
  *
  * WHAT THIS FILE ACTUALLY COMPILES, by style x target. Stated by name because the file's own
  * coverage was previously described only as "a generated connector package is not typechecked
- * here", which stopped being true once the monorepo compiles below were added, and left the
+ * here", which stopped being true once the servers compiles below were added, and left the
  * remaining gaps unnamed:
  *
  *   - `emitWiring` output (the Gateway sync pair) — `tsc --noEmit`. One case. Its spec says
  *     `style: "hand-rolled"`, but `emitWiring` does not read `spec.style`; no `server.ts` is
  *     compiled by that case.
- *   - read-only-kit x monorepo `src/server.ts` (+ `src/search-filter.ts` where emitted) —
+ *   - read-only-kit x servers `src/server.ts` (+ `src/search-filter.ts` where emitted) —
  *     `tsc --noEmit`, five cases: search-only, stub filter, bespoke `fieldsOf` extractor,
  *     conditional query parameter, conditional-endpoint (`pathWhen`) guard ladder.
  *   - read-only-kit x standalone, whole package — a real `biome check src/` under the emitted
@@ -80,17 +81,17 @@ const BIOME_BIN = join(
  * (The full `bun test` does notice that particular probe, but through the deriver's round-trip
  * and the checked-in snapshots — byte comparisons. A type-level defect that leaves the bytes
  * derivable would pass.) Those two styles are typechecked only by `bun run standalone-acceptance`
- * and `bun run diff:golden`, NEITHER OF WHICH IS IN THE MERGE GATE — and the two are not absent
- * for the same reason, which is why this used to say "neither of which runs in CI" and was wrong
- * about one of them. `diff:golden` needs the AGPL Nimbus monorepo and can never run in Actions at
- * all. `standalone-acceptance --registry` DOES run in Actions, in .github/workflows/acceptance.yml,
- * daily and on pull requests touching src/, scripts/ or fixtures/; it is kept out of ci.yml and off
- * the required-checks list deliberately, because it installs from npm and a registry outage must
- * not red-X an unrelated pull request. So a defect these two styles carry can survive a merge in
- * either case, but only one of them is unfixable.
+ * (standalone) and `bun run acceptance --servers-root <path>` (servers, which runs the target's own
+ * `tsc` and `biome` over every fixture), NEITHER OF WHICH IS IN THE MERGE GATE — and the two are
+ * not absent for the same reason. `acceptance` needs a nimbus-mcp-servers checkout (AGPL) and can
+ * never run in Actions at all. `standalone-acceptance --registry` DOES run in Actions, in
+ * .github/workflows/acceptance.yml, daily and on pull requests touching src/, scripts/ or
+ * fixtures/; it is kept out of ci.yml and off the required-checks list deliberately, because it
+ * installs from npm and a registry outage must not red-X an unrelated pull request. So a defect
+ * these two styles carry can survive a merge in either case, but only one of them is unfixable.
  *
  * Why the gap is not closed by simply adding two more cases. Measured across all six style x
- * target combinations: read-only-kit x monorepo is the ONLY one whose `server.ts` does not
+ * target combinations: read-only-kit x servers is the ONLY one whose `server.ts` does not
  * import `@modelcontextprotocol/sdk` — there, `runReadOnlyMcpConnector` owns the McpServer and
  * the stdio transport, so the whole file resolves against locally-written stand-ins. The other
  * five (hand-rolled and rest-kit at both targets, AND read-only-kit x standalone, which emits
@@ -103,8 +104,8 @@ const BIOME_BIN = join(
  *
  * `bun run standalone-acceptance` installs the real dependencies and runs the package's own
  * `tsc --noEmit` and `bun run lint`; the `zzwriteonly` fixture there exists for this defect
- * specifically. `bun run diff:golden` covers hand-rolled and rest-kit monorepo output by byte
- * comparison. Neither is in the merge gate — see above for the two different reasons.
+ * specifically. `bun run acceptance` covers hand-rolled and rest-kit servers output by running the
+ * target's own checks. Neither is in the merge gate — see above for the two different reasons.
  */
 
 const tmp = tempDirs();
@@ -171,9 +172,10 @@ export type Syncable = {
 `;
 
 /**
- * Stand-ins for `packages/mcp-connectors/shared/*.ts`, written from the shapes
+ * Stand-ins for the pre-move `packages/mcp-connectors/shared/*.ts` (now `shared/*.ts` in
+ * nimbus-mcp-servers), written from the shapes
  * src/emit/server/index.ts and src/emit/server/search.ts assume — NOT copies of the real
- * (AGPL-3.0-only) files. Loosely typed on purpose: their only job is to let a monorepo-target
+ * (AGPL-3.0-only) files. Loosely typed on purpose: their only job is to let a servers-target
  * server.ts resolve its imports so `tsc --noEmit` reaches the check that matters here —
  * `noUnusedLocals` on the import list itself — not to reproduce every real overload.
  */
@@ -211,7 +213,8 @@ export function matchesResult(
 `;
 
 /**
- * Stand-in for `packages/mcp-connectors/shared/search-filter.ts`, written from the shapes
+ * Stand-in for the pre-move `packages/mcp-connectors/shared/search-filter.ts` (now `shared/` in
+ * nimbus-mcp-servers), written from the shapes
  * src/emit/search-filter.ts assumes — NOT a copy of the real (AGPL-3.0-only) file. Deliberately
  * does NOT export `SearchFilter` (that lives in mcp-search-tool.ts, per MCP_SEARCH_TOOL_STANDIN
  * above): the split is the exact thing under test for the stub-filter path.
@@ -258,10 +261,24 @@ export function tagNamesFromObjects(_row: Record<string, unknown>): string {
 `;
 
 const RUN_READ_ONLY_STANDIN = `import type { ZodToolRegistrar } from "./mcp-tool-kit.ts";
+export type { ZodToolRegistrar };
 export async function runReadOnlyMcpConnector(
   _serverName: string,
-  _register: (reg: ZodToolRegistrar) => void,
+  _register: (reg: ZodToolRegistrar, server: unknown) => void,
 ): Promise<void> {}
+`;
+
+/**
+ * Stand-in for `shared/connector-server.ts`, written from the shape src/emit/server/bootstrap.ts
+ * assumes — NOT a copy of the real file: a server whose `tool` the register function hands to
+ * `createRegisterSimpleTool`, and a `start` the bootstrap awaits.
+ */
+const CONNECTOR_SERVER_STANDIN = `export function createConnectorServer(_info: { name: string; version: string }): {
+  server: { tool: (...args: never) => unknown };
+  start(): Promise<void>;
+} {
+  throw new Error("stub");
+}
 `;
 
 /**
@@ -301,7 +318,7 @@ export function mcpJsonResult(_data: unknown): unknown {
 
 describe("emitted --gateway-wiring output typechecks", () => {
   it("compiles clean under Nimbus's own compilerOptions", async () => {
-    const spec = parseSpec({
+    const spec = parseSpecSansWriteSafety({
       name: "newrelic",
       displayName: "New Relic",
       description: "New Relic connector.",
@@ -377,7 +394,7 @@ describe("read helper emission is conditional on a call site", () => {
   };
 
   const serverOf = (spec: Record<string, unknown>) =>
-    generate(parseSpec(spec), { target: "standalone" }).find(
+    generate(parseSpecSansWriteSafety(spec), { target: "standalone" }).find(
       (f) => f.path.join("/") === "src/server.ts",
     )?.content ?? "";
 
@@ -390,6 +407,14 @@ describe("read helper emission is conditional on a call site", () => {
   it("emits no read helper for an all-stub hand-rolled spec — a stub handler only throws", () => {
     const out = serverOf({
       ...writeOnly,
+      // A spec with no fetching tool emits no fetch helper, so its env accessor would be called by
+      // nothing and validation refuses it (src/validate.ts). This case has no use for one.
+      env: [],
+      fetchHelper: {
+        local: "zzGet",
+        base: "https://api.zzwriteonly.test",
+        inlineHeaders: { Accept: "application/json" },
+      },
       tools: [{ name: "zzwriteonly_todo", description: "Later.", impl: "stub" }],
     });
     expect(out).not.toContain("async function zzGet(");
@@ -440,10 +465,10 @@ describe("a search-only connector imports only what it calls", () => {
    * `mcpJsonResult as jsonResult` into a file that never calls it: TS6133 under the generated
    * package's own tsconfig (noUnusedLocals), and a biome noUnusedVariables error under its own
    * biome.json. Neither is visible to a substring assertion that only checks for the presence
-   * of the *correct* imports — this compiles the emitted monorepo server.ts for real, against
+   * of the *correct* imports — this compiles the emitted servers-target server.ts for real, against
    * local stand-ins for the shared modules, to catch the declared-but-unread case too.
    */
-  const spec = parseSpec({
+  const spec = parseSpecSansWriteSafety({
     name: "mercury",
     displayName: "Mercury",
     description: "Mercury connector.",
@@ -466,7 +491,7 @@ describe("a search-only connector imports only what it calls", () => {
   });
 
   it("emits no jsonResult import — the cheap, direct statement of the rule", () => {
-    const out = emitServer(spec, "monorepo").content;
+    const out = emitTools(spec).content;
     expect(out).not.toContain("jsonResult");
     expect(out).toContain("matchesResult");
   });
@@ -474,7 +499,7 @@ describe("a search-only connector imports only what it calls", () => {
   it("compiles clean under Nimbus's own compilerOptions — the check a substring assertion cannot make", async () => {
     const dir = tmp.make("cnc-search-only-tc-");
     mkdirSync(join(dir, "shared"), { recursive: true });
-    mkdirSync(join(dir, "mercury", "src"), { recursive: true });
+    mkdirSync(join(dir, "connectors", "mercury", "src"), { recursive: true });
     writeFileSync(join(dir, "shared", "mcp-tool-kit.ts"), MCP_TOOL_KIT_STANDIN, "utf8");
     writeFileSync(join(dir, "shared", "mcp-search-tool.ts"), MCP_SEARCH_TOOL_STANDIN, "utf8");
     writeFileSync(
@@ -482,19 +507,20 @@ describe("a search-only connector imports only what it calls", () => {
       RUN_READ_ONLY_STANDIN,
       "utf8",
     );
+    writeFileSync(join(dir, "shared", "connector-server.ts"), CONNECTOR_SERVER_STANDIN, "utf8");
     writeFileSync(
-      join(dir, "mercury", "src", "search-filter.ts"),
+      join(dir, "connectors", "mercury", "src", "search-filter.ts"),
       "export function filterMercuryAccounts(_item: unknown, _query: string): boolean {\n" +
         "  return true;\n}\n",
       "utf8",
     );
 
     await initFormatter();
-    for (const f of formatAll([emitServer(spec, "monorepo")])) {
-      writeFileSync(join(dir, "mercury", "src", ...f.path.slice(1)), f.content, "utf8");
+    for (const f of formatAll([emitServer(spec, "servers"), emitTools(spec)])) {
+      writeFileSync(join(dir, "connectors", "mercury", ...f.path), f.content, "utf8");
     }
-    const tsconfigPath = join(dir, "mercury", "tsconfig.json");
-    // Real emitTsconfig() sets `types: ["bun"]` for the monorepo target, so `fetch` resolves
+    const tsconfigPath = join(dir, "connectors", "mercury", "tsconfig.json");
+    // Real emitTsconfig() sets `types: ["bun"]` for the servers target, so `fetch` resolves
     // from @types/bun — but `types` resolves via typeRoots, which walks UP from the tsconfig's
     // own directory through node_modules/@types, and this tsconfig lives in a throwaway OS
     // temp directory with no node_modules to find. Substituting the "DOM" lib for the same
@@ -539,7 +565,7 @@ describe("a generated package containing a stub filter typechecks", () => {
    * src/server.ts + src/search-filter.ts pair, via generate(), against local stand-ins for
    * every shared module the pair can reach.
    */
-  const stubSpec = parseSpec({
+  const stubSpec = parseSpecSansWriteSafety({
     name: "mercury",
     displayName: "Mercury",
     description: "Mercury connector.",
@@ -565,7 +591,7 @@ describe("a generated package containing a stub filter typechecks", () => {
   it("compiles clean under Nimbus's own compilerOptions", async () => {
     const dir = tmp.make("cnc-search-stub-tc-");
     mkdirSync(join(dir, "shared"), { recursive: true });
-    mkdirSync(join(dir, "mercury", "src"), { recursive: true });
+    mkdirSync(join(dir, "connectors", "mercury", "src"), { recursive: true });
     writeFileSync(join(dir, "shared", "mcp-tool-kit.ts"), MCP_TOOL_KIT_STANDIN, "utf8");
     writeFileSync(join(dir, "shared", "mcp-search-tool.ts"), MCP_SEARCH_TOOL_STANDIN, "utf8");
     writeFileSync(join(dir, "shared", "search-filter.ts"), SEARCH_FILTER_SHARED_STANDIN, "utf8");
@@ -574,19 +600,21 @@ describe("a generated package containing a stub filter typechecks", () => {
       RUN_READ_ONLY_STANDIN,
       "utf8",
     );
+    writeFileSync(join(dir, "shared", "connector-server.ts"), CONNECTOR_SERVER_STANDIN, "utf8");
 
     await initFormatter();
     // Only the src/ files generate() returns — package.json, nimbus.extension.json,
     // tsconfig.json, README.md and test/sandbox.test.ts play no part in this compile.
-    const srcFiles = generate(stubSpec, { target: "monorepo" }).filter((f) => f.path[0] === "src");
+    const srcFiles = generate(stubSpec, { target: "servers" }).filter((f) => f.path[0] === "src");
     expect(srcFiles.map((f) => f.path.join("/")).sort()).toEqual([
       "src/search-filter.ts",
       "src/server.ts",
+      "src/tools.ts",
     ]);
     for (const f of formatAll(srcFiles)) {
-      writeFileSync(join(dir, "mercury", ...f.path), f.content, "utf8");
+      writeFileSync(join(dir, "connectors", "mercury", ...f.path), f.content, "utf8");
     }
-    const tsconfigPath = join(dir, "mercury", "tsconfig.json");
+    const tsconfigPath = join(dir, "connectors", "mercury", "tsconfig.json");
     // Same DOM-lib substitution as the search-only compile test above, and for the same
     // reason: this tsconfig lives in a throwaway temp dir with no node_modules/@types/bun to
     // resolve `types: ["bun"]` against.
@@ -617,21 +645,21 @@ describe("a generated package containing a stub filter typechecks", () => {
 
 describe("a generated package containing a bespoke fieldsOf extractor typechecks", () => {
   /**
-   * Today the extractor branch's emitted source is proven only by diff:golden's byte-match and
-   * by standalone-acceptance --registry — one needs an AGPL Nimbus checkout, the other the
-   * network. Neither runs in a bare `bun test`. This spec forces every one of the branch's five
-   * new primitives into both the import list and the emitted body: a plain key (stringField), a
-   * two-segment path (nestedString), a non-trailing `{"tags":"objects"}` (tagNamesFromObjects)
-   * and a trailing `{"tags":"text"}` (tagText) — the guard (asObjectish) is unconditional. A
-   * wrong import name or a signature mismatch between the emitted `fieldsOf` and the shared
-   * primitives (e.g. the null return asObjectish's guard produces) now fails here — but only
-   * against the stand-in above, written from this emitter's own assumptions. As with the
-   * wiring stand-in at the top of this file, a mismatch against Nimbus's actual
-   * `shared/search-filter.ts` does NOT fail here: there is no `wiring-conformance`-style check
-   * for these primitives, so upstream drift in the real signatures is caught only by
-   * `diff:golden` and `standalone-acceptance --registry`, not by this test.
+   * Beyond this file, the extractor branch's emitted source is proven only by `acceptance` (the
+   * target's own checks) and standalone-acceptance --registry — one needs an AGPL
+   * nimbus-mcp-servers checkout, the other the network. Neither runs in a bare `bun test`. This
+   * spec forces every one of the branch's five new primitives into both the import list and the
+   * emitted body: a plain key (stringField), a two-segment path (nestedString), a non-trailing
+   * `{"tags":"objects"}` (tagNamesFromObjects) and a trailing `{"tags":"text"}` (tagText) — the
+   * guard (asObjectish) is unconditional. A wrong import name or a signature mismatch between the
+   * emitted `fieldsOf` and the shared primitives (e.g. the null return asObjectish's guard
+   * produces) now fails here — but only against the stand-in above, written from this emitter's own
+   * assumptions. As with the wiring stand-in at the top of this file, a mismatch against Nimbus's
+   * actual `shared/search-filter.ts` does NOT fail here: there is no `wiring-conformance`-style
+   * check for these primitives, so upstream drift in the real signatures is caught only by
+   * `acceptance` and `standalone-acceptance --registry`, not by this test.
    */
-  const extractorSpec = parseSpec({
+  const extractorSpec = parseSpecSansWriteSafety({
     name: "zzextract",
     displayName: "ZZ Extract",
     description: "Extractor connector.",
@@ -659,7 +687,7 @@ describe("a generated package containing a bespoke fieldsOf extractor typechecks
   it("compiles clean under Nimbus's own compilerOptions", async () => {
     const dir = tmp.make("cnc-search-extract-tc-");
     mkdirSync(join(dir, "shared"), { recursive: true });
-    mkdirSync(join(dir, "zzextract", "src"), { recursive: true });
+    mkdirSync(join(dir, "connectors", "zzextract", "src"), { recursive: true });
     writeFileSync(join(dir, "shared", "mcp-tool-kit.ts"), MCP_TOOL_KIT_STANDIN, "utf8");
     writeFileSync(join(dir, "shared", "mcp-search-tool.ts"), MCP_SEARCH_TOOL_STANDIN, "utf8");
     writeFileSync(join(dir, "shared", "search-filter.ts"), SEARCH_FILTER_SHARED_STANDIN, "utf8");
@@ -668,21 +696,23 @@ describe("a generated package containing a bespoke fieldsOf extractor typechecks
       RUN_READ_ONLY_STANDIN,
       "utf8",
     );
+    writeFileSync(join(dir, "shared", "connector-server.ts"), CONNECTOR_SERVER_STANDIN, "utf8");
 
     await initFormatter();
     // Only the src/ files generate() returns — package.json, nimbus.extension.json,
     // tsconfig.json, README.md and test/sandbox.test.ts play no part in this compile.
-    const srcFiles = generate(extractorSpec, { target: "monorepo" }).filter(
+    const srcFiles = generate(extractorSpec, { target: "servers" }).filter(
       (f) => f.path[0] === "src",
     );
     expect(srcFiles.map((f) => f.path.join("/")).sort()).toEqual([
       "src/search-filter.ts",
       "src/server.ts",
+      "src/tools.ts",
     ]);
     for (const f of formatAll(srcFiles)) {
-      writeFileSync(join(dir, "zzextract", ...f.path), f.content, "utf8");
+      writeFileSync(join(dir, "connectors", "zzextract", ...f.path), f.content, "utf8");
     }
-    const tsconfigPath = join(dir, "zzextract", "tsconfig.json");
+    const tsconfigPath = join(dir, "connectors", "zzextract", "tsconfig.json");
     // Same DOM-lib substitution as the search-only and stub-filter compiles above, and for the
     // same reason: this tsconfig lives in a throwaway temp dir with no node_modules/@types/bun
     // to resolve `types: ["bun"]` against.
@@ -727,7 +757,7 @@ describe("a generated package with a conditional query parameter typechecks", ()
    * would catch it if that reasoning were ever wrong: an unemitted `DISCORD_API` const would
    * fail as `TS2304: Cannot find name 'DISCORD_API'`, not silently pass a substring check.
    */
-  const spec = parseSpec({
+  const spec = parseSpecSansWriteSafety({
     name: "discord",
     displayName: "Discord",
     description: "Discord connector.",
@@ -758,7 +788,7 @@ describe("a generated package with a conditional query parameter typechecks", ()
   });
 
   it("emits the module-scope base const the query branch's prefix references", () => {
-    const out = emitServer(spec, "monorepo").content;
+    const out = emitTools(spec).content;
     expect(out).toContain('const DISCORD_API = "https://discord.com/api/v10";');
     expect(out).toContain("new URL(`${DISCORD_API}/channels/");
   });
@@ -766,7 +796,7 @@ describe("a generated package with a conditional query parameter typechecks", ()
   it("compiles clean under Nimbus's own compilerOptions", async () => {
     const dir = tmp.make("cnc-query-tc-");
     mkdirSync(join(dir, "shared"), { recursive: true });
-    mkdirSync(join(dir, "discord", "src"), { recursive: true });
+    mkdirSync(join(dir, "connectors", "discord", "src"), { recursive: true });
     mkdirSync(join(dir, "node_modules"), { recursive: true });
     writeFileSync(join(dir, "shared", "mcp-tool-kit.ts"), QUERY_TOOL_KIT_STANDIN, "utf8");
     writeFileSync(
@@ -774,6 +804,7 @@ describe("a generated package with a conditional query parameter typechecks", ()
       RUN_READ_ONLY_STANDIN,
       "utf8",
     );
+    writeFileSync(join(dir, "shared", "connector-server.ts"), CONNECTOR_SERVER_STANDIN, "utf8");
     // This is the first compile in this file whose spec has a non-search tool with declared
     // args, so it is the first that actually needs `zod` to resolve — every earlier compile's
     // spec is either wiring-only or a zero-arg search tool (usesZod is false for those; see
@@ -789,13 +820,13 @@ describe("a generated package with a conditional query parameter typechecks", ()
     );
 
     await initFormatter();
-    const srcFiles = generate(spec, { target: "monorepo" }).filter((f) => f.path[0] === "src");
-    expect(srcFiles.map((f) => f.path.join("/")).sort()).toEqual(["src/server.ts"]);
+    const srcFiles = generate(spec, { target: "servers" }).filter((f) => f.path[0] === "src");
+    expect(srcFiles.map((f) => f.path.join("/")).sort()).toEqual(["src/server.ts", "src/tools.ts"]);
     for (const f of formatAll(srcFiles)) {
-      writeFileSync(join(dir, "discord", ...f.path), f.content, "utf8");
+      writeFileSync(join(dir, "connectors", "discord", ...f.path), f.content, "utf8");
     }
-    const tsconfigPath = join(dir, "discord", "tsconfig.json");
-    // Same DOM-lib substitution as the other monorepo compiles above, and for the same
+    const tsconfigPath = join(dir, "connectors", "discord", "tsconfig.json");
+    // Same DOM-lib substitution as the other servers compiles above, and for the same
     // reason: this tsconfig lives in a throwaway temp dir with no node_modules/@types/bun to
     // resolve `types: ["bun"]` against.
     writeFileSync(
@@ -825,11 +856,11 @@ describe("a generated package with a pathWhen guard ladder typechecks", () => {
    * Closes the gap `docs/ROADMAP.md`'s *Known limitations* names under "An unguarded optional
    * argument interpolated into a path emits a package that does not typecheck": that bullet's
    * own text says "No gate in the merge gate catches it" and names this exact fix — "a
-   * read-only-kit x monorepo case in emitted-typecheck.test.ts — that path IS compiled". Before
+   * read-only-kit x servers case in emitted-typecheck.test.ts — that path IS compiled". Before
    * this test, `pathWhen`'s emitted `if` ladder (`tools-hand.ts`'s `renderTool`) was verified
-   * only by `diff:golden`'s byte comparison against real connectors, none of which use it yet,
-   * and by the fixture round trip, which cannot run until the deriver reads a ladder (Task 6).
-   * Neither proves the emitted TypeScript actually compiles.
+   * only by the since-retired `diff:golden`'s byte comparison against real connectors, none of
+   * which used it, and by the fixture round trip, which could not run until the deriver read a
+   * ladder. Neither proves the emitted TypeScript actually compiles.
    *
    * `fetchHelper.local` is called through a plain accessor path (`isHandStyle` routes
    * `pathWhen` through `renderHandRolledTools` for BOTH `hand-rolled` and `read-only-kit`, per
@@ -842,7 +873,7 @@ describe("a generated package with a pathWhen guard ladder typechecks", () => {
    * `style: "read-only-kit"` where the fixture is `"hand-rolled"`, since only the former is
    * compiled in this file.
    */
-  const spec = parseSpec({
+  const spec = parseSpecSansWriteSafety({
     name: "zzcond",
     displayName: "ZZ Conditional",
     description: "Synthetic fixture exercising pathWhen.",
@@ -868,7 +899,7 @@ describe("a generated package with a pathWhen guard ladder typechecks", () => {
   });
 
   it("emits the guard's if statement ahead of the fallthrough return", () => {
-    const out = emitServer(spec, "monorepo").content;
+    const out = emitTools(spec).content;
     expect(out).toContain("if (p.buildId === undefined) {");
     expect(out).toContain("encodeURIComponent(p.appId)");
     expect(out).toContain("encodeURIComponent(p.buildId)");
@@ -877,7 +908,7 @@ describe("a generated package with a pathWhen guard ladder typechecks", () => {
   it("compiles clean under Nimbus's own compilerOptions", async () => {
     const dir = tmp.make("cnc-pathwhen-tc-");
     mkdirSync(join(dir, "shared"), { recursive: true });
-    mkdirSync(join(dir, "zzcond", "src"), { recursive: true });
+    mkdirSync(join(dir, "connectors", "zzcond", "src"), { recursive: true });
     mkdirSync(join(dir, "node_modules"), { recursive: true });
     writeFileSync(join(dir, "shared", "mcp-tool-kit.ts"), QUERY_TOOL_KIT_STANDIN, "utf8");
     writeFileSync(
@@ -885,6 +916,7 @@ describe("a generated package with a pathWhen guard ladder typechecks", () => {
       RUN_READ_ONLY_STANDIN,
       "utf8",
     );
+    writeFileSync(join(dir, "shared", "connector-server.ts"), CONNECTOR_SERVER_STANDIN, "utf8");
     // Same junction as the query compile above, and for the same reason: this spec's tool
     // declares args, so its schema needs the real `zod` package to resolve.
     symlinkSync(
@@ -894,13 +926,13 @@ describe("a generated package with a pathWhen guard ladder typechecks", () => {
     );
 
     await initFormatter();
-    const srcFiles = generate(spec, { target: "monorepo" }).filter((f) => f.path[0] === "src");
-    expect(srcFiles.map((f) => f.path.join("/")).sort()).toEqual(["src/server.ts"]);
+    const srcFiles = generate(spec, { target: "servers" }).filter((f) => f.path[0] === "src");
+    expect(srcFiles.map((f) => f.path.join("/")).sort()).toEqual(["src/server.ts", "src/tools.ts"]);
     for (const f of formatAll(srcFiles)) {
-      writeFileSync(join(dir, "zzcond", ...f.path), f.content, "utf8");
+      writeFileSync(join(dir, "connectors", "zzcond", ...f.path), f.content, "utf8");
     }
-    const tsconfigPath = join(dir, "zzcond", "tsconfig.json");
-    // Same DOM-lib substitution as the other monorepo compiles above, and for the same
+    const tsconfigPath = join(dir, "connectors", "zzcond", "tsconfig.json");
+    // Same DOM-lib substitution as the other servers compiles above, and for the same
     // reason: this tsconfig lives in a throwaway temp dir with no node_modules/@types/bun to
     // resolve `types: ["bun"]` against.
     writeFileSync(
@@ -941,7 +973,7 @@ describe("a standalone package's merged KIT import lints clean under its own bio
    * not a substring — the whole point being that a hand-picked example string can happen to
    * come out sorted correctly while the general rule is still wrong.
    */
-  const spec = parseSpec({
+  const spec = parseSpecSansWriteSafety({
     name: "zzfindinga",
     displayName: "ZZ Finding A",
     description: "Finding A repro.",
@@ -1007,4 +1039,290 @@ describe("a standalone package's merged KIT import lints clean under its own bio
     expect(output).not.toContain("organizeImports");
     expect(ok).toBe(true);
   });
+});
+
+/**
+ * Stand-ins for the shared modules a servers-target WRITE connector imports, written here as
+ * type signatures from the shapes src/emit/server/consent.ts assumes — NOT copies of the real
+ * (AGPL-3.0-only) `shared/consent-kit.ts`, `shared/mcp-tool-kit.ts` or
+ * `shared/rest-tool-kit.ts`. `declare` only: nothing here runs.
+ *
+ * Unlike MCP_TOOL_KIT_STANDIN these are typed as strictly as the registration contract is,
+ * because the defects this block exists for are type defects: a config argument in the wrong
+ * position, a `scopeTargetOf` value that can be `undefined`, a `capturePreState` that does not
+ * return a record, a handler that does not resolve to an MCP result. `WriteToolRegistrar` takes
+ * its config SECOND, as the target's does. Whether these stand-ins still match the real modules
+ * is the acceptance run's question, not this file's.
+ */
+const CONSENT_TOOL_KIT_STANDIN = `export type McpListResult = { content: Array<{ type: "text"; text: string }> };
+export type ZodObjectSchema<T> = {
+  readonly shape: Record<string, unknown>;
+  safeParse: (
+    args: unknown,
+  ) => { success: true; data: T } | { success: false; error: { message: string } };
+};
+export type ZodToolRegistrar = <T>(
+  name: string,
+  description: string,
+  schema: ZodObjectSchema<T>,
+  handler: (args: T) => Promise<McpListResult>,
+) => void;
+export type HttpJsonBodyResponse = { ok: boolean; status: number; json: unknown; text: string };
+export declare function createRegisterSimpleTool(server: { tool: (...args: never) => unknown }): unknown;
+export declare function createZodToolRegistrar(register: unknown): ZodToolRegistrar;
+export declare function encodeBasicAuthHeader(id: string, secret: string): string;
+export declare function mcpJsonResult(data: unknown): McpListResult;
+export declare function mcpJsonResultIfOk(
+  serviceLabel: string,
+  res: HttpJsonBodyResponse,
+  snippetMax?: number,
+): McpListResult;
+export declare function requireProcessEnv(name: string): string;
+`;
+
+const CONSENT_KIT_STANDIN = `import type { McpListResult, ZodObjectSchema } from "./mcp-tool-kit.ts";
+type Tool = (...args: never) => unknown;
+export type ConsentServer =
+  | { tool: Tool; registerTool: Tool; sendLoggingMessage: Tool }
+  | { layer: unknown; tool: Tool };
+export type WriteToolConfig<T> = {
+  readonly mutates: string;
+  readonly recoverable: boolean;
+  readonly capturePreState?: (args: T) => Promise<Record<string, unknown>>;
+  readonly scopeTargetOf: (args: T) => { kind: string; value: string };
+  readonly scopeTargetsOf?: (args: T) => ReadonlyArray<{ kind: string; value: string }>;
+  readonly refuseBefore?: (args: T) => string | undefined;
+};
+export type WriteToolRegistrar = <T>(
+  name: string,
+  cfg: WriteToolConfig<T>,
+  description: string,
+  schema: ZodObjectSchema<T>,
+  handler: (args: T) => Promise<McpListResult>,
+) => void;
+export declare function createWriteToolRegistrar(
+  server: ConsentServer,
+  cfg: { readonly connector: string; readonly scopeEnv: string; readonly scopeKinds: readonly string[] },
+): WriteToolRegistrar;
+`;
+
+const CONSENT_REST_TOOL_KIT_STANDIN = `import type { WriteToolConfig, WriteToolRegistrar } from "./consent-kit.ts";
+import type { HttpJsonBodyResponse, ZodObjectSchema, ZodToolRegistrar } from "./mcp-tool-kit.ts";
+export declare function makeRestToolRegistrar(cfg: {
+  readonly registrar: ZodToolRegistrar;
+  readonly tokenEnv: string;
+  readonly serviceLabel: string;
+  readonly fetch: (token: string, path: string, init?: RequestInit) => Promise<HttpJsonBodyResponse>;
+}): <T>(
+  name: string,
+  description: string,
+  schema: ZodObjectSchema<T>,
+  buildPath: (args: T) => string,
+  buildInit?: (args: T) => RequestInit,
+) => void;
+export declare function makeRestWriteToolRegistrar(cfg: {
+  readonly registerWriteTool: WriteToolRegistrar;
+  readonly tokenEnv: string;
+  readonly serviceLabel: string;
+  readonly fetch: (token: string, path: string, init?: RequestInit) => Promise<HttpJsonBodyResponse>;
+  readonly snippetMax?: number;
+}): <T>(
+  name: string,
+  cfg: WriteToolConfig<T>,
+  description: string,
+  schema: ZodObjectSchema<T>,
+  buildPath: (args: T) => string,
+  buildInit?: (args: T) => RequestInit,
+) => void;
+`;
+
+const CONSENT_RUN_READ_ONLY_STANDIN = `import type { ZodToolRegistrar } from "./mcp-tool-kit.ts";
+export type { ZodToolRegistrar };
+export declare function runReadOnlyMcpConnector(
+  serverName: string,
+  register: (reg: ZodToolRegistrar, server: unknown) => void,
+): Promise<void>;
+`;
+
+/** The servers-target bootstrap's server, which in the target is a `ConsentServer`. */
+const CONSENT_CONNECTOR_SERVER_STANDIN = `import type { ConsentServer } from "./consent-kit.ts";
+export declare function createConnectorServer(info: { name: string; version: string }): {
+  server: ConsentServer;
+  start(): Promise<void>;
+};
+`;
+
+describe("servers-target write tools typecheck against the consent registrar", () => {
+  /**
+   * Every write fixture, plus a read-only-kit connector with one read and one write tool — the
+   * only shape whose bootstrap hands the server over as a second callback argument. Parsed with
+   * the real parseSpec: the write-safety fields ARE the subject here.
+   */
+  const readOnlyKit = {
+    name: "zzrok",
+    displayName: "Zz Rok",
+    description: "d.",
+    serviceLabel: "Zz Rok",
+    style: "read-only-kit",
+    fetchHelper: { local: "zzrokGet", base: "https://api.zzrok.test", inlineHeaders: {} },
+    writeScope: { kinds: ["board"] },
+    tools: [
+      { name: "zzrok_board_list", description: "List boards.", path: "/v1/boards" },
+      {
+        name: "zzrok_board_delete",
+        description: "Delete a board.",
+        method: "DELETE",
+        effect: "delete",
+        mutates: "board.delete",
+        recoverable: false,
+        scopeTarget: { kind: "board", arg: "boardId" },
+        preState: { path: "/v1/boards/${arg.boardId|enc}?view=${arg.view}" },
+        args: {
+          boardId: { type: "string", min: 1 },
+          view: { type: "string", optional: true, default: "full" },
+        },
+        path: "/v1/boards/${arg.boardId|enc}",
+      },
+    ],
+  };
+  const fixtureDoc = (name: string): unknown =>
+    JSON.parse(readFileSync(join(REPO_ROOT, "fixtures", `${name}.spec.json`), "utf8"));
+  /**
+   * zzwriterest with its tools replaced — the three rest-kit write shapes no fixture has: a write
+   * whose URL is a query block, a write whose path and init callbacks read no arg (`body: {}`),
+   * and a connector whose every tool is a write or a write stub, so it builds no read factory
+   * and imports nothing from rest-tool-kit but the write registrar.
+   */
+  const restWrite = {
+    description: "Remove.",
+    method: "DELETE",
+    effect: "delete",
+    mutates: "item.remove",
+    recoverable: true,
+    scopeTarget: { kind: "item", arg: "itemId" },
+    args: { itemId: { type: "string", min: 1 } },
+  };
+  const restWith = (tools: unknown[]): unknown => {
+    const raw = fixtureDoc("zzwriterest") as { tools: unknown[] };
+    return { ...raw, tools };
+  };
+  const restList = { name: "zzwriterest_item_list", description: "List items.", path: "/v1/items" };
+  const cases: [string, unknown][] = [
+    ["zzwrite", fixtureDoc("zzwrite")],
+    ["zzwriteonly", fixtureDoc("zzwriteonly")],
+    ["zzwriterest", fixtureDoc("zzwriterest")],
+    ["zzrok", readOnlyKit],
+    [
+      "zzrestquery",
+      restWith([
+        restList,
+        {
+          ...restWrite,
+          name: "zzwriterest_item_remove",
+          path: "/v1/items",
+          query: [{ name: "id", arg: "itemId" }],
+        },
+      ]),
+    ],
+    [
+      "zzrestnoparam",
+      restWith([
+        restList,
+        { ...restWrite, name: "zzwriterest_item_remove", path: "/v1/items", body: {} },
+      ]),
+    ],
+    [
+      "zzrestallwrite",
+      restWith([
+        {
+          ...restWrite,
+          name: "zzwriterest_item_remove",
+          recoverable: false,
+          preState: { path: "/v1/items/${arg.itemId|enc}" },
+          path: "/v1/items/${arg.itemId|enc}",
+        },
+        // `GET` with a write effect only because it is a stub: a stub issues no request, so it must
+        // keep the default method, and a non-stub GET with a write effect is refused (src/spec.ts).
+        {
+          ...restWrite,
+          name: "zzwriterest_item_purge",
+          method: "GET",
+          mutates: "item.purge",
+          impl: "stub",
+        },
+      ]),
+    ],
+  ];
+
+  for (const [name, doc] of cases) {
+    it(`${name} compiles clean under Nimbus's own compilerOptions and lints clean`, async () => {
+      const dir = tmp.make(`cnc-consent-tc-${name}-`);
+      mkdirSync(join(dir, "shared"), { recursive: true });
+      mkdirSync(join(dir, "connectors", name, "src"), { recursive: true });
+      mkdirSync(join(dir, "node_modules"), { recursive: true });
+      const shared: [string, string][] = [
+        ["mcp-tool-kit.ts", CONSENT_TOOL_KIT_STANDIN],
+        ["consent-kit.ts", CONSENT_KIT_STANDIN],
+        ["rest-tool-kit.ts", CONSENT_REST_TOOL_KIT_STANDIN],
+        ["run-read-only-mcp-connector.ts", CONSENT_RUN_READ_ONLY_STANDIN],
+        ["connector-server.ts", CONSENT_CONNECTOR_SERVER_STANDIN],
+      ];
+      for (const [file, content] of shared) writeFileSync(join(dir, "shared", file), content);
+      symlinkSync(
+        join(REPO_ROOT, "node_modules", "zod"),
+        join(dir, "node_modules", "zod"),
+        "junction",
+      );
+
+      await initFormatter();
+      const spec = parseSpec(doc);
+      const srcFiles = generate(spec, { target: "servers" }).filter((f) => f.path[0] === "src");
+      for (const f of formatAll(srcFiles)) {
+        writeFileSync(join(dir, "connectors", name, ...f.path), f.content, "utf8");
+      }
+      const tools = srcFiles.find((f) => f.path.join("/") === "src/tools.ts")!.content;
+      // Every case is a write connector: the consent registrar is what is under test.
+      expect(tools).toContain("createWriteToolRegistrar(");
+      if (name === "zzrestallwrite") {
+        // The shape this case exists for: no read factory, and no import of one.
+        expect(tools).not.toContain("makeRestToolRegistrar");
+        expect(tools).not.toContain("const reg =");
+      }
+
+      // The env accessors read `process.env`; the target resolves it from @types/bun, which this
+      // throwaway directory has no install of. One ambient line, no more than the code reads.
+      writeFileSync(
+        join(dir, "connectors", name, "process.d.ts"),
+        "declare const process: { env: Record<string, string | undefined> };\n",
+        "utf8",
+      );
+      const tsconfigPath = join(dir, "connectors", name, "tsconfig.json");
+      writeFileSync(
+        tsconfigPath,
+        `${JSON.stringify(
+          {
+            compilerOptions: { ...NIMBUS_COMPILER_OPTIONS, types: [], lib: ["ESNext", "DOM"] },
+            include: ["src/**/*.ts", "process.d.ts"],
+          },
+          undefined,
+          2,
+        )}\n`,
+        "utf8",
+      );
+      const tsc = run(["bunx", "tsc", "--noEmit", "-p", tsconfigPath], dir);
+      expect(tsc.output).toBe("");
+      expect(tsc.ok).toBe(true);
+
+      // The servers target inherits the repository root's biome.json; the standalone one is the
+      // closest stand-in this repository has for it, and it carries the two rules that matter
+      // here — organizeImports and noUnusedVariables at "error".
+      const biomeJson = generate(spec, { target: "standalone" }).find(
+        (f) => f.path.join("/") === "biome.json",
+      )!;
+      writeFileSync(join(dir, "connectors", name, "biome.json"), biomeJson.content, "utf8");
+      const biome = run([BIOME_BIN, "check", "src/"], join(dir, "connectors", name));
+      expect(biome.output).not.toContain("organizeImports");
+      expect(biome.ok).toBe(true);
+    }, 120_000);
+  }
 });

@@ -301,6 +301,33 @@ export function constDecl(node: AstNode | undefined): ConstDecl | undefined {
 }
 
 /**
+ * `const { a, b } = <init>;` — one declarator, `kind === "const"`, an ObjectPattern binding whose
+ * every property is a plain SHORTHAND, non-computed `{ a }` (no rename, no default, no rest) ->
+ * the bound names in source order and the initializer.
+ *
+ * The servers-target bootstrap's `const { server, start } = createConnectorServer(...)` is the one
+ * emitted destructuring. A rename (`{ server: s }`), a default (`{ start = noop }`) or a rest
+ * element binds something the emitter never writes, so each refuses the whole pattern.
+ */
+export function destructuredConstDecl(
+  node: AstNode | undefined,
+): { readonly names: readonly string[]; readonly init: AstNode | undefined } | undefined {
+  const declarator = soleDeclarator(node, "const");
+  const pattern = child(declarator, "id");
+  if (pattern?.type !== "ObjectPattern") return undefined;
+  const properties = childList(pattern, "properties");
+  if (properties === undefined) return undefined;
+  const names: string[] = [];
+  for (const property of properties) {
+    if (!isShorthandProperty(property) || isComputedProperty(property)) return undefined;
+    const name = identName(child(property, "value"));
+    if (name === undefined || identName(child(property, "key")) !== name) return undefined;
+    names.push(name);
+  }
+  return { names, init: child(declarator, "init") };
+}
+
+/**
  * `const <name>: <TypeName> = <init>;` — the type name on a `const`'s own binding, when it is a
  * bare type reference. Needed only for search-filter.ts's throwing-stub form (`export const
  * <export>: SearchFilter = () => {...}`) — no other emitted shape types a `const`'s own binding,
@@ -452,7 +479,7 @@ export function leadingCommentTexts(node: AstNode | undefined): string[] | undef
 /**
  * A `type <name> = ...;` alias declaration's own name. Needed for the standalone read-only-kit
  * target's inlined `type ZodToolRegistrar = ...;` (src/emit/server/index.ts's
- * `renderRunReadOnlyGlue`) — the monorepo target imports that shape instead, so no recognizer
+ * `renderRunReadOnlyGlue`) — the servers target imports that shape instead, so no recognizer
  * needed this accessor before standalone output existed.
  */
 export function typeAliasName(node: AstNode | undefined): string | undefined {
@@ -723,9 +750,9 @@ export const IDENTIFIER_KEY_RE = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
  * emitter interpolates them unquoted (`renderZodFieldList`, over `ToolSchema.args`' key regex).
  *
  * A quoted spelling in that position recovers the identical fields and re-emits the bare form:
- * different bytes with an unchanged spec, invisible to `diff:golden`, to the round trip and to the
- * totality rule alike, because every one of them emits what it just read. Refusing it is what puts
- * the construct in the blocker histogram instead.
+ * different bytes with an unchanged spec, invisible to the byte comparison (the since-retired
+ * `diff:golden`), to the round trip and to the totality rule alike, because every one of them emits
+ * what it just read. Refusing it is what puts the construct in the blocker histogram instead.
  */
 export function bareKeyedProps(node: AstNode | undefined): Prop[] | undefined {
   const props = objectProps(node);
@@ -982,6 +1009,14 @@ export function typeArguments(node: AstNode | undefined): AstNode[] | undefined 
   if (node?.type !== "TSTypeReference") return undefined;
   const wrapper = child(node, "typeArguments");
   return wrapper === undefined ? undefined : childList(wrapper, "params");
+}
+
+/**
+ * Whether `node` is the type `name` and nothing more: `typeAnnotationName` reads only the head of
+ * a reference, so `ConsentServer<never>` would pass it; this also refuses any type arguments.
+ */
+export function isBareType(node: AstNode | undefined, name: string): boolean {
+  return typeAnnotationName(node) === name && child(node!, "typeArguments") === undefined;
 }
 
 export type TryParts = {

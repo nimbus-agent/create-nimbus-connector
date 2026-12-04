@@ -38,7 +38,10 @@ to establish a fact is expected, transcribing it is not, and
 `packages/mcp-connectors/` (commit `2118cdd4`) and the connectors moved to
 [`nimbus-mcp-servers`](https://github.com/nimbus-agent/nimbus-mcp-servers). None of the four
 preconditions below has been re-read against that repository, so each is a record of what was
-true on 2026-08-07, and the corpus counts in them are counts of the pre-move tree.
+true on 2026-08-07, and the corpus counts in them are counts of the pre-move tree. This generator
+has since been re-targeted at nimbus-mcp-servers
+([ROADMAP Stage H](./ROADMAP.md#stage-h--re-target-nimbus-mcp-servers-x)); that changes the default
+target, not any of the four preconditions' dated facts.
 
 ## The two tools
 
@@ -49,7 +52,7 @@ true on 2026-08-07, and the corpus counts in them are counts of the pre-move tre
 | Output shape | the contract-version handshake, then MCP over stdio | MCP over stdio, the existing corpus shape |
 | Starting point | greenfield project | a described connector |
 | Runtime | Node (`engines.node >= 22`) | Bun |
-| Verified by | CI generates, installs, builds and runs it | byte-diff against the real connectors |
+| Verified by | CI generates, installs, builds and runs it | round trip, snapshots, and `acceptance` against a nimbus-mcp-servers checkout |
 
 Two tools with near-identical names is a choice users should not have to make, which is the
 whole motivation. Until the preconditions below are met, both ship and the READMEs cross-link
@@ -80,7 +83,8 @@ before it serves MCP. This generator's output starts serving immediately.
 So the two tools do not produce structurally different products. They produce the same product
 with a prologue in front of one of them, and the prologue is a spec field plus an emitter path,
 not a third `GenerateTarget` (`src/emit/index.ts` declares that type as
-`"monorepo" | "standalone"`, and nothing here needs a third member).
+`"servers" | "standalone"` — `"monorepo"` when this was written — and nothing here needs a third
+member).
 
 **What it would actually cost.** More than one function, and the scope is worth stating
 precisely rather than rounding to "small":
@@ -89,10 +93,10 @@ precisely rather than rounding to "small":
   the transport construction and connect for `hand-rolled` and `rest-kit` at both targets — four
   of the six emitted shapes. It returns `undefined` for `read-only-kit`. At the standalone
   target that style's connect is written a few functions away, by `renderRunReadOnlyGlue()`. At
-  the **monorepo** target it is not written by this repository at all: the emitted server
-  imports `runReadOnlyMcpConnector` from `../../shared/`, and that module constructs and
+  the **monorepo** target (today's `servers` target) it is not written by this repository at all: the
+  emitted server imports `runReadOnlyMcpConnector` from `../../shared/` (`../../../shared/` now), and that module constructs and
   connects the transport itself. So five of the six shapes are reachable from here, and the
-  sixth — `read-only-kit` × `monorepo` — is reachable only through a change in Nimbus. That
+  sixth — `read-only-kit` × the servers target — is reachable only through a change in Nimbus. That
   sixth is not a corner case: it is the style
   [Stage D](./ROADMAP.md#stage-d--the-read-only-kit-style-and-search-tools-x) was built for.
 - The transport cannot stay zero-argument. A handshake consumes bytes off stdin, and the peer's
@@ -102,7 +106,7 @@ precisely rather than rounding to "small":
 - Those imports are new module-scope names, so [CLAUDE.md](../CLAUDE.md)'s rule applies: they
   join `RESERVED_IDENTIFIERS` (`src/validate.ts`) **in the same change**, not afterwards.
 
-**Why it is byte-safe by construction.** The manifest field that would gate it,
+**Why it was byte-safe by construction** (when the byte invariant existed). The manifest field that would gate it,
 `contractVersions`, is the SDK's own — its `ExtensionManifest` carries it and its v1 conformance
 corpus has a valid case for it — and **zero of the 94 corpus manifests declare it**; the
 identifier appears nowhere under Nimbus's `packages/` at all. A path gated on a field the corpus
@@ -124,8 +128,8 @@ schedules it, because every quality mechanism this project has is unavailable fo
   the same formatter the corpus is formatted with cannot be held to this project's bar, because
   that bar is byte equality.
 - **Decisively, there is no Python corpus.** All 94 corpus manifests declare `"runtime": "bun"`,
-  and `packages/mcp-connectors/` contains no Python source at all. `diff:golden`, `reach` and the
-  four-fixture byte invariant have nothing to diff against — so Python output would be verified
+  and `packages/mcp-connectors/` contains no Python source at all. The since-retired `diff:golden`
+  and `reach` would have had nothing to diff against — so Python output would be verified
   by generating it and reading it, which is exactly the standard
   [CLAUDE.md](../CLAUDE.md) refuses.
 

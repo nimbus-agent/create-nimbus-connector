@@ -72,6 +72,7 @@ content rule while the JSON Schema was being written. Read them where they are e
 | `env` | [object[]](#env) | `[]` | — | The environment variables the connector reads, grouped into the accessors the emitter declares. |
 | `fetchHelper` **(required)** | [object](#fetchhelper) | — | — | The fetch helper the tools issue their requests through: its name, its base URL and its headers. |
 | `tools` | [object[]](#tools) | — | — | The tools the connector registers. `parseSpec` fills it with `[]` when it is absent. |
+| `writeScope` | [object](#writescope) | — | — | The scope kinds the connector's writes may target. Required exactly when a tool has a non-`read` `effect`. [SPEC-RULES § Write safety](./SPEC-RULES.md#write-safety-writescope-mutates-recoverable-scopetarget-and-prestate). |
 
 ## `filesystem`
 
@@ -127,10 +128,20 @@ content rule while the JSON Schema was being written. Read them where they are e
 | `impl` | `"rest" \| "get" \| "stub" \| "search"` | `"rest"` | — | What the tool does: a REST request, a handler that throws `"<tool> not implemented"`, or a substring search over one endpoint's rows. `get` is the Stage A spelling of `rest`, normalised at parse time. |
 | `method` | `"GET" \| "POST" \| "PUT" \| "PATCH" \| "DELETE"` | `"GET"` | — | The HTTP verb, and nothing more. |
 | `effect` | `"read" \| "write" \| "delete"` | `"read"` | — | The author's declaration of intent. The manifest's `hitlRequired` is the deduplicated set of non-`read` effects, and is deliberately not derived from `method`. |
+| `mutates` | `string` | — | matches `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$` | The mutation's id, dotted lowercase (`item.create`). Required on a write or delete tool, refused on a read tool. |
+| `recoverable` | `boolean` | — | — | Whether the mutation can be undone from a captured before-state. `false` requires `preState`; `true` refuses it. Required on a write or delete tool. |
+| `scopeTarget` | [object](#toolsscopetarget) | — | — | Which scope the write touches: a `writeScope` kind and the string argument that names it. Required on a write or delete tool. |
+| `preState` | [object](#toolsprestate) | — | — | How the prior state is read before the write runs. Required when `recoverable` is `false`, refused when it is `true`. |
 | `body` | `Record<string, string>` | — | keys minLength 1, values minLength 1 | Argument name → the field name the request body sends it as. Omitted sends every argument the URL does not already carry. |
 | `rows` | `string` | — | matches `^[A-Za-z_$][A-Za-z0-9_$]*$` | The property a search tool plucks from the response envelope. Omitted means the response is itself the array. |
 | `maxLimit` | `integer` | `100` | exclusiveMinimum 0, maximum 9007199254740991 | A search tool's per-connector result cap. |
 | `filter` | [object](#toolsfilter) | — | — | The search filter emitted into `src/search-filter.ts`. [SPEC-RULES § Search tools](./SPEC-RULES.md#search-tools-impl-search-rows-maxlimit-and-filter). |
+
+## `writeScope`
+
+| Field | Type | Default | Rules | What it is |
+| --- | --- | --- | --- | --- |
+| `kinds` **(required)** | `string[]` | — | minItems 1, items matches `^[a-z][a-z0-9_]*$` | The closed set of kind names, each a lowercase word (`item`, `calendar_event`), with no repeats. A tool's `scopeTarget.kind` must be one of them. |
 
 ## `tools[].args.<name>`
 
@@ -158,6 +169,19 @@ content rule while the JSON Schema was being written. Read them where they are e
 | --- | --- | --- | --- | --- |
 | `absent` **(required)** | `string` | — | minLength 1 | The argument tested; this rung wins when it is `undefined`. |
 | `path` **(required)** | `string` | — | minLength 1 | The path to use when `absent` is undefined, in the same template DSL as `tools[].path`. |
+
+## `tools[].scopeTarget`
+
+| Field | Type | Default | Rules | What it is |
+| --- | --- | --- | --- | --- |
+| `kind` **(required)** | `string` | — | matches `^[a-z][a-z0-9_]*$` | One of `writeScope.kinds`. |
+| `arg` **(required)** | `string` | — | minLength 1 | A declared argument of `type` `"string"` carrying the scope's identifier. |
+
+## `tools[].preState`
+
+| Field | Type | Default | Rules | What it is |
+| --- | --- | --- | --- | --- |
+| `path` **(required)** | `string` | — | minLength 1 | A GET path in the same template language as `path`, beginning with `/`. Its `${arg.X}` references must name declared arguments. |
 
 ## `tools[].filter`
 

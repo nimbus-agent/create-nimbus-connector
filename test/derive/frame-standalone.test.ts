@@ -1,9 +1,9 @@
 /**
  * The standalone target's frame shape — the one part of this generator's own output that is
  * fully verifiable in CI with no AGPL Nimbus checkout, since every input here is emitted by
- * this repository's own `generate()` rather than read from the monorepo. See
+ * this repository's own `generate()` rather than read from a checkout. See
  * src/derive/server/index.ts's `isStandaloneKitImport` and `isInlinedRunReadOnlyHelper` for the
- * two predicates this exercises, and test/derive/round-trip.test.ts for the monorepo-target
+ * two predicates this exercises, and test/derive/round-trip.test.ts for the servers-target
  * round trip these same fixtures already prove.
  */
 import { beforeAll, describe, expect, it } from "bun:test";
@@ -57,7 +57,7 @@ describe("recognizeFrame reads this generator's standalone output", () => {
 });
 
 /**
- * I1 (final whole-branch review): `frameFailureKind` used to check only the monorepo signals
+ * I1 (final whole-branch review): `frameFailureKind` used to check only the servers-target signals
  * (`hasMcpToolKitImport`, `RUN_READ_ONLY_SUFFIX`) even though `recognizeFrame` and
  * `recognizeReadOnlyFrame` had already been widened to the standalone ones
  * (`isStandaloneKitImport`, `isInlinedRunReadOnlyHelper`). A standalone module whose frame import

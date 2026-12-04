@@ -6,7 +6,7 @@ import {
   mapOperation,
   type Refusal,
 } from "../../src/openapi/operation.ts";
-import { parsePathTemplate, ToolSchema } from "../../src/spec.ts";
+import { parsePathTemplate, ToolSchema, WRITE_SAFETY_TOOL_FIELDS } from "../../src/spec.ts";
 import { RESERVED_IDENTIFIERS } from "../../src/validate.ts";
 import { detailOf, documentFor, kindsOf, onePath } from "../support/openapi-doc.ts";
 
@@ -965,7 +965,15 @@ describe("the tool ToolSchema accepts", () => {
    * restatements have not drifted from it.
    */
   function mustParse(paths: Record<string, unknown>): void {
-    const parsed = ToolSchema.safeParse(mustMap(paths).tool);
+    // The write-safety placeholders are removed first: a non-GET operation carries them, they are
+    // refused by design, and the point here is every OTHER rule the mapped tool must satisfy.
+    // That they ARE refused is pinned in test/openapi/spec.test.ts.
+    const tool = Object.fromEntries(
+      Object.entries(mustMap(paths).tool).filter(
+        ([k]) => !(WRITE_SAFETY_TOOL_FIELDS as readonly string[]).includes(k),
+      ),
+    );
+    const parsed = ToolSchema.safeParse(tool);
     // Asserted as the issue LIST rather than as `success`, so a failure prints which rule the
     // mapped tool broke instead of `false !== true`.
     const issues = parsed.success

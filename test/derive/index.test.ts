@@ -4,9 +4,9 @@ import type { Blocker } from "../../src/derive/blockers.ts";
 import { deriveSpec } from "../../src/derive/index.ts";
 import { generate } from "../../src/emit/index.ts";
 import { formatAll, initFormatter } from "../../src/format.ts";
-import { parseSpec } from "../../src/spec.ts";
 import type { GeneratedFile } from "../../src/types.ts";
 import { displayPath } from "../../src/types.ts";
+import { parseSpecSansWriteSafety } from "../support/write-safety.ts";
 
 beforeAll(async () => {
   await initParser();
@@ -34,16 +34,28 @@ const MANIFEST = JSON.stringify({
   minNimbusVersion: "0.2.0",
 });
 
+/**
+ * This repo's own emitter output for a one-tool hand-rolled "newrelic" connector on the servers
+ * target: the bootstrap (`SERVER`) and the module every recognizer reads (`TOOLS`).
+ */
 const SERVER = [
-  'import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";',
-  'import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";',
-  'import { z } from "zod";',
+  'import { createConnectorServer } from "../../../shared/connector-server.ts";',
+  'import { registerNewrelicTools } from "./tools.ts";',
   "",
+  'const { server, start } = createConnectorServer({ name: "nimbus-newrelic", version: "0.1.0" });',
+  "",
+  "registerNewrelicTools(server);",
+  "",
+  "await start();",
+].join("\n");
+
+const TOOLS = [
+  'import { z } from "zod";',
   "import {",
   "  createRegisterSimpleTool,",
   "  createZodToolRegistrar,",
   "  mcpJsonResult as jsonResult,",
-  '} from "../../shared/mcp-tool-kit.ts";',
+  '} from "../../../shared/mcp-tool-kit.ts";',
   "",
   "function apiKey(): string {",
   '  const k = process.env["NEW_RELIC_API_KEY"]?.trim();',
@@ -64,16 +76,35 @@ const SERVER = [
   "  return JSON.parse(text) as unknown;",
   "}",
   "",
-  'const mcp = new McpServer({ name: "nimbus-newrelic", version: "0.1.0" });',
-  "const reg = createZodToolRegistrar(createRegisterSimpleTool(mcp));",
+  'export const NEWRELIC_TOOL_NAMES = ["newrelic_application_list"] as const;',
   "",
-  'reg("newrelic_application_list", "List APM applications.", z.object({}), async () =>',
-  '  jsonResult(await nrGet("/v2/applications.json")),',
-  ");",
+  "export function registerNewrelicTools(server: { tool: (...args: never) => unknown }): void {",
+  "  const reg = createZodToolRegistrar(createRegisterSimpleTool(server));",
   "",
-  "const transport = new StdioServerTransport();",
-  "await mcp.connect(transport);",
+  '  reg("newrelic_application_list", "List APM applications.", z.object({}), async () =>',
+  '    jsonResult(await nrGet("/v2/applications.json")),',
+  "  );",
+  "}",
 ].join("\n");
+
+/** A one-tool hand-rolled spec, for the one case that needs the standalone target. */
+const MANIFEST_SPEC_JSON = JSON.stringify({
+  name: "newrelic",
+  displayName: "New Relic",
+  description: "Query New Relic.",
+  serviceLabel: "New Relic",
+  style: "hand-rolled",
+  network: ["api.newrelic.com"],
+  env: [{ vars: ["NEW_RELIC_API_KEY"], local: "apiKey", bindings: ["k"], required: true }],
+  fetchHelper: {
+    local: "nrGet",
+    base: "https://api.newrelic.com",
+    inlineHeaders: { "X-Api-Key": "${env.apiKey}" },
+  },
+  tools: [
+    { name: "newrelic_application_list", description: "List.", path: "/v2/applications.json" },
+  ],
+});
 
 const MANIFEST_REST = JSON.stringify({
   id: "zzrest",
@@ -89,15 +120,23 @@ const MANIFEST_REST = JSON.stringify({
   minNimbusVersion: "0.2.0",
 });
 
-/** The shape src/emit/server/index.ts writes for a rest-kit connector named "zzrest" with the
- * schema-default title ("Zzrest") — confirmed against an actually-generated zzstandalone. */
+/** The two files this repo's emitter writes for a rest-kit connector named "zzrest" with the
+ * schema-default title ("Zzrest"), on the servers target. */
 const SERVER_REST = [
-  'import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";',
-  'import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";',
-  'import { z } from "zod";',
+  'import { createConnectorServer } from "../../../shared/connector-server.ts";',
+  'import { registerZzrestTools } from "./tools.ts";',
   "",
-  'import { createRegisterSimpleTool, createZodToolRegistrar } from "../../shared/mcp-tool-kit.ts";',
-  'import { makeRestToolRegistrar } from "../../shared/rest-tool-kit.ts";',
+  'const { server, start } = createConnectorServer({ name: "nimbus-zzrest", version: "0.1.0" });',
+  "",
+  "registerZzrestTools(server);",
+  "",
+  "await start();",
+].join("\n");
+
+const TOOLS_REST = [
+  'import { z } from "zod";',
+  'import { createRegisterSimpleTool, createZodToolRegistrar } from "../../../shared/mcp-tool-kit.ts";',
+  'import { makeRestToolRegistrar } from "../../../shared/rest-tool-kit.ts";',
   "",
   "async function zzFetch(",
   "  token: string,",
@@ -122,20 +161,20 @@ const SERVER_REST = [
   "  return { ok: res.ok, status: res.status, json, text };",
   "}",
   "",
-  'const server = new McpServer({ name: "nimbus-zzrest", version: "0.1.0" });',
-  "const reg = createZodToolRegistrar(createRegisterSimpleTool(server));",
+  'export const ZZREST_TOOL_NAMES = ["zzrest_item_list"] as const;',
   "",
-  "const registerZzrestTool = makeRestToolRegistrar({",
-  "  registrar: reg,",
-  '  tokenEnv: "ZZREST_TOKEN",',
-  '  serviceLabel: "ZZ Rest",',
-  "  fetch: zzFetch,",
-  "});",
+  "export function registerZzrestTools(server: { tool: (...args: never) => unknown }): void {",
+  "  const reg = createZodToolRegistrar(createRegisterSimpleTool(server));",
   "",
-  'registerZzrestTool("zzrest_item_list", "List items.", z.object({}), () => "/v1/items");',
+  "  const registerZzrestTool = makeRestToolRegistrar({",
+  "    registrar: reg,",
+  '    tokenEnv: "ZZREST_TOKEN",',
+  '    serviceLabel: "ZZ Rest",',
+  "    fetch: zzFetch,",
+  "  });",
   "",
-  "const transport = new StdioServerTransport();",
-  "await server.connect(transport);",
+  '  registerZzrestTool("zzrest_item_list", "List items.", z.object({}), () => "/v1/items");',
+  "}",
 ].join("\n");
 
 /**
@@ -219,9 +258,14 @@ const BEARER_SPEC = {
   fetchHelper: { local: "zzGet", base: "https://api.zzbearer.test", headers: "authHeaders" },
 };
 
-function emitPair(spec: unknown): { server: string; manifest: string } {
-  const files = formatAll(generate(parseSpec(spec)));
-  return { server: pick(files, "src/server.ts"), manifest: pick(files, "nimbus.extension.json") };
+/** The bootstrap, `src/tools.ts` (the module every corruption below edits) and the manifest. */
+function emitPair(spec: unknown): { server: string; tools: string; manifest: string } {
+  const files = formatAll(generate(parseSpecSansWriteSafety(spec)));
+  return {
+    server: pick(files, "src/server.ts"),
+    tools: pick(files, "src/tools.ts"),
+    manifest: pick(files, "nimbus.extension.json"),
+  };
 }
 
 describe("deriveSpec, client-credentials cross-checks", () => {
@@ -249,11 +293,11 @@ describe("deriveSpec, client-credentials cross-checks", () => {
     // entry. What stops it is `recognizeOne`'s async/return-type pin (task 1) — an interaction
     // between two tasks, which is exactly the kind of thing that survives until someone reorders
     // them, so it is proved here rather than assumed.
-    const { server, manifest } = emitPair(CC_SPEC);
-    const corrupted = server.replace("let tokenExpiresAt = 0;", "let tokenExpiresAt = 1;");
-    expect(corrupted).not.toBe(server);
+    const { server, tools, manifest } = emitPair(CC_SPEC);
+    const corrupted = tools.replace("let tokenExpiresAt = 0;", "let tokenExpiresAt = 1;");
+    expect(corrupted).not.toBe(tools);
 
-    const result = deriveSpec({ server: corrupted, manifest });
+    const result = deriveSpec({ server, tools: corrupted, manifest });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     // Reported as unclaimed, NOT silently absorbed into an env entry.
@@ -261,24 +305,24 @@ describe("deriveSpec, client-credentials cross-checks", () => {
     expect(result.blockers.some((b) => b.kind === "function:token")).toBe(true);
   });
 
-  it("blocks a module whose emitted comment was stripped — the one defect neither diff:golden nor the round trip can see", () => {
+  it("blocks a module whose emitted comment was stripped (the round trip cannot see it)", () => {
     // `renderTokenFunction` writes three `//` lines above `const ttl`, and it is the only emitter
     // in src/emit/ that puts a comment into src/server.ts at all. A claim is a byte range, so an
     // unpinned comment is claimed with the statements around it and vanishes on re-emission —
     // `ok: true` for a module the derived spec provably cannot regenerate. Neither byte gate can
     // catch it: both emit the comment going in and coming out, so the input and the re-emission
     // agree with each other while disagreeing with the module actually read.
-    const { server, manifest } = emitPair(CC_SPEC);
-    const corrupted = server
+    const { server, tools, manifest } = emitPair(CC_SPEC);
+    const corrupted = tools
       .split("\n")
       .filter((line) => !line.trim().startsWith("// Renew a little early"))
       .join("\n");
-    expect(corrupted).not.toBe(server);
+    expect(corrupted).not.toBe(tools);
     // The defect it stands in for, stated as the assertion it is: before the pin, this derived.
-    expect(deriveSpec({ server: corrupted, manifest }).ok).toBe(false);
+    expect(deriveSpec({ server, tools: corrupted, manifest }).ok).toBe(false);
 
     // And the group is reported statement by statement rather than half-claimed.
-    const result = deriveSpec({ server: corrupted, manifest });
+    const result = deriveSpec({ server, tools: corrupted, manifest });
     if (result.ok) return;
     expect(result.blockers.some((b) => b.kind === "function:token")).toBe(true);
     expect(result.blockers.some((b) => b.kind === "function:authHeaders")).toBe(true);
@@ -287,27 +331,27 @@ describe("deriveSpec, client-credentials cross-checks", () => {
   it("blocks a token exchange naming a different service than the fetch helper does", () => {
     // One `spec.serviceLabel` writes the token function's two error messages AND the fetch
     // helper's — recovered by two recognizers that never see each other.
-    const { server, manifest } = emitPair(CC_SPEC);
-    const corrupted = server
+    const { server, tools, manifest } = emitPair(CC_SPEC);
+    const corrupted = tools
       .replace("ZZ CC token exchange", "Other Service token exchange")
       .replace("ZZ CC token response missing", "Other Service token response missing");
-    expect(corrupted).not.toBe(server);
+    expect(corrupted).not.toBe(tools);
 
-    const result = deriveSpec({ server: corrupted, manifest });
+    const result = deriveSpec({ server, tools: corrupted, manifest });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.blockers.map((b) => b.kind)).toEqual(["env:token-service-label-mismatch"]);
   });
 
   it("blocks a client-credentials module whose read helper does NOT await its headers accessor", () => {
-    const { server, manifest } = emitPair(CC_SPEC);
-    const corrupted = server.replace(
+    const { server, tools, manifest } = emitPair(CC_SPEC);
+    const corrupted = tools.replace(
       "{ headers: await authHeaders() }",
       "{ headers: authHeaders() }",
     );
-    expect(corrupted).not.toBe(server);
+    expect(corrupted).not.toBe(tools);
 
-    const result = deriveSpec({ server: corrupted, manifest });
+    const result = deriveSpec({ server, tools: corrupted, manifest });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.blockers.map((b) => b.kind)).toEqual(["fetch-helper:headers-await-mismatch"]);
@@ -317,14 +361,14 @@ describe("deriveSpec, client-credentials cross-checks", () => {
     // Each helper is checked against the env separately, which is why `agreesWithReadHelper`
     // does not compare the flag: two helpers disagreeing means at least one disagrees with the
     // env, and it is named here rather than as a vaguer helper-vs-helper mismatch.
-    const { server, manifest } = emitPair(CC_SPEC);
-    const corrupted = server.replace(
+    const { server, tools, manifest } = emitPair(CC_SPEC);
+    const corrupted = tools.replace(
       'headers: { ...(await authHeaders()), "Content-Type": "application/json" }',
       'headers: { ...authHeaders(), "Content-Type": "application/json" }',
     );
-    expect(corrupted).not.toBe(server);
+    expect(corrupted).not.toBe(tools);
 
-    const result = deriveSpec({ server: corrupted, manifest });
+    const result = deriveSpec({ server, tools: corrupted, manifest });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.blockers.map((b) => b.kind)).toEqual(["fetch-helper:headers-await-mismatch"]);
@@ -334,13 +378,13 @@ describe("deriveSpec, client-credentials cross-checks", () => {
     // `headerOption` writes `await` only for the client-credentials accessor, so this module
     // re-emits WITHOUT the await: a claimed statement it does not reproduce, and one no byte
     // diff could see, since the recovered `fetchHelper` fields are identical either way.
-    const { server, manifest } = emitPair(BEARER_SPEC);
-    const corrupted = server
+    const { server, tools, manifest } = emitPair(BEARER_SPEC);
+    const corrupted = tools
       .replace("{ headers: authHeaders() }", "{ headers: await authHeaders() }")
       .replace("...authHeaders()", "...(await authHeaders())");
-    expect(corrupted).not.toBe(server);
+    expect(corrupted).not.toBe(tools);
 
-    const result = deriveSpec({ server: corrupted, manifest });
+    const result = deriveSpec({ server, tools: corrupted, manifest });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.blockers.map((b) => b.kind)).toEqual(["fetch-helper:headers-await-mismatch"]);
@@ -349,20 +393,22 @@ describe("deriveSpec, client-credentials cross-checks", () => {
 
 describe("deriveSpec, search-filter assembly checks (Trap 6 and its neighbours)", () => {
   it("blocks a recognized search tool when no filter file was supplied, rather than deriving a spec that regenerates a different filter", () => {
-    const files = formatAll(generate(parseSpec(ZZTITLE_SPEC)));
+    const files = formatAll(generate(parseSpecSansWriteSafety(ZZTITLE_SPEC)));
     const server = pick(files, "src/server.ts");
+    const tools = pick(files, "src/tools.ts");
     const manifest = pick(files, "nimbus.extension.json");
     // filter deliberately omitted — this is the case an absent src/search-filter.ts alongside a
     // recognized search tool must refuse, not silently pass through.
-    const result = deriveSpec({ server, manifest });
+    const result = deriveSpec({ server, tools, manifest });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.blockers.map((b) => b.kind)).toEqual(["missing-file:src/search-filter.ts"]);
   });
 
   it("blocks a filter file that declares a different export than the one the search tool references", () => {
-    const files = formatAll(generate(parseSpec(ZZTITLE_SPEC)));
+    const files = formatAll(generate(parseSpecSansWriteSafety(ZZTITLE_SPEC)));
     const server = pick(files, "src/server.ts");
+    const tools = pick(files, "src/tools.ts");
     const manifest = pick(files, "nimbus.extension.json");
     // The tool's reg() call still names "filterZztitleItems" — only the filter FILE's own
     // export is renamed, so the two sides disagree the way a hand-edited or corrupted directory
@@ -371,26 +417,28 @@ describe("deriveSpec, search-filter assembly checks (Trap 6 and its neighbours)"
       "filterZztitleItems",
       "filterSomethingElse",
     );
-    const result = deriveSpec({ server, manifest, filter });
+    const result = deriveSpec({ server, tools, manifest, filter });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.blockers.map((b) => b.kind)).toEqual(["search-filter:mismatch"]);
   });
 
   it("recovers a non-default title from the search-filter type alias, verifying the full round trip — spec.title's two real consumers (src/search-filter.ts's type alias and README.md), plus src/server.ts and nimbus.extension.json asserted as general round-trip coverage even though neither reads spec.title at all", () => {
-    const files = formatAll(generate(parseSpec(ZZTITLE_SPEC)));
+    const files = formatAll(generate(parseSpecSansWriteSafety(ZZTITLE_SPEC)));
     const server = pick(files, "src/server.ts");
+    const tools = pick(files, "src/tools.ts");
     const manifest = pick(files, "nimbus.extension.json");
     const filter = pick(files, "src/search-filter.ts");
 
-    const result = deriveSpec({ server, manifest, filter });
+    const result = deriveSpec({ server, tools, manifest, filter });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.spec.title).toBe("ZZTitle");
 
-    const reFiles = formatAll(generate(parseSpec(result.spec)));
+    const reFiles = formatAll(generate(parseSpecSansWriteSafety(result.spec)));
     for (const path of [
       "src/server.ts",
+      "src/tools.ts",
       "src/search-filter.ts",
       "nimbus.extension.json",
       "README.md",
@@ -402,7 +450,7 @@ describe("deriveSpec, search-filter assembly checks (Trap 6 and its neighbours)"
 
 describe("deriveSpec, rest-kit registrar/title and fetch-helper-name cross-checks", () => {
   it("derives a whole rest-kit connector, omitting title when the registrar is the schema default", () => {
-    const result = deriveSpec({ server: SERVER_REST, manifest: MANIFEST_REST });
+    const result = deriveSpec({ server: SERVER_REST, tools: TOOLS_REST, manifest: MANIFEST_REST });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
@@ -419,16 +467,22 @@ describe("deriveSpec, rest-kit registrar/title and fetch-helper-name cross-check
   });
 
   it("recovers a non-default title from a registrar name the schema default does not explain, verifying the round trip", () => {
+    // Both files: the bootstrap's `registerZzrestTools` carries the same title fragment, so a
+    // renamed title renames it too, exactly as the emitter would write it.
     const server = SERVER_REST.replaceAll("registerZzrestTool", "registerCustomNameTool");
-    const result = deriveSpec({ server, manifest: MANIFEST_REST });
+    const tools = TOOLS_REST.replaceAll("registerZzrestTool", "registerCustomNameTool");
+    const result = deriveSpec({ server, tools, manifest: MANIFEST_REST });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.spec.title).toBe("CustomName");
   });
 
   it("refuses a registrar name that does not fit register<Title>Tool at all", () => {
+    // Both files: the bootstrap's `registerZzrestTools` carries the same title fragment, so a
+    // renamed title renames it too, exactly as the emitter would write it.
     const server = SERVER_REST.replaceAll("registerZzrestTool", "handleZzrestTool");
-    const result = deriveSpec({ server, manifest: MANIFEST_REST });
+    const tools = TOOLS_REST.replaceAll("registerZzrestTool", "handleZzrestTool");
+    const result = deriveSpec({ server, tools, manifest: MANIFEST_REST });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.blockers.map((b) => b.kind)).toEqual(["unrecognized-registrar-name"]);
@@ -439,8 +493,11 @@ describe("deriveSpec, rest-kit registrar/title and fetch-helper-name cross-check
     // registrarNameFor strips it on re-encode: neither the recovered fragment nor the schema
     // default reproduces "register_customTool" byte-for-byte. This is the case blind trust in
     // the regex capture (rather than verifying the round trip) would have gotten wrong.
+    // Both files: the bootstrap's `registerZzrestTools` carries the same title fragment, so a
+    // renamed title renames it too, exactly as the emitter would write it.
     const server = SERVER_REST.replaceAll("registerZzrestTool", "register_customTool");
-    const result = deriveSpec({ server, manifest: MANIFEST_REST });
+    const tools = TOOLS_REST.replaceAll("registerZzrestTool", "register_customTool");
+    const result = deriveSpec({ server, tools, manifest: MANIFEST_REST });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.blockers.map((b) => b.kind)).toEqual(["unrecognized-registrar-name"]);
@@ -450,8 +507,8 @@ describe("deriveSpec, rest-kit registrar/title and fetch-helper-name cross-check
     // The reviewer's own repro: naming the factory's fetch after something else recognizable
     // (here, the global `fetch`) rather than the function recognizeRestFetchHelper actually
     // found (zzFetch) — everything is individually claimed, so only a cross-check catches it.
-    const server = SERVER_REST.replace("fetch: zzFetch,", "fetch: fetch,");
-    const result = deriveSpec({ server, manifest: MANIFEST_REST });
+    const tools = TOOLS_REST.replace("fetch: zzFetch,", "fetch: fetch,");
+    const result = deriveSpec({ server: SERVER_REST, tools, manifest: MANIFEST_REST });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.blockers.map((b) => b.kind)).toEqual(["rest-fetch-helper-name-mismatch"]);
@@ -462,9 +519,9 @@ describe("deriveSpec, rest-kit registrar/title and fetch-helper-name cross-check
     // `undefined` case so that an unclaimed statement reports on its own bucket rather than
     // collapsing into the generic "unrecognized-handler". Nothing else exercises that path —
     // the hand-rolled twin below is a different function, one style over.
-    const server = `${SERVER_REST}
+    const tools = `${TOOLS_REST}
 import { listTools } from "./tools.ts";`;
-    const result = deriveSpec({ server, manifest: MANIFEST_REST });
+    const result = deriveSpec({ server: SERVER_REST, tools, manifest: MANIFEST_REST });
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -480,13 +537,13 @@ import { listTools } from "./tools.ts";`;
    * unclaimed, which is what proves they reach this arm and not the one above.
    */
   it("blocks a rest-kit module whose fetch helper is absent, though everything it does contain is claimed", () => {
-    const start = SERVER_REST.indexOf("async function zzFetch(");
-    const end = SERVER_REST.indexOf("const server = new McpServer");
+    const start = TOOLS_REST.indexOf("async function zzFetch(");
+    const end = TOOLS_REST.indexOf("export const ZZREST_TOOL_NAMES");
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
-    const server = SERVER_REST.slice(0, start) + SERVER_REST.slice(end);
+    const tools = TOOLS_REST.slice(0, start) + TOOLS_REST.slice(end);
 
-    const result = deriveSpec({ server, manifest: MANIFEST_REST });
+    const result = deriveSpec({ server: SERVER_REST, tools, manifest: MANIFEST_REST });
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -500,13 +557,15 @@ import { listTools } from "./tools.ts";`;
   });
 
   it("blocks a rest-kit module with no registrar factory and no registrations, rather than deriving one", () => {
-    const start = SERVER_REST.indexOf("const registerZzrestTool = makeRestToolRegistrar({");
-    const end = SERVER_REST.indexOf("const transport = new StdioServerTransport();");
+    // From the factory to the register function's closing brace — the factory and the one
+    // registration, leaving `register<X>Tools` holding only its registrar const.
+    const start = TOOLS_REST.indexOf("const registerZzrestTool = makeRestToolRegistrar({");
+    const end = TOOLS_REST.lastIndexOf("}");
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
-    const server = SERVER_REST.slice(0, start) + SERVER_REST.slice(end);
+    const tools = TOOLS_REST.slice(0, start) + TOOLS_REST.slice(end);
 
-    const result = deriveSpec({ server, manifest: MANIFEST_REST });
+    const result = deriveSpec({ server: SERVER_REST, tools, manifest: MANIFEST_REST });
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -522,13 +581,13 @@ import { listTools } from "./tools.ts";`;
   });
 
   it("refuses a rest-kit connector when hitlRequired demands an effect no recognized tool can carry", () => {
-    // Every tool SERVER_REST declares is GET, so no attribution reproduces a declared "write" —
+    // Every tool TOOLS_REST declares is GET, so no attribution reproduces a declared "write" —
     // the rest-kit path's own call into attributeEffects, exercised past every earlier check.
     const unattributable = JSON.stringify({
       ...JSON.parse(MANIFEST_REST),
       hitlRequired: ["write"],
     });
-    const result = deriveSpec({ server: SERVER_REST, manifest: unattributable });
+    const result = deriveSpec({ server: SERVER_REST, tools: TOOLS_REST, manifest: unattributable });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.blockers.map((b) => b.kind)).toEqual(["manifest:unattributable-hitl"]);
@@ -537,7 +596,7 @@ import { listTools } from "./tools.ts";`;
 
 describe("deriveSpec", () => {
   it("derives a whole hand-rolled connector", () => {
-    const result = deriveSpec({ server: SERVER, manifest: MANIFEST });
+    const result = deriveSpec({ server: SERVER, tools: TOOLS, manifest: MANIFEST });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
@@ -552,8 +611,8 @@ describe("deriveSpec", () => {
   });
 
   it("blocks a connector with one unrecognized statement, naming it", () => {
-    const server = `${SERVER}\nimport { listTools } from "./tools.ts";`;
-    const result = deriveSpec({ server, manifest: MANIFEST });
+    const tools = `${TOOLS}\nimport { listTools } from "./tools.ts";`;
+    const result = deriveSpec({ server: SERVER, tools, manifest: MANIFEST });
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -568,39 +627,74 @@ describe("deriveSpec", () => {
   });
 
   it("reports an unreadable manifest as a blocker rather than throwing", () => {
-    const result = deriveSpec({ server: SERVER, manifest: "{not json" });
+    const result = deriveSpec({ server: SERVER, tools: TOOLS, manifest: "{not json" });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.blockers[0]?.kind).toBe("no-manifest");
   });
 
-  it("blocks a style whose frame it does not recognize", () => {
-    // "read-only-kit.ts" is not "run-read-only-mcp-connector.ts" — neither the read-only nor
-    // the mcp-tool-kit import suffix matches, so this is a missing-kit-import blocker, named by
-    // frameFailureKind rather than the old bare "no-frame" bucket it replaced (Task 6).
-    const server = 'import { runReadOnlyMcpConnector } from "../../shared/read-only-kit.ts";';
+  it("recovers a non-default title from the register function's name", () => {
+    // Nothing else in a hand-rolled connector with no search tool carries the title, so the
+    // register name is the only witness — and the recovered title must regenerate it exactly.
+    const server = SERVER.replaceAll("registerNewrelicTools", "registerNewRelicTools");
+    const tools = TOOLS.replaceAll("registerNewrelicTools", "registerNewRelicTools");
+    const result = deriveSpec({ server, tools, manifest: MANIFEST });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.spec["title"]).toBe("NewRelic");
+    const regenerated = formatAll(generate(parseSpecSansWriteSafety(result.spec)));
+    // SERVER and TOOLS are joined without the trailing newline the emitter writes.
+    expect(pick(regenerated, "src/server.ts")).toBe(`${server}
+`);
+    expect(pick(regenerated, "src/tools.ts")).toBe(`${tools}
+`);
+  });
+
+  it("blocks a register function whose name no title reproduces", () => {
+    for (const register of ["setupNewrelic", "registerNew_relicTools"]) {
+      const server = SERVER.replaceAll("registerNewrelicTools", register);
+      const tools = TOOLS.replaceAll("registerNewrelicTools", register);
+      const result = deriveSpec({ server, tools, manifest: MANIFEST });
+      expect(result.ok).toBe(false);
+      if (result.ok) continue;
+      expect(result.blockers.map((b) => b.kind)).toEqual(["unrecognized-register-name"]);
+    }
+  });
+
+  it("blocks a standalone module whose frame it does not recognize", () => {
+    const server = 'import { mcpJsonResult } from "@nimbus-dev/sdk/connector-kit";\n';
     const result = deriveSpec({ server, manifest: MANIFEST });
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.blockers[0]?.kind).toBe("frame:no-kit-import");
+    expect(result.blockers.map((b) => b.kind)).toEqual(["frame:no-mcp-server"]);
+  });
+
+  it("blocks a bootstrap whose entry import it does not recognize", () => {
+    // "read-only-kit.ts" is not "run-read-only-mcp-connector.ts" — neither entry import matches,
+    // so this is named by bootstrapFailureKind (server/bootstrap.ts) rather than a bare bucket.
+    // Rewritten from the single-file "frame:no-kit-import" case: that layout is no longer read.
+    const server = 'import { runReadOnlyMcpConnector } from "../../../shared/read-only-kit.ts";';
+    const result = deriveSpec({ server, tools: TOOLS, manifest: MANIFEST });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.blockers[0]?.kind).toBe("bootstrap:no-entry-import");
   });
 
   it("blocks a frame with no fetch helper, even though totality is satisfied", () => {
-    const server = [
-      'import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";',
-      'import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";',
+    const server = SERVER.replaceAll("newrelic", "empty").replaceAll("Newrelic", "Empty");
+    const tools = [
       "import {",
       "  createRegisterSimpleTool,",
       "  createZodToolRegistrar,",
-      '} from "../../shared/mcp-tool-kit.ts";',
+      '} from "../../../shared/mcp-tool-kit.ts";',
       "",
-      'const mcp = new McpServer({ name: "nimbus-empty", version: "0.1.0" });',
-      "const reg = createZodToolRegistrar(createRegisterSimpleTool(mcp));",
+      "export const EMPTY_TOOL_NAMES = [] as const;",
       "",
-      "const transport = new StdioServerTransport();",
-      "await mcp.connect(transport);",
+      "export function registerEmptyTools(server: { tool: (...args: never) => unknown }): void {",
+      "  const reg = createZodToolRegistrar(createRegisterSimpleTool(server));",
+      "}",
     ].join("\n");
-    const result = deriveSpec({ server, manifest: MANIFEST });
+    const result = deriveSpec({ server, tools, manifest: MANIFEST });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.blockers.map((b) => b.kind)).toEqual(["no-fetch-helper"]);
@@ -615,15 +709,16 @@ describe("deriveSpec", () => {
    * `ok: true`.
    */
   it("blocks a hand-rolled module with no reg() call at all, rather than deriving tools: []", () => {
+    // Indented: the registration sits inside registerNewrelicTools.
     const registration = [
-      'reg("newrelic_application_list", "List APM applications.", z.object({}), async () =>',
-      '  jsonResult(await nrGet("/v2/applications.json")),',
-      ");",
+      '  reg("newrelic_application_list", "List APM applications.", z.object({}), async () =>',
+      '    jsonResult(await nrGet("/v2/applications.json")),',
+      "  );",
     ].join("\n");
-    const server = SERVER.replace(registration, "");
-    expect(server).not.toBe(SERVER);
+    const tools = TOOLS.replace(registration, "");
+    expect(tools).not.toBe(TOOLS);
 
-    const result = deriveSpec({ server, manifest: MANIFEST });
+    const result = deriveSpec({ server: SERVER, tools, manifest: MANIFEST });
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -633,10 +728,10 @@ describe("deriveSpec", () => {
   });
 
   it("refuses a hand-rolled connector when hitlRequired demands an effect no recognized tool can carry", () => {
-    // SERVER's only tool is a GET, so no attribution reproduces a declared "write" — the
+    // TOOLS' only tool is a GET, so no attribution reproduces a declared "write" — the
     // shared-style path's own call into attributeEffects, exercised past every earlier check.
     const unattributable = JSON.stringify({ ...JSON.parse(MANIFEST), hitlRequired: ["write"] });
-    const result = deriveSpec({ server: SERVER, manifest: unattributable });
+    const result = deriveSpec({ server: SERVER, tools: TOOLS, manifest: unattributable });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.blockers.map((b) => b.kind)).toEqual(["manifest:unattributable-hitl"]);
@@ -646,12 +741,12 @@ describe("deriveSpec", () => {
   // hand-rolled `<local>Send` and `recognizeOneCall` reads the rest-kit arity-5 initFn, so
   // `zzwriteonly` and `zzwriterest` both round-trip rather than blocking.
   it("attaches no $effectAmbiguity when attribution is a no-op, and the spec re-parses", () => {
-    const result = deriveSpec({ server: SERVER, manifest: MANIFEST });
+    const result = deriveSpec({ server: SERVER, tools: TOOLS, manifest: MANIFEST });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect("$effectAmbiguity" in result).toBe(false);
     expect("$effectAmbiguity" in result.spec).toBe(false);
-    expect(() => parseSpec(result.spec)).not.toThrow();
+    expect(() => parseSpecSansWriteSafety(result.spec)).not.toThrow();
   });
 
   /**
@@ -692,44 +787,26 @@ describe("deriveSpec", () => {
     ],
   };
 
-  describe("the tools-in-a-second-file shim shape (Task 10)", () => {
-    // The exact six-line shape all eleven shim connectors write (athena, bigquery,
-    // cloud-logging, cloudwatch, dataprofile, elasticsearch, great-expectations, localdb,
-    // sagemaker, storybook, vertex-ai): a read-only-kit frame that already matches, wrapping
-    // nothing but an import of ./tools.ts and one call to the name it imports.
+  /**
+   * The servers target's two files, read as a pair. Rewritten from the pre-move "shim" suite
+   * (Task 10), which read a single-file frame plus an optional `./tools.ts`: that layout is no
+   * longer read, and every case below is the same question asked of the layout that replaced it
+   * — the bootstrap is read whole, and every tool, helper and import is read in `tools.ts` and
+   * blocks THERE, under that file's name.
+   */
+  describe("the servers target's bootstrap + tools.ts pair", () => {
     const SHIM_SERVER = [
-      'import { runReadOnlyMcpConnector } from "../../shared/run-read-only-mcp-connector.ts";',
+      'import { runReadOnlyMcpConnector } from "../../../shared/run-read-only-mcp-connector.ts";',
       'import { registerZzshimTools } from "./tools.ts";',
       "",
-      'await runReadOnlyMcpConnector("nimbus-zzshim", (reg) => {',
-      "  registerZzshimTools(reg);",
-      "});",
+      'await runReadOnlyMcpConnector("nimbus-zzshim", (reg) => registerZzshimTools(reg));',
     ].join("\n");
 
-    /**
-     * The same shim shape, but with the env accessor and the fetch helper left in `src/server.ts`
-     * — this repo's own emitter output for a one-tool read-only-kit connector, with the `reg(...)`
-     * call lifted out into `./tools.ts`.
-     *
-     * A real shim cannot be arranged this way, and that is a DEDUCTION rather than a corpus count
-     * — nobody has run `reach` over the eleven to check. It follows from
-     * `collapseSecondFileBlockers`' own docstring (src/derive/index.ts, the paragraph beginning
-     * "This is the eleven-connector shim shape"): the label is only reached when the unclaimed set
-     * is EXACTLY the import and the call, so a shim's `src/server.ts` is the frame plus those two
-     * statements and nothing else. A fetch helper written there would be a third unclaimed
-     * statement and the connector would not be a shim by this deriver's definition. So the helper
-     * must live in `tools.ts`, where nothing scans for one (see the `no-fetch-helper` test below,
-     * which pins that).
-     *
-     * Which makes this fixture synthetic on purpose: it is the only arrangement in which a shim
-     * derives at all, and it is the one that proves the splice feeds the tool recognizers rather
-     * than merely silencing a blocker.
-     */
-    const SHIM_SERVER_WITH_HELPER = [
+    /** The read-only-kit `tools.ts` this repo's emitter writes for a one-tool "zzshim". */
+    const SHIM_TOOLS = [
       'import { z } from "zod";',
-      'import { mcpJsonResult as jsonResult } from "../../shared/mcp-tool-kit.ts";',
-      'import { runReadOnlyMcpConnector } from "../../shared/run-read-only-mcp-connector.ts";',
-      'import { registerZzshimTools } from "./tools.ts";',
+      'import { mcpJsonResult as jsonResult } from "../../../shared/mcp-tool-kit.ts";',
+      'import type { ZodToolRegistrar } from "../../../shared/run-read-only-mcp-connector.ts";',
       "",
       "function headers(): Record<string, string> {",
       '  const zzshimToken = process.env["ZZSHIM_TOKEN"]?.trim();',
@@ -748,27 +825,9 @@ describe("deriveSpec", () => {
       "  return JSON.parse(text) as unknown;",
       "}",
       "",
-      'await runReadOnlyMcpConnector("nimbus-zzshim", (reg) => {',
-      "  registerZzshimTools(reg);",
-      "});",
-    ].join("\n");
-
-    /**
-     * `src/tools.ts` for the connector above: the type-only import and the registrar, nothing else.
-     *
-     * **Not a compilable module, and that is the limit of what the tests below prove.** It calls
-     * `z`, `jsonResult` and `zzGet` while importing none of them. Derivation is AST-only, so this
-     * derives fine — but a REAL second file must carry `import { z } from "zod"` and the
-     * `mcp-tool-kit.ts` import for `jsonResult`, and neither is claimed here (see
-     * src/derive/server/second-file.ts's header on the asymmetry: the frame claims both one file
-     * over, nothing claims them in this one). Adding the two lines that make this module compile
-     * would therefore add two foreign blockers and turn every `ok: true` below into `ok: false`.
-     * Omitting them buys the tool-recognizer coverage at the cost of any claim about the corpus.
-     */
-    const SHIM_TOOLS = [
-      'import type { ZodToolRegistrar } from "../../shared/mcp-tool-kit.ts";',
+      'export const ZZSHIM_TOOL_NAMES = ["zzshim_list"] as const;',
       "",
-      "export function registerZzshimTools(reg: ZodToolRegistrar) {",
+      "export function registerZzshimTools(reg: ZodToolRegistrar): void {",
       '  reg("zzshim_list", "List things.", z.object({}), async () =>',
       '    jsonResult(await zzGet("/v1/things")),',
       "  );",
@@ -776,127 +835,103 @@ describe("deriveSpec", () => {
       "",
     ].join("\n");
 
-    it("collapses the import and the call into one frame:tools-in-second-file blocker", () => {
+    /** A `tools.ts` frame around `body`: the type import, the names const and the register function. */
+    function toolsAround(body: readonly string[], prologue: readonly string[] = []): string {
+      return [
+        'import type { ZodToolRegistrar } from "../../../shared/run-read-only-mcp-connector.ts";',
+        ...prologue,
+        'export const ZZSHIM_TOOL_NAMES = ["zzshim_list"] as const;',
+        "export function registerZzshimTools(reg: ZodToolRegistrar): void {",
+        ...body,
+        "}",
+        "",
+      ].join("\n");
+    }
+
+    it("blocks a bootstrap whose tools.ts was not supplied, naming the missing file", () => {
       const result = deriveSpec({ server: SHIM_SERVER, manifest: MANIFEST });
       expect(result.ok).toBe(false);
       if (result.ok) return;
-      expect(result.blockers.map((b) => b.kind)).toEqual(["frame:tools-in-second-file"]);
+      expect(result.blockers.map((b) => b.kind)).toEqual(["missing-file:src/tools.ts"]);
     });
 
-    it("does NOT collapse when the call names something the import does not bind — a label may be permissive, never arbitrary", () => {
-      const server = SHIM_SERVER.replace("registerZzshimTools(reg);", "somethingElse(reg);");
-      const result = deriveSpec({ server, manifest: MANIFEST });
+    it("refuses a bootstrap whose call names something the import does not bind", () => {
+      const server = SHIM_SERVER.replace("registerZzshimTools(reg));", "somethingElse(reg));");
+      const result = deriveSpec({ server, tools: SHIM_TOOLS, manifest: MANIFEST });
       expect(result.ok).toBe(false);
       if (result.ok) return;
-      expect(result.blockers.map((b) => b.kind)).toEqual([
-        "import-from:./tools.ts",
-        "call:somethingElse",
-      ]);
+      expect(result.blockers.map((b) => b.kind)).toEqual(["bootstrap:unrecognized"]);
     });
 
-    it("does NOT collapse when the import is not relative — a package import beside an unrelated call stays two ordinary blockers", () => {
+    it("refuses a bootstrap whose tools import is not ./tools.ts", () => {
       const server = SHIM_SERVER.replace('"./tools.ts"', '"some-package"');
-      const result = deriveSpec({ server, manifest: MANIFEST });
+      const result = deriveSpec({ server, tools: SHIM_TOOLS, manifest: MANIFEST });
       expect(result.ok).toBe(false);
       if (result.ok) return;
-      expect(result.blockers.map((b) => b.kind)).toEqual([
-        "import-from:some-package",
-        "call:registerZzshimTools",
-      ]);
+      expect(result.blockers.map((b) => b.kind)).toEqual(["bootstrap:unrecognized"]);
     });
 
-    it("does NOT collapse three unclaimed statements — the shape is pinned to exactly two", () => {
-      const server = SHIM_SERVER.replace(
-        "  registerZzshimTools(reg);",
-        "  registerZzshimTools(reg);\n  extraCall();",
+    it("refuses a bootstrap with one statement more than the emitter writes", () => {
+      const server = `${SHIM_SERVER}\nextraCall();`;
+      const result = deriveSpec({ server, tools: SHIM_TOOLS, manifest: MANIFEST });
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.blockers.map((b) => b.kind)).toEqual(["bootstrap:unrecognized"]);
+    });
+
+    it("ignores a supplied tools.ts entirely for a standalone connector, which is one file", () => {
+      // The standalone target never reads a second file. SHIM_TOOLS is deliberately a tools.ts
+      // that WOULD derive beside a bootstrap, so a regression that read it would show up as a
+      // difference rather than as "nothing happened either way". Deep equality, not just `ok`.
+      const files = formatAll(
+        generate(parseSpecSansWriteSafety(JSON.parse(MANIFEST_SPEC_JSON)), {
+          target: "standalone",
+        }),
       );
-      const result = deriveSpec({ server, manifest: MANIFEST });
-      expect(result.ok).toBe(false);
-      if (result.ok) return;
-      expect(result.blockers.map((b) => b.kind)).toEqual([
-        "import-from:./tools.ts",
-        "call:registerZzshimTools",
-        "call:extraCall",
-      ]);
-    });
-
-    it("ignores a supplied tools.ts entirely for a connector that is not a shim", () => {
-      // The one end-to-end guard on this branch's central claim: `tools` changes NOTHING for an
-      // ordinary connector. It rests on a single line — `toolClaims = foreignClaims ?? claims` in
-      // src/derive/index.ts — whose regression risk touches all 94 corpus connectors, and the gate
-      // that would otherwise catch a break (`reach --baseline`) needs an AGPL checkout and cannot
-      // run in CI. So it is pinned here instead.
-      //
-      // SERVER is hand-rolled, so `applySecondFile` refuses with "not-a-shim" and never reads the
-      // source at all; SHIM_TOOLS is deliberately a tools.ts that WOULD splice for a shim, so a
-      // regression that dropped the shim guard would be visible as a difference rather than as
-      // "nothing happened either way". Deep equality, not just `ok`, because a leak would show up
-      // first as an extra tool or an extra blocker.
-      const withTools = deriveSpec({ server: SERVER, manifest: MANIFEST, tools: SHIM_TOOLS });
-      const without = deriveSpec({ server: SERVER, manifest: MANIFEST });
+      const server = pick(files, "src/server.ts");
+      const manifest = pick(files, "nimbus.extension.json");
+      const withTools = deriveSpec({ server, manifest, tools: SHIM_TOOLS });
+      const without = deriveSpec({ server, manifest });
       expect(withTools).toEqual(without);
       // Non-vacuity: two identical failures would also be equal.
       expect(without.ok).toBe(true);
     });
 
-    it("feeds a supplied tools.ts to the tool recognizers, deriving a SYNTHETIC shim end-to-end", () => {
-      // Synthetic, not "a shim connector": SHIM_TOOLS omits the value imports a real second file
-      // must carry, which would be two unclaimed foreign statements — see its docstring. What this
-      // does prove is the splice itself: a registration written in the other file reaches the tool
-      // recognizers and lands in the spec.
-      const result = deriveSpec({
-        server: SHIM_SERVER_WITH_HELPER,
-        manifest: MANIFEST,
-        tools: SHIM_TOOLS,
-      });
+    it("feeds tools.ts to the tool recognizers, deriving the pair end-to-end", () => {
+      const result = deriveSpec({ server: SHIM_SERVER, manifest: MANIFEST, tools: SHIM_TOOLS });
       expect(result.ok).toBe(true);
       if (!result.ok) return;
-      // The tool itself, not merely `ok` — the registration this recovered lives in the OTHER file,
-      // so its presence is the whole claim being made.
+      // The tool itself, not merely `ok` — the registration lives in the OTHER file, so its
+      // presence is the whole claim being made.
       expect((result.spec["tools"] as { name: string }[]).map((t) => t.name)).toEqual([
         "zzshim_list",
       ]);
     });
 
-    it("still blocks when the fetch helper lives in tools.ts, rather than deriving without one", () => {
-      // The likeliest real-corpus arrangement, and the honest limit of this task: the splice feeds
-      // the TOOL recognizers, not the env/fetch-helper ones, which still only read src/server.ts.
-      // The blocker moving off frame:tools-in-second-file is itself the evidence the tools WERE
-      // found — a bare SHIM_SERVER with no tools source reports that bucket instead.
-      const tools = [
-        'import type { ZodToolRegistrar } from "../../shared/mcp-tool-kit.ts";',
-        "export function registerZzshimTools(reg: ZodToolRegistrar) {",
+    it("blocks a registration whose fetch helper is nowhere, in tools.ts", () => {
+      // With no helper recognized `recognizeTools` refuses before claiming anything, so the
+      // registration reaches the totality rule as its own blocker — in the file it is in.
+      const tools = toolsAround([
         '  reg("zzshim_list", "List things.", {}, async () => ({ ok: true }));',
-        "}",
-        "",
-      ].join("\n");
+      ]);
       const result = deriveSpec({ server: SHIM_SERVER, manifest: MANIFEST, tools });
       expect(result.ok).toBe(false);
       if (result.ok) return;
-      // Per-statement, and in the second file: with no helper recognized `recognizeTools` refuses
-      // before claiming anything, so the registration reaches the totality rule as its own blocker
-      // rather than the coarse no-fetch-helper bucket further down.
       expect(result.blockers.map((b) => b.kind)).toEqual(["call:reg"]);
       expect(result.blockers[0]?.file).toBe("src/tools.ts");
     });
 
-    it("blocks on a statement inside the registrar body that is not a registration", () => {
-      // recognizeTools SKIPS a statement that is not a reg() call. For the read-only wrapper that
-      // is harmless — the body is spliced into verifyStatements, so the totality rule sees it — but
-      // a shim's body statements are in the other file's coordinates and reach that rule only
-      // through the foreign walk. Without them there, this hoisted const is verified by nothing.
+    it("blocks on a statement inside the register function that is not a registration", () => {
+      // recognizeTools SKIPS a statement that is not a reg() call; the register function's body is
+      // spliced into what the totality rule walks, so this hoisted const is still verified.
       const tools = SHIM_TOOLS.replace(
-        "export function registerZzshimTools(reg: ZodToolRegistrar) {",
+        "export function registerZzshimTools(reg: ZodToolRegistrar): void {",
         [
-          "export function registerZzshimTools(reg: ZodToolRegistrar) {",
+          "export function registerZzshimTools(reg: ZodToolRegistrar): void {",
           '  const prefix = "/v1";',
         ].join("\n"),
       );
-      const result = deriveSpec({
-        server: SHIM_SERVER_WITH_HELPER,
-        manifest: MANIFEST,
-        tools,
-      });
+      const result = deriveSpec({ server: SHIM_SERVER, manifest: MANIFEST, tools });
       expect(result.ok).toBe(false);
       if (result.ok) return;
       const [blocker] = result.blockers;
@@ -904,16 +939,12 @@ describe("deriveSpec", () => {
       expect(blocker?.detail).toContain('const prefix = "/v1"');
     });
 
-    it("blocks on a helper tools.ts hoists, and says which file it is in", () => {
+    it("blocks on a helper tools.ts declares, and says which file it is in", () => {
       // Claiming is NOT transitive: a helper called from a claimed registration is still unclaimed.
-      // This is the likeliest real-corpus outcome, so it is pinned rather than assumed.
-      const tools = [
-        "function shorten(s: string) { return s.slice(0, 5); }",
-        "export function registerZzshimTools(reg: ZodToolRegistrar) {",
-        '  reg("zzshim_list", "List things.", {}, async () => ({ ok: shorten("xyz") }));',
-        "}",
-        "",
-      ].join("\n");
+      const tools = toolsAround(
+        ['  reg("zzshim_list", "List things.", {}, async () => ({ ok: shorten("xyz") }));'],
+        ["function shorten(s: string) { return s.slice(0, 5); }"],
+      );
       const result = deriveSpec({ server: SHIM_SERVER, manifest: MANIFEST, tools });
 
       expect(result.ok).toBe(false);
@@ -923,18 +954,17 @@ describe("deriveSpec", () => {
       expect(blocker).toBeDefined();
       expect(blocker!.file).toBe("src/tools.ts");
       // Content, not merely presence: a blocker built against the WRONG source still has a
-      // non-empty detail, which is what would let the byte-offset bug survive this test.
+      // non-empty detail, which is what would let a byte-offset bug survive this test.
       expect(blocker!.detail).toContain("function shorten");
     });
 
     it("blocks on an import tools.ts makes, rather than treating an external one as free", () => {
-      const tools = [
-        'import { readFileSync } from "node:fs";',
-        "export function registerZzshimTools(reg: ZodToolRegistrar) {",
-        '  reg("zzshim_list", "List things.", {}, async () => ({ ok: readFileSync !== undefined }));',
-        "}",
-        "",
-      ].join("\n");
+      const tools = toolsAround(
+        [
+          '  reg("zzshim_list", "List things.", {}, async () => ({ ok: readFileSync !== undefined }));',
+        ],
+        ['import { readFileSync } from "node:fs";'],
+      );
       const result = deriveSpec({ server: SHIM_SERVER, manifest: MANIFEST, tools });
       expect(result.ok).toBe(false);
       expect(
@@ -942,31 +972,57 @@ describe("deriveSpec", () => {
       ).toBe(true);
     });
 
-    it("says the second file was read and refused, rather than that it was never read", () => {
+    it("says tools.ts was read and refused when the register function is arrow-bound", () => {
       const arrow = "export const registerZzshimTools = (reg: ZodToolRegistrar) => {};\n";
       const result = deriveSpec({ server: SHIM_SERVER, manifest: MANIFEST, tools: arrow });
       const [blocker] = (result as { blockers: Blocker[] }).blockers;
 
-      expect(blocker!.kind).toBe("frame:tools-in-second-file:registrar-not-a-declaration");
+      expect(blocker!.kind).toBe("frame:registrar-not-a-declaration");
       expect(blocker!.detail).toContain("read and refused");
-      // The old label asserted something that is false once a tools source was supplied.
-      expect(blocker!.detail).not.toContain("does not read");
+      expect(blocker!.detail).not.toContain("not supplied");
     });
 
-    it("keeps the original label when no tools source was supplied", () => {
+    it("says tools.ts was not supplied when it was not, rather than that it was refused", () => {
       const result = deriveSpec({ server: SHIM_SERVER, manifest: MANIFEST });
       const [blocker] = (result as { blockers: Blocker[] }).blockers;
-      expect(blocker!.kind).toBe("frame:tools-in-second-file");
-      expect(blocker!.detail).toContain("does not read");
+      expect(blocker!.kind).toBe("missing-file:src/tools.ts");
+      expect(blocker!.detail).toContain("not supplied");
+    });
+
+    it("blocks when the exported tool names disagree with the registrations", () => {
+      const tools = SHIM_TOOLS.replace('["zzshim_list"]', '["zzshim_other"]');
+      const result = deriveSpec({ server: SHIM_SERVER, manifest: MANIFEST, tools });
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.blockers.map((b) => b.kind)).toEqual(["frame:tool-names-mismatch"]);
+    });
+
+    it("refuses a tools.ts with no exported tool names", () => {
+      const tools = SHIM_TOOLS.replace(
+        'export const ZZSHIM_TOOL_NAMES = ["zzshim_list"] as const;',
+        "",
+      );
+      const result = deriveSpec({ server: SHIM_SERVER, manifest: MANIFEST, tools });
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.blockers.map((b) => b.kind)).toEqual(["frame:no-tool-names"]);
+    });
+
+    it("reports an unparseable tools.ts as a blocker rather than throwing", () => {
+      const result = deriveSpec({ server: SHIM_SERVER, manifest: MANIFEST, tools: "const = ;" });
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.blockers[0]?.kind).toBe("parse-error:src/tools.ts");
     });
   });
 
   it("attaches $effectAmbiguity when a stub sits beside a write tool competing for the same declared effect", () => {
-    const files = formatAll(generate(parseSpec(STUB_AMBIGUITY_SPEC)));
+    const files = formatAll(generate(parseSpecSansWriteSafety(STUB_AMBIGUITY_SPEC)));
     const server = pick(files, "src/server.ts");
+    const tools = pick(files, "src/tools.ts");
     const manifest = pick(files, "nimbus.extension.json");
 
-    const result = deriveSpec({ server, manifest });
+    const result = deriveSpec({ server, tools, manifest });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.$effectAmbiguity).toEqual(["write"]);
@@ -975,8 +1031,9 @@ describe("deriveSpec", () => {
     // "write" whichever tool the derived spec attributes it to, and src/server.ts never reads
     // `effect` at all — the ambiguity is real (a human editing this spec cannot tell which tool
     // the author meant) without costing a single byte.
-    const reFiles = formatAll(generate(parseSpec(result.spec)));
+    const reFiles = formatAll(generate(parseSpecSansWriteSafety(result.spec)));
     expect(pick(reFiles, "src/server.ts")).toBe(server);
+    expect(pick(reFiles, "src/tools.ts")).toBe(tools);
     expect(pick(reFiles, "nimbus.extension.json")).toBe(manifest);
   });
 });

@@ -25,7 +25,7 @@ export interface InterfaceMember {
  * emitted skeleton supply this". It was discarded once, and the bill arrived twice: first as a
  * hard-coded `bytesTransferred` skip in the `SyncResult` loop, then — when Nimbus's `Syncable`
  * grew an optional `fetchOne` — as a **false red** that failed `preflight` at a gate the
- * generator had not broken. A gate that cries wolf is how the four checkouts-required gates
+ * generator had not broken. A gate that cries wolf is how the checkout-requiring gates
  * stop being run at all, which is the same disease as a false green with the sign flipped.
  */
 export function interfaceMemberDetails(source: string, name: string): InterfaceMember[] {

@@ -1,6 +1,23 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import type { GenerateTarget } from "../emit/index.ts";
 import { parseSpec } from "../spec.ts";
+
+/**
+ * Each target a write fixture is snapshotted for, and the directory under `fixtures/` holding
+ * those trees. Both targets, because they share no emitted file byte for byte: the standalone
+ * package is one `src/server.ts`, while the servers target splits a bootstrap `src/server.ts` from a
+ * `src/tools.ts` that holds every write registrar. A standalone-only snapshot pinned none of the
+ * default target's bytes. A sibling directory rather than a nested one, so each directory's set of
+ * subdirectories stays exactly the write fixtures (test/golden/snapshots.test.ts checks both).
+ */
+export const SNAPSHOT_TARGETS: readonly {
+  readonly target: GenerateTarget;
+  readonly dir: string;
+}[] = [
+  { target: "standalone", dir: "snapshots" },
+  { target: "servers", dir: "snapshots-servers" },
+];
 
 /**
  * A pure diff between two file trees, keyed by POSIX-relative path -> content.

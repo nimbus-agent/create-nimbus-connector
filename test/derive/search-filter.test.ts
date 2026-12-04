@@ -6,12 +6,12 @@ import { formatAll, initFormatter } from "../../src/format.ts";
 import { parseSpec } from "../../src/spec.ts";
 import { displayPath } from "../../src/types.ts";
 
-let MONOREPO_SOURCE: string;
+let SERVERS_SOURCE: string;
 
 beforeAll(async () => {
   await initFormatter();
   await initParser();
-  MONOREPO_SOURCE = emittedFilter(SPEC);
+  SERVERS_SOURCE = emittedFilter(SPEC);
 });
 
 /**
@@ -70,7 +70,7 @@ const SPEC = {
 };
 
 /** src/search-filter.ts as this repo's own emitter writes it, for the given target. */
-function emittedFilter(spec: unknown, target?: "monorepo" | "standalone"): string {
+function emittedFilter(spec: unknown, target?: "servers" | "standalone"): string {
   const files = formatAll(generate(parseSpec(spec), target === undefined ? {} : { target }));
   const f = files.find((x) => displayPath(x.path) === "src/search-filter.ts");
   if (f === undefined) throw new Error("no src/search-filter.ts emitted");
@@ -79,13 +79,13 @@ function emittedFilter(spec: unknown, target?: "monorepo" | "standalone"): strin
 
 describe("recognizeSearchFilter", () => {
   it("recovers the title fragment from the type alias", () => {
-    const result = recognizeSearchFilter(MONOREPO_SOURCE);
+    const result = recognizeSearchFilter(SERVERS_SOURCE);
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.result.titleFragment).toBe("ZzFilterUnit");
   });
 
   it("recovers the keyed form", () => {
-    const result = recognizeSearchFilter(MONOREPO_SOURCE);
+    const result = recognizeSearchFilter(SERVERS_SOURCE);
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.result.filters.find((f) => f.export === "filterZzfilterunitKeyed")).toEqual({
@@ -96,7 +96,7 @@ describe("recognizeSearchFilter", () => {
   });
 
   it("recovers the keyed form's legacy tags:true as a trailing { tags: \"text\" } entry — byte-identical either way (see emitSearchFilter's keyedShape)", () => {
-    const result = recognizeSearchFilter(MONOREPO_SOURCE);
+    const result = recognizeSearchFilter(SERVERS_SOURCE);
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.result.filters.find((f) => f.export === "filterZzfilterunitKeyedtags")).toEqual(
@@ -109,7 +109,7 @@ describe("recognizeSearchFilter", () => {
   });
 
   it("recovers the extractor form over all four shared primitives, in order", () => {
-    const result = recognizeSearchFilter(MONOREPO_SOURCE);
+    const result = recognizeSearchFilter(SERVERS_SOURCE);
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.result.filters.find((f) => f.export === "filterZzfilterunitExtractor")).toEqual(
@@ -122,7 +122,7 @@ describe("recognizeSearchFilter", () => {
   });
 
   it("recovers the throwing stub as fields: undefined", () => {
-    const result = recognizeSearchFilter(MONOREPO_SOURCE);
+    const result = recognizeSearchFilter(SERVERS_SOURCE);
     expect(result.ok).toBe(true);
     if (result.ok) {
       const stub = result.result.filters.find((f) => f.export === "filterZzfilterunitStub");
@@ -132,7 +132,7 @@ describe("recognizeSearchFilter", () => {
   });
 
   it("recovers all four filters in file (== spec.tools) order", () => {
-    const result = recognizeSearchFilter(MONOREPO_SOURCE);
+    const result = recognizeSearchFilter(SERVERS_SOURCE);
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.result.filters.map((f) => f.export)).toEqual([
@@ -157,7 +157,7 @@ describe("recognizeSearchFilter", () => {
 
   it("rejects a file with no type alias at all", () => {
     const result = recognizeSearchFilter(
-      'import { makeQueryFilter, fieldsFromKeys } from "../../shared/search-filter.ts";\n\n' +
+      'import { makeQueryFilter, fieldsFromKeys } from "../../../shared/search-filter.ts";\n\n' +
         'export const filterX = makeQueryFilter(fieldsFromKeys(["a"]));\n',
     );
     expect(result.ok).toBe(false);
@@ -166,24 +166,32 @@ describe("recognizeSearchFilter", () => {
 
   it("rejects a file with a type alias and imports but zero filters — totality passes vacuously, so this is checked explicitly", () => {
     const result = recognizeSearchFilter(
-      'import { type SearchMatchOptions } from "../../shared/search-filter.ts";\n\n' +
+      'import type { SearchMatchOptions } from "../../../shared/search-filter.ts";\n\n' +
         "export type XSearchMatchOptions = SearchMatchOptions;\n",
     );
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.blockers[0]?.kind).toBe("search-filter:no-filters");
   });
 
+  it("recovers only the clause-level import type the emitter writes, not the inline form", () => {
+    const inline = 'import { type SearchFilter } from "../../../shared/mcp-search-tool.ts";';
+    const clause = 'import type { SearchFilter } from "../../../shared/mcp-search-tool.ts";';
+    expect(SERVERS_SOURCE).toContain(clause);
+    expect(recognizeSearchFilter(SERVERS_SOURCE).ok).toBe(true);
+    expect(recognizeSearchFilter(SERVERS_SOURCE.replace(clause, inline)).ok).toBe(false);
+  });
+
   it("rejects an import-list mismatch: the recognizer recomputes the import list from the body and requires the file to match it, naming the discrepancy as an ordinary unclaimed-import blocker", () => {
     // Drop "nestedString" from the primitives import — the body still calls it (the extractor's
     // path entry), so the actual import no longer matches what emitSearchFilter would have
     // written for this recognized body.
-    const corrupted = MONOREPO_SOURCE.replace(/\n\s*nestedString,/, "\n");
-    expect(corrupted).not.toBe(MONOREPO_SOURCE);
+    const corrupted = SERVERS_SOURCE.replace(/\n\s*nestedString,/, "\n");
+    expect(corrupted).not.toBe(SERVERS_SOURCE);
     const result = recognizeSearchFilter(corrupted);
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(
-        result.blockers.some((b) => b.kind === "import-from:../../shared/search-filter.ts"),
+        result.blockers.some((b) => b.kind === "import-from:../../../shared/search-filter.ts"),
       ).toBe(true);
     }
   });
@@ -193,14 +201,14 @@ describe("recognizeSearchFilter", () => {
     // `{ "tags": true }` to the same `key`, so the quoted spelling recovered the identical
     // trailing `{ tags: "text" }` FieldEntry and re-emitted the bare form — different bytes, an
     // unchanged spec, and no gate able to see it. `bareKeyedProps` (src/derive/read.ts) is the pin.
-    const corrupted = MONOREPO_SOURCE.replace("{ tags: true }", '{ "tags": true }');
-    expect(corrupted).not.toBe(MONOREPO_SOURCE);
+    const corrupted = SERVERS_SOURCE.replace("{ tags: true }", '{ "tags": true }');
+    expect(corrupted).not.toBe(SERVERS_SOURCE);
     const result = recognizeSearchFilter(corrupted);
     expect(result.ok).toBe(false);
   });
 
   it("rejects a trailing statement the totality rule cannot account for", () => {
-    const corrupted = `${MONOREPO_SOURCE}\nconst extra = 1;\n`;
+    const corrupted = `${SERVERS_SOURCE}\nconst extra = 1;\n`;
     const result = recognizeSearchFilter(corrupted);
     expect(result.ok).toBe(false);
     if (!result.ok) {
@@ -209,30 +217,30 @@ describe("recognizeSearchFilter", () => {
   });
 
   it("rejects an extractor carrying a hand-written doc comment — emitSearchFilter never writes one", () => {
-    const corrupted = MONOREPO_SOURCE.replace(
+    const corrupted = SERVERS_SOURCE.replace(
       "function fieldsOf(item: unknown)",
       "/**\n * Hand-written doc comment.\n */\nfunction fieldsOf(item: unknown)",
     );
-    expect(corrupted).not.toBe(MONOREPO_SOURCE);
+    expect(corrupted).not.toBe(SERVERS_SOURCE);
     const result = recognizeSearchFilter(corrupted);
     expect(result.ok).toBe(false);
   });
 
   it("rejects an extractor guarded with asRecord instead of asObjectish", () => {
-    const corrupted = MONOREPO_SOURCE.replace(/asObjectish/g, "asRecord");
-    // MONOREPO_SOURCE is already asserted ok:true above, so a no-op replace here would still fail
+    const corrupted = SERVERS_SOURCE.replace(/asObjectish/g, "asRecord");
+    // SERVERS_SOURCE is already asserted ok:true above, so a no-op replace here would still fail
     // expect(result.ok).toBe(false) loudly — this guard isn't about staying green, it's about
     // where the failure points: without it, a no-op reads "expected false, got true" (looks like
     // the recognizer); with it, "corrupted equals pristine" names the real cause (emitSearchFilter
     // stopped writing asObjectish).
-    expect(corrupted).not.toBe(MONOREPO_SOURCE);
+    expect(corrupted).not.toBe(SERVERS_SOURCE);
     const result = recognizeSearchFilter(corrupted);
     expect(result.ok).toBe(false);
   });
 
   it("rejects an extractor declared as an arrow with a type annotation instead of a named function", () => {
     const source = [
-      'import { asObjectish, makeQueryFilter, type SearchMatchOptions, stringField } from "../../shared/search-filter.ts";',
+      'import { asObjectish, makeQueryFilter, type SearchMatchOptions, stringField } from "../../../shared/search-filter.ts";',
       "",
       "export type XSearchMatchOptions = SearchMatchOptions;",
       "",
@@ -252,7 +260,7 @@ describe("recognizeSearchFilter", () => {
 
   it("refuses an extractor whose entries are all plain keys — emitSearchFilter writes the KEYED form for that field list (resolveKeyedShape returns a shape), so this file is one the emitter cannot have produced", () => {
     const source = [
-      'import { asObjectish, makeQueryFilter, type SearchMatchOptions, stringField } from "../../shared/search-filter.ts";',
+      'import { asObjectish, makeQueryFilter, type SearchMatchOptions, stringField } from "../../../shared/search-filter.ts";',
       "",
       "export type XSearchMatchOptions = SearchMatchOptions;",
       "",
@@ -272,7 +280,7 @@ describe("recognizeSearchFilter", () => {
 
   it("still accepts an extractor that is NOT keys-expressible — one nestedString entry is enough to make the extractor form the only one emitSearchFilter can write", () => {
     const source = [
-      'import { asObjectish, makeQueryFilter, nestedString, type SearchMatchOptions, stringField } from "../../shared/search-filter.ts";',
+      'import { asObjectish, makeQueryFilter, nestedString, type SearchMatchOptions, stringField } from "../../../shared/search-filter.ts";',
       "",
       "export type XSearchMatchOptions = SearchMatchOptions;",
       "",
@@ -316,7 +324,7 @@ describe("recognizeSearchFilter: near misses", () => {
     entries?: string;
   }): string {
     return [
-      'import { asObjectish, makeQueryFilter, nestedString, type SearchMatchOptions, stringField } from "../../shared/search-filter.ts";',
+      'import { asObjectish, makeQueryFilter, nestedString, type SearchMatchOptions, stringField } from "../../../shared/search-filter.ts";',
       "",
       "export type XSearchMatchOptions = SearchMatchOptions;",
       "",
@@ -339,7 +347,7 @@ describe("recognizeSearchFilter: near misses", () => {
     // that says nothing about the alias.
     const result = recognizeSearchFilter(
       [
-        'import { fieldsFromKeys, makeQueryFilter, type SearchMatchOptions } from "../../shared/search-filter.ts";',
+        'import { fieldsFromKeys, makeQueryFilter, type SearchMatchOptions } from "../../../shared/search-filter.ts";',
         "",
         "export type SearchMatchOptions = SearchMatchOptions;",
         "",
@@ -354,7 +362,7 @@ describe("recognizeSearchFilter: near misses", () => {
   it("refuses a type alias that does not end in SearchMatchOptions, even with the right right-hand side", () => {
     const result = recognizeSearchFilter(
       [
-        'import { fieldsFromKeys, makeQueryFilter, type SearchMatchOptions } from "../../shared/search-filter.ts";',
+        'import { fieldsFromKeys, makeQueryFilter, type SearchMatchOptions } from "../../../shared/search-filter.ts";',
         "",
         "export type XOptions = SearchMatchOptions;",
         "",
@@ -409,11 +417,11 @@ describe("recognizeSearchFilter: near misses", () => {
     // makeQueryFilter's contract is synchronous; an async stub returns a rejected promise the
     // filter never awaits, so the tool reports success. Recovering it as the ordinary stub would
     // re-emit the synchronous form and quietly change the generated package's behaviour.
-    const corrupted = MONOREPO_SOURCE.replace(
+    const corrupted = SERVERS_SOURCE.replace(
       "filterZzfilterunitStub: SearchFilter = () => {",
       "filterZzfilterunitStub: SearchFilter = async () => {",
     );
-    expect(corrupted).not.toBe(MONOREPO_SOURCE);
+    expect(corrupted).not.toBe(SERVERS_SOURCE);
 
     const result = recognizeSearchFilter(corrupted);
 

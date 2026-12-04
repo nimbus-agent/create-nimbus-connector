@@ -22,7 +22,7 @@ function h2s(md: string): string[] {
 
 describe("emitReadme", () => {
   it("carries every H2 that audit:package-readmes requires for the public tier", () => {
-    expect(h2s(emitReadme(spec, "monorepo").content)).toEqual([
+    expect(h2s(emitReadme(spec, "servers").content)).toEqual([
       "what this is",
       "install",
       "quickstart",
@@ -32,7 +32,7 @@ describe("emitReadme", () => {
   });
 
   it("uses the derived title in the H1 and the directory name as the auth slug", () => {
-    const md = emitReadme(spec, "monorepo").content;
+    const md = emitReadme(spec, "servers").content;
     expect(md.startsWith("# Newrelic Connector\n")).toBe(true);
     expect(md).toContain("nimbus connector auth newrelic");
   });
@@ -74,17 +74,17 @@ describe("read-only-kit caveat", () => {
     expect(withoutKit).not.toContain("does not restrict");
   });
 
-  it("omits the caveat from the monorepo README even for read-only-kit — byte-locked against a corpus with no such text", () => {
-    const monorepoKit = emitReadme(readOnlyKitSpec, "monorepo").content;
-    expect(monorepoKit).not.toContain("does not restrict");
-    expect(monorepoKit).not.toContain("runReadOnlyMcpConnector");
+  it("omits the caveat from the servers README even for read-only-kit", () => {
+    const serversKit = emitReadme(readOnlyKitSpec, "servers").content;
+    expect(serversKit).not.toContain("does not restrict");
+    expect(serversKit).not.toContain("runReadOnlyMcpConnector");
   });
 });
 
 describe("standalone README", () => {
   const md = () => emitReadme(spec, "standalone").content;
 
-  it("still carries every H2 the monorepo audit requires", () => {
+  it("still carries every H2 the servers audit requires", () => {
     expect(h2s(md())).toEqual(["what this is", "install", "quickstart", "see also", "license"]);
   });
 
@@ -125,7 +125,7 @@ describe("standalone README", () => {
     expect(h2s(out)).toEqual(["what this is", "install", "quickstart", "see also", "license"]);
   });
 
-  it("leaves the monorepo README unchanged", () => {
-    expect(emitReadme(spec, "monorepo").content).toContain("Bundled with Nimbus");
+  it("leaves the servers README unchanged", () => {
+    expect(emitReadme(spec, "servers").content).toContain("Bundled with Nimbus");
   });
 });

@@ -374,11 +374,11 @@ describe("biomeVersion", () => {
     expect(biomeVersion()).toMatch(/^2\.5\./);
   });
 
-  // The documented fallback, which nothing asserted. It is not cosmetic: scripts/diff-golden.ts
-  // and scripts/reach.ts both print this string in the header that says which Biome produced the
-  // bytes they are comparing, so a throw here would take down a whole gate run on a machine that
-  // could not install the wasm backend — the one platform optionalDependencies exist to keep
-  // working. Subprocess, because mock.module is process-global.
+  // The documented fallback, which nothing asserted. It is not cosmetic: the
+  // version string is printed in output that says which Biome produced the bytes, so a throw
+  // here would take down a whole run on a machine that could not install the wasm backend — the
+  // one platform optionalDependencies exist to keep working. Subprocess, because mock.module is
+  // process-global.
   it("reports 'unknown' rather than throwing when the backend cannot be resolved", () => {
     const script =
       'const { mock } = await import("bun:test");' +

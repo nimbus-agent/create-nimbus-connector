@@ -6,10 +6,11 @@ import {
   renderStubTool,
 } from "../../../src/emit/server/tools-hand.ts";
 import { renderRestKitTools } from "../../../src/emit/server/tools-rest.ts";
-import { parseSpec, registrarName } from "../../../src/spec.ts";
+import { registrarName } from "../../../src/spec.ts";
+import { parseSpecSansWriteSafety } from "../../support/write-safety.ts";
 
 function make(tools: unknown[]) {
-  return parseSpec({
+  return parseSpecSansWriteSafety({
     name: "nr",
     displayName: "NR",
     description: "d.",
@@ -163,7 +164,7 @@ describe("renderHandRolledTools", () => {
   });
 
   it("renders a static path as a template literal end-to-end when fetchHelper.staticPathStyle is 'template'", () => {
-    const spec = parseSpec({
+    const spec = parseSpecSansWriteSafety({
       name: "mercury",
       displayName: "Mercury",
       description: "d.",
@@ -202,7 +203,7 @@ describe("renderHandRolledTools", () => {
 
 describe("hand-rolled query parameters", () => {
   const spec = (tools: unknown[]) =>
-    parseSpec({
+    parseSpecSansWriteSafety({
       name: "discord",
       title: "Discord",
       displayName: "Discord",
@@ -315,7 +316,7 @@ describe("hand-rolled query parameters", () => {
 
 describe("hand-rolled write support", () => {
   const spec = (tools: unknown[]) =>
-    parseSpec({
+    parseSpecSansWriteSafety({
       name: "zz",
       title: "Zz",
       displayName: "Zz",
@@ -511,7 +512,7 @@ describe("hand-rolled write support", () => {
 
 describe("hand-rolled pathWhen guards", () => {
   const spec = (tools: unknown[]) =>
-    parseSpec({
+    parseSpecSansWriteSafety({
       name: "acme",
       title: "Acme",
       displayName: "Acme",
@@ -638,7 +639,7 @@ describe("hand-rolled pathWhen guards", () => {
 
 describe('renderHandRolledTools, handlerStyle "block"', () => {
   function blockSpec(tools: unknown[]) {
-    return parseSpec({
+    return parseSpecSansWriteSafety({
       name: "mercury",
       displayName: "Mercury",
       description: "d.",
@@ -719,7 +720,7 @@ describe("the registration head and stub both styles share", () => {
   });
 
   it("is exactly what the rest-kit emitter writes for a stub — not async", () => {
-    const spec = parseSpec({
+    const spec = parseSpecSansWriteSafety({
       name: "zzrest",
       displayName: "ZZ Rest",
       description: "d.",

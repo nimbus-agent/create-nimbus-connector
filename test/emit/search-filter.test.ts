@@ -40,15 +40,15 @@ describe("emitSearchFilter", () => {
     expect(
       emitSearchFilter(
         make([{ name: "mercury_list", description: "List.", path: "/api/v1/accounts" }]),
-        "monorepo",
+        "servers",
       ),
     ).toBeUndefined();
   });
 
   it("emits the fieldsFromKeys shape at src/search-filter.ts", () => {
-    const file = emitSearchFilter(make([KEYED]), "monorepo")!;
+    const file = emitSearchFilter(make([KEYED]), "servers")!;
     expect(file.path).toEqual(["src", "search-filter.ts"]);
-    expect(file.content).toContain('} from "../../shared/search-filter.ts";');
+    expect(file.content).toContain('} from "../../../shared/search-filter.ts";');
     expect(file.content).toContain("export type MercurySearchMatchOptions = SearchMatchOptions;");
     expect(file.content).toContain(
       'export const filterMercuryAccounts = makeQueryFilter(\n  fieldsFromKeys(["id", "name"]),\n);',
@@ -58,7 +58,7 @@ describe("emitSearchFilter", () => {
   it("passes { tags: true } through", () => {
     const file = emitSearchFilter(
       make([{ ...KEYED, filter: { export: "f", fields: ["id"], tags: true } }]),
-      "monorepo",
+      "servers",
     )!;
     expect(file.content).toContain('fieldsFromKeys(["id"], { tags: true })');
   });
@@ -66,7 +66,7 @@ describe("emitSearchFilter", () => {
   it("emits a throwing filter, not a throwing extractor, when fields is omitted", () => {
     const file = emitSearchFilter(
       make([{ ...KEYED, filter: { export: "filterMercuryAccounts" } }]),
-      "monorepo",
+      "servers",
     )!;
     expect(file.content).not.toContain("makeQueryFilter");
     expect(file.content).not.toContain("fieldsFromKeys");
@@ -77,7 +77,7 @@ describe("emitSearchFilter", () => {
   it("imports the kit for the standalone target", () => {
     const file = emitSearchFilter(make([KEYED]), "standalone")!;
     expect(file.content).toContain('} from "@nimbus-dev/sdk/connector-kit";');
-    expect(file.content).not.toContain("../../shared/");
+    expect(file.content).not.toContain("../../../shared/");
   });
 
   it("emits one export per search tool", () => {
@@ -91,7 +91,7 @@ describe("emitSearchFilter", () => {
           filter: { export: "filterMercuryCards", fields: ["id"] },
         },
       ]),
-      "monorepo",
+      "servers",
     )!;
     expect(file.content).toContain("export const filterMercuryAccounts");
     expect(file.content).toContain("export const filterMercuryCards");
@@ -103,13 +103,13 @@ describe("emitSearchFilter", () => {
     expect(file.content).toContain('} from "@nimbus-dev/sdk/connector-kit";');
   });
 
-  it("imports SearchFilter from mcp-search-tool, not search-filter, on monorepo", () => {
+  it("imports SearchFilter from mcp-search-tool, not search-filter, on the servers target", () => {
     const file = emitSearchFilter(
       make([{ ...KEYED, filter: { export: "filterMercuryAccounts" } }]),
-      "monorepo",
+      "servers",
     )!;
     expect(file.content).toContain(
-      'import { type SearchFilter } from "../../shared/mcp-search-tool.ts";',
+      'import type { SearchFilter } from "../../../shared/mcp-search-tool.ts";',
     );
     // Pinned against the exact import clause, not a multi-line regex: with both required
     // import lines present (mcp-search-tool.ts for SearchFilter, search-filter.ts for
@@ -118,12 +118,12 @@ describe("emitSearchFilter", () => {
     // broken. Asserting the search-filter.ts import's exact content is what actually pins
     // the split.
     expect(file.content).toContain(
-      'import { type SearchMatchOptions } from "../../shared/search-filter.ts";',
+      'import type { SearchMatchOptions } from "../../../shared/search-filter.ts";',
     );
   });
 
   it("emits a fieldsOf extractor when a path entry is present", () => {
-    const file = emitSearchFilter(make([PATHS]), "monorepo")!;
+    const file = emitSearchFilter(make([PATHS]), "servers")!;
     expect(file.content).toContain("function fieldsOf(item: unknown): readonly string[] | null {");
     expect(file.content).toContain("const row = asObjectish(item);");
     expect(file.content).toContain('stringField(row, "name")');
@@ -136,13 +136,13 @@ describe("emitSearchFilter", () => {
   it("renders each tag format with its own helper", () => {
     const objects = emitSearchFilter(
       make([{ ...KEYED, filter: { export: "f", fields: ["a", { tags: "objects" }] } }]),
-      "monorepo",
+      "servers",
     )!;
     expect(objects.content).toContain("tagNamesFromObjects(row)");
 
     const midText = emitSearchFilter(
       make([{ ...KEYED, filter: { export: "f", fields: [{ tags: "text" }, "a"] } }]),
-      "monorepo",
+      "servers",
     )!;
     expect(midText.content).toContain("tagText(row)");
     expect(midText.content).toContain("function fieldsOf(");
@@ -155,7 +155,7 @@ describe("emitSearchFilter", () => {
       make([
         { ...KEYED, filter: { export: "f", fields: ["a", { tags: "text" }, { tags: "text" }] } },
       ]),
-      "monorepo",
+      "servers",
     )!;
     expect(twoText.content).toContain("function fieldsOf(");
     expect(twoText.content).not.toContain("fieldsFromKeys");
@@ -164,7 +164,7 @@ describe("emitSearchFilter", () => {
       make([
         { ...KEYED, filter: { export: "f", fields: ["a", { tags: "text" }, { tags: "objects" }] } },
       ]),
-      "monorepo",
+      "servers",
     )!;
     expect(mixed.content).toContain("function fieldsOf(");
     expect(mixed.content).toContain("tagText(row)");
@@ -174,11 +174,11 @@ describe("emitSearchFilter", () => {
   it("converges a trailing {tags:'text'} with legacy tags:true, byte for byte", () => {
     const entry = emitSearchFilter(
       make([{ ...KEYED, filter: { export: "f", fields: ["id", { tags: "text" }] } }]),
-      "monorepo",
+      "servers",
     )!;
     const legacy = emitSearchFilter(
       make([{ ...KEYED, filter: { export: "f", fields: ["id"], tags: true } }]),
-      "monorepo",
+      "servers",
     )!;
     expect(entry.content).toBe(legacy.content);
     expect(entry.content).toContain('fieldsFromKeys(["id"], { tags: true })');
@@ -186,7 +186,7 @@ describe("emitSearchFilter", () => {
   });
 
   it("imports only the primitives the entries actually use", () => {
-    const file = emitSearchFilter(make([PATHS]), "monorepo")!;
+    const file = emitSearchFilter(make([PATHS]), "servers")!;
     expect(file.content).toContain("nestedString");
     expect(file.content).not.toContain("tagText");
     expect(file.content).not.toContain("tagNamesFromObjects");
@@ -199,11 +199,11 @@ describe("emitSearchFilter", () => {
   it("resolves the extractor primitives from the kit on standalone", () => {
     const file = emitSearchFilter(make([PATHS]), "standalone")!;
     expect(file.content).toContain('} from "@nimbus-dev/sdk/connector-kit";');
-    expect(file.content).not.toContain("../../shared/search-filter.ts");
+    expect(file.content).not.toContain("../../../shared/search-filter.ts");
   });
 
   it("leaves a plain-string-only filter on the fieldsFromKeys path", () => {
-    const file = emitSearchFilter(make([KEYED]), "monorepo")!;
+    const file = emitSearchFilter(make([KEYED]), "servers")!;
     expect(file.content).not.toContain("fieldsOf");
     expect(file.content).toContain('fieldsFromKeys(["id", "name"])');
   });
@@ -245,9 +245,9 @@ describe("emitSearchFilter", () => {
   ];
 
   it("imports every symbol a keyed + extractor + stub mix actually names, correctly sorted", () => {
-    const file = emitSearchFilter(make(MIXED), "monorepo")!;
+    const file = emitSearchFilter(make(MIXED), "servers")!;
     expect(file.content).toContain(
-      'import { type SearchFilter } from "../../shared/mcp-search-tool.ts";',
+      'import type { SearchFilter } from "../../../shared/mcp-search-tool.ts";',
     );
     expect(file.content).toContain(
       [
@@ -259,7 +259,7 @@ describe("emitSearchFilter", () => {
         "  type SearchMatchOptions,",
         "  stringField,",
         "  tagNamesFromObjects,",
-        '} from "../../shared/search-filter.ts";',
+        '} from "../../../shared/search-filter.ts";',
       ].join("\n"),
     );
     // Nothing unused: no primitive this spec doesn't name.
@@ -285,6 +285,6 @@ describe("emitSearchFilter", () => {
         '} from "@nimbus-dev/sdk/connector-kit";',
       ].join("\n"),
     );
-    expect(file.content).not.toContain("../../shared/");
+    expect(file.content).not.toContain("../../../shared/");
   });
 });

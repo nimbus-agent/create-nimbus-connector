@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { renderRestKitTools } from "../../../src/emit/server/tools-rest.ts";
-import { parseSpec } from "../../../src/spec.ts";
+import { parseSpecSansWriteSafety } from "../../support/write-safety.ts";
 
 function restSpec(tools: unknown[]) {
-  return parseSpec({
+  return parseSpecSansWriteSafety({
     name: "discord",
     title: "Discord",
     displayName: "Discord",
@@ -16,7 +16,7 @@ function restSpec(tools: unknown[]) {
   });
 }
 
-const spec = parseSpec({
+const spec = parseSpecSansWriteSafety({
   name: "discord",
   title: "Discord",
   displayName: "Discord",
@@ -40,7 +40,7 @@ const spec = parseSpec({
   ],
 });
 
-const specWithUnusedArgs = parseSpec({
+const specWithUnusedArgs = parseSpecSansWriteSafety({
   name: "discord",
   title: "Discord",
   displayName: "Discord",
@@ -59,7 +59,7 @@ const specWithUnusedArgs = parseSpec({
   ],
 });
 
-const specWithStub = parseSpec({
+const specWithStub = parseSpecSansWriteSafety({
   name: "discord",
   title: "Discord",
   displayName: "Discord",
@@ -232,7 +232,7 @@ describe("rest-kit writes", () => {
 
 describe("rest-kit query parameters", () => {
   it("emits the URL block for a tool declaring query parameters", () => {
-    const spec = parseSpec({
+    const spec = parseSpecSansWriteSafety({
       name: "discord",
       title: "Discord",
       displayName: "Discord",
@@ -276,7 +276,7 @@ describe("rest-kit query parameters", () => {
   });
 
   it("leaves a tool with no query on the unchanged path branch", () => {
-    const spec = parseSpec({
+    const spec = parseSpecSansWriteSafety({
       name: "discord",
       title: "Discord",
       displayName: "Discord",
@@ -321,7 +321,7 @@ describe("rest-kit query parameters", () => {
   // — proving both that buildInit still carries method+body AND that the query arg is
   // excluded from the default body (see body.ts's urlArgs exclusion).
   it("routes a non-GET query tool through buildInit with its method, excluding the query arg from the body", () => {
-    const spec = parseSpec({
+    const spec = parseSpecSansWriteSafety({
       name: "discord",
       title: "Discord",
       displayName: "Discord",
@@ -355,7 +355,7 @@ describe("rest-kit query parameters", () => {
   // Important 3's "pairs.length === 0" case: a non-GET tool whose only non-path arg is a
   // query parameter must fall through to the existing no-body path.
   it("a non-GET query tool with no other args sends no body at all", () => {
-    const spec = parseSpec({
+    const spec = parseSpecSansWriteSafety({
       name: "discord",
       title: "Discord",
       displayName: "Discord",

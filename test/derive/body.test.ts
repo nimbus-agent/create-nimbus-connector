@@ -5,8 +5,8 @@ import { constDecl } from "../../src/derive/read.ts";
 import { recognizeBodyExpr } from "../../src/derive/server/body.ts";
 import { generate } from "../../src/emit/index.ts";
 import { formatAll, initFormatter } from "../../src/format.ts";
-import { parseSpec } from "../../src/spec.ts";
 import { displayPath } from "../../src/types.ts";
+import { parseSpecSansWriteSafety } from "../support/write-safety.ts";
 
 beforeAll(async () => {
   await initParser();
@@ -15,20 +15,25 @@ beforeAll(async () => {
 
 /** Every file a raw spec emits, keyed by path — this repository's own emitter, not Nimbus. */
 function emit(raw: unknown): Map<string, string> {
-  const files = formatAll(generate(parseSpec(raw)));
+  const files = formatAll(generate(parseSpecSansWriteSafety(raw)));
   return new Map(files.map((f) => [displayPath(f.path), f.content]));
 }
 
-function serverOf(raw: unknown): string {
-  const server = emit(raw).get("src/server.ts");
-  if (server === undefined) throw new Error("no src/server.ts emitted");
-  return server;
+/** `src/tools.ts` — on the servers target, the module every tool and helper is emitted into. */
+function toolsOf(raw: unknown): string {
+  const tools = emit(raw).get("src/tools.ts");
+  if (tools === undefined) throw new Error("no src/tools.ts emitted");
+  return tools;
 }
 
-function derive(raw: unknown, mutate: (server: string) => string = (s) => s) {
+function derive(raw: unknown, mutate: (tools: string) => string = (s) => s) {
   const files = emit(raw);
-  const server = mutate(files.get("src/server.ts")!);
-  return deriveSpec({ server, manifest: files.get("nimbus.extension.json")! });
+  const tools = mutate(files.get("src/tools.ts")!);
+  return deriveSpec({
+    server: files.get("src/server.ts")!,
+    tools,
+    manifest: files.get("nimbus.extension.json")!,
+  });
 }
 
 /**
@@ -157,8 +162,8 @@ function derivedTools(raw: unknown): Record<string, Record<string, unknown>> {
   if (!derivation.ok) {
     throw new Error(`did not derive: ${derivation.blockers.map((b) => b.kind).join(", ")}`);
   }
-  const tools = derivation.spec["tools"] as Record<string, unknown>[];
-  return Object.fromEntries(tools.map((t) => [t["name"] as string, t]));
+  const tools = derivation.spec.tools as Record<string, unknown>[];
+  return Object.fromEntries(tools.map((t) => [t.name as string, t]));
 }
 
 describe("recognizeBodyExpr", () => {
@@ -166,7 +171,7 @@ describe("recognizeBodyExpr", () => {
   // renderBodyExpr fails on THIS assertion — naming what moved — rather than as an opaque
   // recognizer refusal further down.
   it("reads back the six expressions renderBodyExpr actually writes", () => {
-    const server = serverOf(ZZBODY_SPEC);
+    const server = toolsOf(ZZBODY_SPEC);
     // The default, with a boolean reaching past its hoist to the raw arg.
     expect(server).toContain("JSON.stringify({ title: p.title, draft: p.draft })");
     // An explicit mapping that renames.
@@ -194,7 +199,7 @@ describe("recognizeBodyExpr", () => {
     (name) => {
       const tool = derivedTools(ZZBODY_SPEC)[name];
       expect(tool).toBeDefined();
-      expect(tool?.["body"]).toEqual(AUTHORED_BODY[name]);
+      expect(tool?.body).toEqual(AUTHORED_BODY[name]);
     },
   );
 
@@ -208,8 +213,8 @@ describe("recognizeBodyExpr", () => {
         t.name === "zzbody_item_create" ? { ...t, body: { title: "title", draft: "draft" } } : t,
       ),
     };
-    expect(serverOf(explicit)).toBe(serverOf(ZZBODY_SPEC));
-    expect(derivedTools(explicit)["zzbody_item_create"]?.["body"]).toBeUndefined();
+    expect(toolsOf(explicit)).toBe(toolsOf(ZZBODY_SPEC));
+    expect(derivedTools(explicit).zzbody_item_create?.body).toBeUndefined();
   });
 
   it("records the mapping when a field's ORDER differs from the default's", () => {
@@ -222,8 +227,8 @@ describe("recognizeBodyExpr", () => {
         t.name === "zzbody_item_create" ? { ...t, body: { draft: "draft", title: "title" } } : t,
       ),
     };
-    expect(serverOf(reordered)).not.toBe(serverOf(ZZBODY_SPEC));
-    expect(derivedTools(reordered)["zzbody_item_create"]?.["body"]).toEqual({
+    expect(toolsOf(reordered)).not.toBe(toolsOf(ZZBODY_SPEC));
+    expect(derivedTools(reordered).zzbody_item_create?.body).toEqual({
       draft: "draft",
       title: "title",
     });
@@ -314,7 +319,7 @@ const REFUSED_BODIES: ReadonlyArray<readonly [string, string, string]> = [
 
 describe("recognizeBodyExpr refuses what renderBodyExpr cannot write", () => {
   it.each(REFUSED_BODIES)("%s", (_name, from, to) => {
-    const pristine = serverOf(ZZBODY_SPEC);
+    const pristine = toolsOf(ZZBODY_SPEC);
     const corrupted = pristine.replace(from, to);
     expect(corrupted).not.toBe(pristine);
     expect(derive(ZZBODY_SPEC, () => corrupted).ok).toBe(false);
@@ -324,15 +329,15 @@ describe("recognizeBodyExpr refuses what renderBodyExpr cannot write", () => {
     // The DELETE's own shape, moved onto a tool whose args are not all in the URL: the only spec
     // that reproduces it is an explicit EMPTY mapping, which is what gets recorded — forced by
     // the evidence rather than volunteered.
-    const pristine = serverOf(ZZBODY_SPEC);
+    const pristine = toolsOf(ZZBODY_SPEC);
     const corrupted = pristine.replace("JSON.stringify({ display_name: p.title })", "undefined");
     expect(corrupted).not.toBe(pristine);
     const derivation = derive(ZZBODY_SPEC, () => corrupted);
     expect(derivation.ok).toBe(true);
     if (!derivation.ok) return;
-    const tools = derivation.spec["tools"] as Record<string, unknown>[];
-    const renamed = tools.find((t) => t["name"] === "zzbody_item_rename");
-    expect(renamed?.["body"]).toEqual({});
+    const tools = derivation.spec.tools as Record<string, unknown>[];
+    const renamed = tools.find((t) => t.name === "zzbody_item_rename");
+    expect(renamed?.body).toEqual({});
     // And it regenerates that module, which is the claim the empty mapping makes. Compared
     // against the spec that DECLARES `body: {}` rather than against the mutated text itself: the
     // mutation is a string edit on already-formatted output, so its line wrapping is Biome's for
@@ -343,8 +348,8 @@ describe("recognizeBodyExpr refuses what renderBodyExpr cannot write", () => {
         t.name === "zzbody_item_rename" ? { ...t, body: {} } : t,
       ),
     };
-    expect(serverOf(declared)).not.toBe(serverOf(ZZBODY_SPEC));
-    expect(emit(derivation.spec).get("src/server.ts")).toBe(serverOf(declared));
+    expect(toolsOf(declared)).not.toBe(toolsOf(ZZBODY_SPEC));
+    expect(emit(derivation.spec).get("src/tools.ts")).toBe(toolsOf(declared));
   });
 });
 

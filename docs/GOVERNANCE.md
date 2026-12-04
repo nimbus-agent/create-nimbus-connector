@@ -11,13 +11,13 @@ governs one question: **what the generator emits, and how we know it is right.**
 
 ## Principles
 
-- **The corpus decides.** When a design question has a factual answer in the 94 connectors,
+- **The corpus decides.** When a design question has a factual answer in the corpus (measured on the 94 pre-move connectors; a measurement carries its date and tree),
   that answer wins over preference. "27 of 29 manifests write it collapsed" settles a formatting
   debate. Measure before arguing, and record the measurement next to the choice.
 - **A gap is documented, never hidden.** Where the generator cannot reproduce something, it says
-  so — a stub tool, an entry under [Known limitations](./ROADMAP.md#known-limitations), a file
-  omitted from an expectation entry. Editing `expectations.json` to make a diff disappear is the
-  one thing that is never acceptable.
+  so — a stub tool, an entry under [Known limitations](./ROADMAP.md#known-limitations), a
+  `PARTIAL_ROUND_TRIP` entry. Weakening a check to make a failure disappear is the one thing that
+  is never acceptable.
 - **No check that passes while asserting nothing.** A gate must state what it proves. A gate that
   silently skips when its input is missing is worse than no gate, because it reads as coverage.
 - **Emitted bytes are a public interface.** Users regenerate connectors. A change to the bytes is
@@ -54,8 +54,9 @@ stage is being built and the wrong one afterwards, so the durable half moves to 
 and the document goes to git history. [docs/README.md](./README.md)'s *Where the reasoning lives*
 records where each kind of thing went.
 
-**Changes that move locked bytes** need explicit justification in the PR, plus a `diff:golden`
-run showing the four locked fixtures still at 6/6.
+**Changes that move emitted bytes** need explicit justification in the PR, a regenerated snapshot
+tree you have read (`bun run snapshot:update`) and, when emission changed, a `bun run acceptance`
+run against a nimbus-mcp-servers checkout.
 
 **Direction** — [ROADMAP.md](./ROADMAP.md). Its consolidation section states an intent to
 absorb `@nimbus-dev/create-connector`; that is a direction with stated conditions, not a

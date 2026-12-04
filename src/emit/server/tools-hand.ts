@@ -1,6 +1,7 @@
 import { type ConnectorSpec, parsePathTemplate, type ToolSpec } from "../../spec.ts";
 import { hoistedLocals, renderHoists, renderZodSchema } from "./args.ts";
 import { renderBodyExpr } from "./body.ts";
+import { isConsentWrite, renderWriteToolConfig } from "./consent.ts";
 import { baseExpr } from "./fetch-helper.ts";
 import { type RenderContext, renderPath } from "./path-template.ts";
 import { renderQueryBlock, usedHoists } from "./query.ts";
@@ -28,11 +29,21 @@ type ToolHeading = Pick<ToolSpec, "name" | "description">;
  * schema one per line. Every multi-line form in both registration styles opens with it — `reg(`
  * here, the registrar's own name in tools-rest.ts — and the deriver reads the same three
  * arguments back through `regCallParts` and `registrarCallParts`.
+ *
+ * `config` is a write tool's consent config (consent.ts's `renderWriteToolConfig`), which
+ * `registerWriteTool` takes SECOND — between the name and the description, the target's
+ * `WriteToolRegistrar` order.
  */
-export function registrationHead(callee: string, tool: ToolHeading, schema: string): string[] {
+export function registrationHead(
+  callee: string,
+  tool: ToolHeading,
+  schema: string,
+  config?: string,
+): string[] {
   return [
     `${callee}(`,
     `  ${JSON.stringify(tool.name)},`,
+    ...(config === undefined ? [] : `${config},`.split("\n").map((l) => `  ${l}`)),
     `  ${JSON.stringify(tool.description)},`,
     `  ${schema},`,
   ];
@@ -60,13 +71,26 @@ export function renderStubTool(
   ].join("\n");
 }
 
-function renderTool(spec: ConnectorSpec, tool: ConnectorSpec["tools"][number]): string {
+function renderTool(
+  spec: ConnectorSpec,
+  tool: ConnectorSpec["tools"][number],
+  consent: boolean,
+): string {
   if (tool.impl === "search") return renderSearchTool(spec, tool);
   const schema = renderZodSchema(tool.args, spec.argsSchemaStyle);
   const head = `${JSON.stringify(tool.name)}, ${JSON.stringify(tool.description)}, ${schema}`;
+  // A write tool on the servers target registers through the consent registrar, its config the
+  // second argument — see consent.ts.
+  const writeConfig =
+    consent && isConsentWrite(spec, tool) ? renderWriteToolConfig(spec, tool) : undefined;
   // The same three arguments one per line, for every form but the concise one-liner: the stub,
   // the query branch and the block body below.
-  const headLines = registrationHead("reg", tool, schema);
+  const headLines = registrationHead(
+    writeConfig === undefined ? "reg" : "registerWriteTool",
+    tool,
+    schema,
+    writeConfig,
+  );
 
   if (tool.impl === "stub") return renderStubTool(headLines, tool, true);
 
@@ -172,7 +196,13 @@ function renderTool(spec: ConnectorSpec, tool: ConnectorSpec["tools"][number]): 
   // guarded tool need not have any. Without this a guarded tool with no defaulted arg takes the
   // expression form and emits none of its guards: it compiles, it lints, and only a byte-diff
   // would ever see it.
-  if (used.size === 0 && guards.length === 0 && spec.handlerStyle === "concise") {
+  // The one-liner is `reg(...)` with no slot for a config, so a write tool always takes the block.
+  if (
+    writeConfig === undefined &&
+    used.size === 0 &&
+    guards.length === 0 &&
+    spec.handlerStyle === "concise"
+  ) {
     return renderConciseTool(head, param, call, needsParam);
   }
 
@@ -197,6 +227,10 @@ function renderTool(spec: ConnectorSpec, tool: ConnectorSpec["tools"][number]): 
   ].join("\n");
 }
 
-export function renderHandRolledTools(spec: ConnectorSpec): string {
-  return spec.tools.map((t) => renderTool(spec, t)).join("\n\n");
+/**
+ * `consent` is true on the servers target, where a write tool registers through
+ * `registerWriteTool`; standalone passes false and registers every tool through `reg`.
+ */
+export function renderHandRolledTools(spec: ConnectorSpec, consent = false): string {
+  return spec.tools.map((t) => renderTool(spec, t, consent)).join("\n\n");
 }

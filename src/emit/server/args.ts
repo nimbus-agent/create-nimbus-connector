@@ -67,12 +67,30 @@ export function renderHoists(args: Args, param: string, keep: ReadonlySet<string
   const lines: string[] = [];
   for (const [name, a] of Object.entries(args)) {
     if (!isHoisted(a) || !keep.has(name)) continue;
-    const local = a.local ?? name;
-    if (a.type === "boolean") {
-      lines.push(`const ${local} = ${param}.${name} === true ? "true" : "false";`);
-    } else {
-      lines.push(`const ${local} = ${param}.${name} ?? ${JSON.stringify(a.default)};`);
-    }
+    lines.push(`const ${a.local ?? name} = ${hoistValue(a, param, name)};`);
   }
   return lines;
+}
+
+/**
+ * The value a hoisted arg's const is initialised with — the one rule for what a defaulted or
+ * boolean arg MEANS in a path. Exported for the places that need that value with no const in
+ * scope to name it (a write tool's before-state read in consent.ts, a separate arrow with its
+ * own parameter), so they cannot render the arg differently from the handler.
+ */
+export function hoistValue(a: Arg, param: string, name: string): string {
+  if (a.type === "boolean") return `${param}.${name} === true ? "true" : "false"`;
+  return `${param}.${name} ?? ${JSON.stringify(a.default)}`;
+}
+
+/**
+ * Every hoisted arg mapped to its value expression rather than to a const name — a
+ * `RenderContext.hoisted` for a path rendered where no hoist was declared.
+ */
+export function inlineHoists(args: Args, param: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [name, a] of Object.entries(args)) {
+    if (isHoisted(a)) out.set(name, hoistValue(a, param, name));
+  }
+  return out;
 }

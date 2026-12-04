@@ -46,12 +46,12 @@ disagree, the code is authoritative.
 - **Proposals measured and rejected** → [ROADMAP.md § Considered and declined](./ROADMAP.md#considered-and-declined),
   which now carries the `query` design's six declined alternatives and the search-filter entry
   design's three, each with the measurement that settled it
-- **How the corpus reach number is arrived at, and the three earlier counts that were wrong**
+- **How the (retired) corpus reach number was arrived at, and the three earlier counts that were wrong**
   → [ROADMAP.md § Measuring reach](./ROADMAP.md#measuring-reach)
 - **How each harness works and what it proves** → [ARCHITECTURE.md § The verification layers](./ARCHITECTURE.md#the-verification-layers)
 - **Which emitted shape each check actually covers, and which gates can pass while asserting
   nothing** → [TESTING.md](./TESTING.md)
-- **The deriver's vocabulary — tiers, blockers, the totality rule, case 1 vs case 2**
+- **The deriver's vocabulary — blockers, the totality rule, case 1 vs case 2**
   → [GLOSSARY.md § Reach and derivation](./GLOSSARY.md#reach-and-derivation)
 - **Corpus measurements behind a default** → [SPEC-RULES.md](./SPEC-RULES.md), next to the field they justify
 - **The traps that bite an agent working here** → [CLAUDE.md](../CLAUDE.md)
@@ -63,22 +63,20 @@ than claiming the wrapper (`src/derive/server/frame.ts`), and why an aggregator 
 is the most dangerous thing in the repository (`scripts/_lib/preflight.ts`).
 
 **Live numbers are written down in exactly one place.** Fixture counts and pass rates move with
-the corpus; `bun run diff:golden --nimbus-root <path>` is the answer, and a document restating it
-goes stale silently. The one sanctioned exception is
-[ROADMAP § The measured ceiling](./ROADMAP.md#the-measured-ceiling), which states the corpus
-regeneration counts on purpose and earns it by carrying the date and the `packages/mcp-connectors`
-tree they were measured against — see [CLAUDE.md](../CLAUDE.md), which defines the rule and this
+the corpus; the tests and `bun run acceptance --servers-root <path>` are the answer, and a document
+restating one goes stale silently. The one sanctioned exception is
+[ROADMAP § The measured ceiling](./ROADMAP.md#the-measured-ceiling), which is history: it states
+the corpus regeneration counts on purpose, as measured against the pre-move `packages/mcp-connectors`
+tree, and earns it by carrying the date and that tree — see [CLAUDE.md](../CLAUDE.md), which defines the rule and this
 exception together. A number without those two is what the rule forbids.
 
 ## The other repos
 
 - [Nimbus](https://github.com/nimbus-agent/Nimbus) — AGPL-3.0-only: the gateway and the apps. It
-  also held the connectors this generator reproduces, under `packages/mcp-connectors/`, until
-  2026-08-27 — and a checkout from before then is what the monorepo gates read; see
-  [CLAUDE.md](../CLAUDE.md)
+  also held the connectors, under `packages/mcp-connectors/`, until 2026-08-27; `wiring:conformance`
+  and `--gateway-wiring` read its gateway; see [CLAUDE.md](../CLAUDE.md)
 - [nimbus-mcp-servers](https://github.com/nimbus-agent/nimbus-mcp-servers) — AGPL-3.0-only: the
-  94 first-party connectors since 2026-08-27, published as `@nimbus-dev/connectors`. This
-  generator has not been re-targeted at it yet; see
-  [ROADMAP § Known limitations](./ROADMAP.md#known-limitations)
+  first-party connectors since 2026-08-27, published as `@nimbus-dev/connectors`. The default
+  target of this generator, and what `acceptance` runs against
 - [nimbus-sdk](https://github.com/nimbus-agent/nimbus-sdk) — MIT: publishes `@nimbus-dev/sdk`,
   whose `connector-kit` export a standalone connector imports

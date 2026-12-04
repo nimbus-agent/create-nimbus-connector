@@ -1,37 +1,46 @@
 import { takeValue } from "../../src/cli-args.ts";
 
+/** The two checkouts a gate here can be pointed at, by the flag that names each. */
+export type RootFlag = "--nimbus-root" | "--servers-root";
+
+/** What {@link parseRootArgs} returns: each root its flag named, absent when it was not given. */
+export type Roots = { nimbusRoot?: string; serversRoot?: string };
+
+const FIELD: Record<RootFlag, keyof Roots> = {
+  "--nimbus-root": "nimbusRoot",
+  "--servers-root": "serversRoot",
+};
+
 /**
- * The argument parser shared by the two commands whose entire command line is `--nimbus-root`
- * and nothing else: `bun run preflight` and `bun run reach:baseline`.
+ * The argument parser for commands whose whole command line is one or both root flags:
+ * `bun run preflight` (both) and `bun run acceptance` (`--servers-root` only).
  *
- * Both held their own copy of this loop, identical but for the sentence they refuse with — and
- * the loop is where the interesting decision lives, not the sentence. An unrecognised argument
- * is REFUSED rather than ignored, which is the whole reason either function exists: a typo such
- * as `--nimbus_root` would otherwise parse as "no root given", and the command would run a
- * quieter job than the caller asked for while reporting success. `bun run reach:baseline
- * newrelic` had exactly that shape before it was fixed — it dropped the name and rewrote the
- * full baseline, looking like a scoped run that never happened.
+ * An unrecognised argument is REFUSED rather than ignored, which is the whole reason this exists:
+ * a typo such as `--nimbus_root` would otherwise parse as "no root given", and the command would
+ * run a quieter job than the caller asked for while reporting success. So is a root flag the
+ * command does not take, and so is a bare positional — `bun run acceptance <nimbus-root>` was the
+ * acceptance gate's command line before it took `--servers-root`, and accepting that shape now
+ * would point the gate at the wrong kind of checkout without a word.
  *
- * Lives in `_lib` rather than beside either `main()`, on the precedent both copies already
- * cited: an entry point needs a Nimbus checkout and cannot be reached by a test, so parsing
- * left there is parsing nothing measures.
- *
- * `command` and `why` are the two halves the callers still differ on. They are joined into one
- * sentence here so the two commands cannot start refusing in different shapes.
+ * Lives in `_lib` rather than beside either `main()` because an entry point needs a checkout of
+ * another repository and cannot be reached by a test, so parsing left there is parsing nothing
+ * measures. `command` and `why` are what the callers differ on; they are joined into one sentence
+ * here so the commands cannot start refusing in different shapes.
  */
-export function parseNimbusRootOnly(
+export function parseRootArgs(
   argv: readonly string[],
   command: string,
+  accepted: readonly RootFlag[],
   why: string,
-): { nimbusRoot?: string } {
-  let nimbusRoot: string | undefined;
+): Roots {
+  const roots: Roots = {};
   for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === "--nimbus-root") {
-      nimbusRoot = takeValue(argv, ++i, "--nimbus-root");
-    } else {
-      throw new Error(`${command} accepts only --nimbus-root; got "${a}". ${why}`);
+    const a = argv[i] as string;
+    const flag = accepted.find((f) => f === a);
+    if (flag === undefined) {
+      throw new Error(`${command} accepts only ${accepted.join(" and ")}; got "${a}". ${why}`);
     }
+    roots[FIELD[flag]] = takeValue(argv, ++i, flag);
   }
-  return { nimbusRoot };
+  return roots;
 }

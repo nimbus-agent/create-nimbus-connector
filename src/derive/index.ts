@@ -1,11 +1,16 @@
-import { capitalize, type StaticPathStyle } from "../spec.ts";
+import { capitalize, type StaticPathStyle, titleIdentifier } from "../spec.ts";
 import { type AstNode, parseModule } from "./ast.ts";
 import { type Blocker, blockerFor } from "./blockers.ts";
 import { type ClaimSet, createClaimSet } from "./claims.ts";
 import { deriveManifest, type ManifestFields, MissingManifestKey } from "./manifest.ts";
-import { calleeOf, expressionOf, identName, startLine } from "./read.ts";
 import { recognizeSearchFilter } from "./search-filter.ts";
 import type { SchemaShape } from "./server/args.ts";
+import {
+  type Bootstrap,
+  bootstrapFailureKind,
+  recognizeBootstrap,
+  recognizeServersFrame,
+} from "./server/bootstrap.ts";
 import { type EnvEntry, recognizeEnv } from "./server/env.ts";
 import {
   type FetchHelperFields,
@@ -16,17 +21,16 @@ import {
   recognizeWriteHelper,
 } from "./server/fetch-helper.ts";
 import type { Frame } from "./server/frame.ts";
-import { frameFailureKind, recognizeFrame } from "./server/index.ts";
+import { frameFailureKind, isStandaloneKitImport, recognizeFrame } from "./server/index.ts";
+import { kitImportMismatch } from "./server/kit-imports.ts";
 import type { BasePrefix } from "./server/query.ts";
 import { claimSearchImports, type SearchToolFields } from "./server/search.ts";
-import {
-  applySecondFile,
-  type ForeignStatements,
-  relativeImportBindingSource,
-  type SecondFileRefusal,
-} from "./server/second-file.ts";
 import { recognizeTools, type ToolFields } from "./server/tools-hand.ts";
-import { recognizeRestRegistrar, recognizeRestTools } from "./server/tools-rest.ts";
+import {
+  recognizeRestRegistrar,
+  recognizeRestTools,
+  recognizeRestWriteRegistrar,
+} from "./server/tools-rest.ts";
 
 /**
  * `filter` is `src/search-filter.ts`'s text, supplied whenever the directory being read has one
@@ -40,14 +44,31 @@ export type SourceFiles = {
   manifest: string;
   filter?: string;
   /**
-   * `src/tools.ts`, when the connector is a shim that registers every tool from it.
-   *
-   * Optional on the precedent `filter` sets: a connector that does not carry the file simply does
-   * not pass it, and every existing call site is unchanged. Supplying it for a NON-shim connector
-   * is inert — `applySecondFile` refuses anything but the exact shim pair.
+   * `src/tools.ts`. Required for a servers-target connector, whose `server.ts` is only the
+   * bootstrap — every tool, helper and import the recognizers read lives here. Optional in the
+   * type because a standalone connector is one file and has none; its absence on the servers
+   * target is a `missing-file:src/tools.ts` blocker, the same one `deriveFromDirectory` reports.
    */
   tools?: string;
+  /**
+   * `server` already parsed, for a caller that parsed it to decide the target
+   * (`deriveFromDirectory`) and would otherwise make `deriveSpec` parse the same text again.
+   * It must be the parse of exactly `server`; nothing checks that, because the one caller that
+   * sets it holds both from the same read.
+   */
+  serverStatements?: AstNode[];
 };
+
+/**
+ * The module the recognizers read, with the text it was parsed from and, when it is not
+ * `src/server.ts`, the file name its blockers carry (see `Blocker.file`). On the servers target
+ * that module is `src/tools.ts`; on standalone it is the single `src/server.ts`.
+ */
+type ModuleSource = { readonly source: string; readonly file?: string };
+
+function moduleBlocker(node: AstNode, module: ModuleSource): Blocker {
+  return blockerFor(node, module.source, module.file);
+}
 
 /** A shape recognized by `recognizeSearchTool` rather than `recognizeOne` — see `SearchToolFields`'s own docstring for why `impl` is the discriminant. */
 function isSearchTool(t: ToolFields | SearchToolFields): t is SearchToolFields {
@@ -101,14 +122,29 @@ export function attributeEffects(
   hitlRequired: readonly string[],
 ): EffectAttribution | undefined {
   const wanted = new Set(hitlRequired);
-  const out = tools.map((t) => {
+  // A module that registers writes through the consent registrar has already said WHICH tools are
+  // writes: exactly the ones carrying a config (`mutates`), since `consentWriteTools` routes every
+  // non-read tool there and nothing else. So only those are candidates — a POST registered through
+  // `reg` is a read, the `dagster` case above — and each of them must end up with an effect.
+  const consent = tools.some((t) => t.mutates !== undefined);
+  const out = tools.map((t): Record<string, unknown> => {
+    if (consent && t.mutates === undefined) return { ...t };
     const method = t.method;
     if (method === "DELETE" && wanted.has("delete")) return { ...t, effect: "delete" };
     if (typeof method === "string" && method !== "GET" && wanted.has("write")) {
       return { ...t, effect: "write" };
     }
+    // A consent stub carries no method to suggest one, so it takes whichever effect is wanted —
+    // flagged ambiguous below, as every effect is beside a stub.
+    if (consent && t.impl === "stub") {
+      if (wanted.has("write")) return { ...t, effect: "write" };
+      if (wanted.has("delete")) return { ...t, effect: "delete" };
+    }
     return { ...t };
   });
+  if (consent && out.some((t) => t.mutates !== undefined && t.effect === undefined)) {
+    return undefined;
+  }
   // The set the emitter would now compute must equal the one observed, in both directions.
   const counts = new Map<string, number>();
   for (const t of out) {
@@ -198,14 +234,39 @@ function registrarNameFor(title: string): string {
 function recognizeRestTitle(
   observedRegistrar: string,
   name: string,
+  suffix = "Tool",
 ): { title: string | undefined } | undefined {
-  const match = /^register(.+)Tool$/.exec(observedRegistrar);
+  const match = new RegExp(`^register(.+)${suffix}$`).exec(observedRegistrar);
   if (match === null) return undefined;
   const recovered = match[1]!;
+  const encode = (title: string): string => registrarNameFor(title).replace(/Tool$/, suffix);
 
-  if (registrarNameFor(capitalize(name)) === observedRegistrar) return { title: undefined };
-  if (registrarNameFor(recovered) === observedRegistrar) return { title: recovered };
+  if (encode(capitalize(name)) === observedRegistrar) return { title: undefined };
+  if (encode(recovered) === observedRegistrar) return { title: recovered };
   return undefined;
+}
+
+/**
+ * The title both rest factories must reproduce: read off the read factory's `register<X>Tool` when
+ * there is one, and off the write factory's `register<X>WriteTool` (`restWriteRegistrarName`,
+ * src/spec.ts) when it is the only one. With both, the write factory's name must be the one that
+ * title writes — two names recovered separately are two chances to disagree.
+ */
+function restTitle(
+  read: string | undefined,
+  write: string | undefined,
+  name: string,
+): { title: string | undefined } | undefined {
+  if (read === undefined) {
+    return write === undefined ? undefined : recognizeRestTitle(write, name, "WriteTool");
+  }
+  const recovered = recognizeRestTitle(read, name);
+  if (recovered === undefined || write === undefined) return recovered;
+  const expected = registrarNameFor(recovered.title ?? capitalize(name)).replace(
+    /Tool$/,
+    "WriteTool",
+  );
+  return expected === write ? recovered : undefined;
 }
 
 /**
@@ -360,16 +421,38 @@ function deriveRestKitSpec(
   frame: Frame,
   claims: ClaimSet,
   manifest: ManifestFields,
-  serverSource: string,
+  module: ModuleSource,
 ): Derivation {
-  const registrar = recognizeRestRegistrar(frame.toolStatements, claims);
-  // recognizeRestTools needs the registrar's own name to know which calls are its
-  // registrations — nothing to search for without it, so tools stays undefined rather than
+  const readRegistrar = recognizeRestRegistrar(frame.toolStatements, claims);
+  // The write factory only beside the consent registrar it is built over; without one, a
+  // `makeRestWriteToolRegistrar` const stays unclaimed and blocks by name.
+  const writeRegistrar =
+    frame.writeScope === undefined
+      ? undefined
+      : recognizeRestWriteRegistrar(frame.toolStatements, claims);
+  // The read factory carries the connector's fields when there is one; a connector whose every
+  // tool is a write builds only the write factory, which carries the same three.
+  const registrar = readRegistrar ?? writeRegistrar;
+  // The write registrar and the reader its before-state reads go through, when there is one.
+  const writeTools =
+    writeRegistrar === undefined
+      ? undefined
+      : {
+          registrar: writeRegistrar.registrar,
+          reader: {
+            kind: "rest" as const,
+            fetch: writeRegistrar.fetchLocal,
+            tokenEnv: writeRegistrar.tokenEnv,
+            serviceLabel: writeRegistrar.serviceLabel,
+          },
+        };
+  // recognizeRestTools needs the registrars' own names to know which calls are its
+  // registrations — nothing to search for without one, so tools stays undefined rather than
   // scanning for a name that was never recognized.
   const tools =
     registrar === undefined
       ? undefined
-      : recognizeRestTools(frame.toolStatements, claims, registrar.registrar);
+      : recognizeRestTools(frame.toolStatements, claims, readRegistrar?.registrar, writeTools);
   const restFetchHelper = recognizeRestFetchHelper(frame.verifyStatements, claims);
 
   // Same totality rule as the shared path in deriveSharedStyleSpec, checked before either
@@ -378,7 +461,7 @@ function deriveRestKitSpec(
   // rather than falling through to the generic "unrecognized-handler" blocked() below.
   const unclaimed = claims.unclaimed(frame.verifyStatements);
   if (unclaimed.length > 0) {
-    return { ok: false, blockers: unclaimed.map((n) => blockerFor(n, serverSource)) };
+    return { ok: false, blockers: unclaimed.map((n) => moduleBlocker(n, module)) };
   }
   if (registrar === undefined || tools === undefined || restFetchHelper === undefined) {
     return blocked(
@@ -394,6 +477,21 @@ function deriveRestKitSpec(
   // otherwise derive `ok: true` for a spec whose emitted factory calls a name the derived
   // `fetchHelper.local` does not match, same "claimed but not reproducible" defect class as
   // the registrar name below.
+  // The two factories, when both exist, are written from the same three spec fields — the token
+  // var, the label and the fetch helper — so a module whose two disagree is one no spec emits.
+  if (
+    readRegistrar !== undefined &&
+    writeRegistrar !== undefined &&
+    (readRegistrar.tokenEnv !== writeRegistrar.tokenEnv ||
+      readRegistrar.serviceLabel !== writeRegistrar.serviceLabel ||
+      readRegistrar.fetchLocal !== writeRegistrar.fetchLocal)
+  ) {
+    return blocked(
+      "rest-write-factory-mismatch",
+      "the write factory's tokenEnv, serviceLabel or fetch is not the read factory's",
+    );
+  }
+
   if (registrar.fetchLocal !== restFetchHelper.local) {
     return blocked(
       "rest-fetch-helper-name-mismatch",
@@ -413,7 +511,7 @@ function deriveRestKitSpec(
     );
   }
 
-  const titleRecovery = recognizeRestTitle(registrar.registrar, frame.name);
+  const titleRecovery = restTitle(readRegistrar?.registrar, writeRegistrar?.registrar, frame.name);
   if (titleRecovery === undefined) {
     return blocked(
       "unrecognized-registrar-name",
@@ -462,76 +560,6 @@ function deriveRestKitSpec(
     },
     ...(attribution.ambiguous.length > 0 ? { $effectAmbiguity: attribution.ambiguous } : {}),
   };
-}
-
-/**
- * The unclaimed set collapses to ONE blocker, `frame:tools-in-second-file`, when it is EXACTLY
- * two statements — an import from a relative `./…` module, and one call to a name that import's
- * own specifiers bind — rather than the ordinary per-statement blockers `blockerFor` would
- * otherwise report.
- *
- * This is the eleven-connector shim shape (`athena`, `bigquery`, `cloud-logging`, `cloudwatch`,
- * `dataprofile`, `elasticsearch`, `great-expectations`, `localdb`, `sagemaker`, `storybook`,
- * `vertex-ai`): a read-only-kit frame that already matches, whose `src/server.ts` is nothing but
- * that frame plus an import of `./tools.ts` and one `register<X>Tools(reg)` call. Left alone, the
- * two statements land in unrelated buckets (`import-from:./tools.ts`, one `call:register<X>Tools`
- * PER connector) that never say the thing they share: every tool lives in another file.
- *
- * A LABEL, not a claim (see this file's own header on the totality rule): the module still
- * reports `ok: false`, and neither statement is claimed here — this only changes what
- * `blockerFor` would otherwise have said about the same two statements.
- *
- * Both halves of the shape are pinned, not assumed from the pair's size alone. The import's
- * source must be a RELATIVE `./…` module — `frame:no-registrar`'s four (`apple`, `fastmail`,
- * `imap`, `protonmail`) also delegate to `./tools.ts`, but fail frame recognition itself
- * (`recognizeFrame` returns `undefined` before `deriveSharedStyleSpec` ever runs), so they cannot
- * reach this function at all. And the call's own callee must be a name that import's specifiers
- * actually bind (`importNames`'s `local`), not merely "some call happened to be the other
- * statement" — a connector importing one name and calling a different one falls through to the
- * ordinary blockers instead of a label that asserts a relationship that is not there. That pair of
- * conditions is `relativeImportBindingSource` (server/second-file.ts), the ONE definition
- * `applySecondFile` also matches the shim on: this function and that one disagreeing about what a
- * shim is would mean reporting one shape and splicing another.
- *
- * `refusal` is what the second file's own reader had to say, and it is present only when a tools
- * source WAS supplied and could not be used — see the label it produces below.
- */
-function collapseSecondFileBlockers(
-  unclaimed: readonly AstNode[],
-  serverSource: string,
-  refusal?: SecondFileRefusal,
-): Blocker[] {
-  const ordinary = unclaimed.map((n) => blockerFor(n, serverSource));
-  if (unclaimed.length !== 2) return ordinary;
-  const [first, second] = unclaimed;
-
-  for (const [imp, call] of [
-    [first, second],
-    [second, first],
-  ] as const) {
-    const calleeName = identName(calleeOf(expressionOf(call)));
-    if (calleeName === undefined) continue;
-    const source = relativeImportBindingSource(imp, calleeName);
-    if (source === undefined) continue;
-    return [
-      {
-        // Once a tools source was supplied, "does not read" is a claim about the past that is no
-        // longer true — we read it and refused, and WHY is the measurement. Suffixing the kind
-        // keeps the frame: prefix (so the ceiling grouping still holds) while giving reach a
-        // distinct bucket per refusal.
-        kind:
-          refusal === undefined
-            ? "frame:tools-in-second-file"
-            : `frame:tools-in-second-file:${refusal}`,
-        detail:
-          refusal === undefined
-            ? `every tool is registered from "${source}", a second file this generator does not read`
-            : `every tool is registered from "${source}", which was read and refused: ${refusal}`,
-        line: startLine(imp) ?? 0,
-      },
-    ];
-  }
-  return ordinary;
 }
 
 /**
@@ -670,7 +698,12 @@ function crossCheckRecognizers(facts: {
       role: "read",
       wanted: "GET",
       present: readHelper !== undefined,
-      called: nonStubTools.some((t) => t.method === undefined),
+      // A before-state read goes through the read helper too — a stub's included, since its
+      // config can carry one — which is why `renderReadHelper` emits it for a connector whose only
+      // GET is that read.
+      called:
+        nonStubTools.some((t) => t.method === undefined) ||
+        tools.some((t) => t.preState !== undefined),
     },
     {
       role: "write",
@@ -824,65 +857,14 @@ function resolveSearchFilter(
  * The hand-rolled and read-only-kit assembly — one path, because the two styles differ only in
  * the frame that got them here (see `Frame`'s two statement lists), not in the env accessors,
  * fetch helper or `reg()` handlers those recognizers then read.
- *
- * The second file is spliced HERE rather than in `deriveSpec`, next to `recognizeFrame`, for one
- * structural reason: the splice and the walk of what it hands back have to live in the same
- * function. Splicing before the dispatch would let the rest-kit assembly — which has no foreign
- * walk — silently drop `tools.ts`'s statements, which is the false `emits` the totality rule
- * exists to prevent. A rest-kit frame cannot be a shim anyway (its `toolStatements` is the whole
- * module, never the single call `applySecondFile` requires), so nothing is lost by scoping it.
  */
-/**
- * Splice a shim connector's `src/tools.ts` into the frame, if there is one.
- *
- * A shim connector's tools live in a second file. Splicing before the recognizers run is
- * the whole point: afterwards they would have already found nothing, which is how these
- * connectors came to report `frame:tools-in-second-file` at the totality rule instead.
- *
- * Lifted out of {@link deriveSharedStyleSpec} to bring it back under the
- * cognitive-complexity gate (Sonar `S3776`). It also removes four `let`s from that
- * function, so the values it produces are now visibly assigned once.
- */
-function spliceSecondFileIfShim(
-  inputFrame: Frame,
-  claims: ClaimSet,
-  toolsSource: string | undefined,
-): {
-  frame: Frame;
-  foreign?: ForeignStatements;
-  foreignClaims?: ClaimSet;
-  secondFileRefusal?: SecondFileRefusal;
-} {
-  if (toolsSource === undefined) return { frame: inputFrame };
-  const spliced = applySecondFile(inputFrame, claims, toolsSource);
-  if ("refused" in spliced) {
-    // "not-a-shim" stays undefined: the connector is not a shim, so nothing about it
-    // changed and its ordinary blockers are already the right report.
-    return spliced.refused === "not-a-shim"
-      ? { frame: inputFrame }
-      : { frame: inputFrame, secondFileRefusal: spliced.refused };
-  }
-  return {
-    frame: spliced.frame,
-    foreign: spliced.foreign,
-    foreignClaims: spliced.foreignClaims,
-  };
-}
-
 function deriveSharedStyleSpec(
-  inputFrame: Frame,
+  frame: Frame,
   claims: ClaimSet,
   manifest: ManifestFields,
-  serverSource: string,
+  module: ModuleSource,
   filterSource: string | undefined,
-  toolsSource: string | undefined,
 ): Derivation {
-  const { frame, foreign, foreignClaims, secondFileRefusal } = spliceSecondFileIfShim(
-    inputFrame,
-    claims,
-    toolsSource,
-  );
-
   const { entries: env, tokenServiceLabels } = recognizeEnv(frame.verifyStatements, claims);
   const recognizedHelper = recognizeFetchHelper(frame.verifyStatements, claims);
   // The write helper, held against the read helper when there is one — see `agreesWithReadHelper`
@@ -904,15 +886,12 @@ function deriveSharedStyleSpec(
   // totality rule — see this function's own comment on that ordering — rather than
   // short-circuited here, so an unrecognized fetch helper still surfaces as a named,
   // per-statement blocker instead of the coarse "no-fetch-helper" case.
-  // Registrations spliced in from the second file are claimed in the SECOND FILE's claim set. The
-  // server's would take tools.ts byte ranges, and `covers` is containment over two files that both
-  // start at offset 0 — a registration spanning bytes 150..900 of tools.ts would report a
-  // src/server.ts statement at 200..260 as claimed. That is the same hazard the two claim sets
-  // exist to keep apart, pointing the other way: not a foreign statement wrongly claimed, but a
-  // SERVER statement wrongly claimed by a foreign range. With no splice the two are the same set,
-  // so nothing about an ordinary connector changes.
-  const toolClaims = foreignClaims ?? claims;
-  const toolsResult = recognizeTools(frame.toolStatements, toolClaims, fetchHelper?.local);
+  const toolsResult = recognizeTools(
+    frame.toolStatements,
+    claims,
+    fetchHelper?.local,
+    frame.writeScope !== undefined,
+  );
 
   // Claim the two search-specific imports only once a search tool is positively recognized —
   // the same scoping recognizeReadOnlyFrame uses for its own frame imports (server/index.ts).
@@ -931,30 +910,8 @@ function deriveSharedStyleSpec(
   // `namedRegistrarBody`). Either way the container is spliced out rather than claimed, which is
   // what stops the registrations inside it from inheriting coverage from a claim on it.
   const unclaimed = claims.unclaimed(frame.verifyStatements);
-  // tools.ts's statements are walked with the same RULE but against their own claim set and their
-  // own source. Both are the same hazard twice: claims are byte ranges and blocker details are
-  // byte slices, so a foreign node priced against server.ts's coordinates gets a confident wrong
-  // answer rather than an error.
-  //
-  // The registrar's OWN body statements are walked alongside tools.ts's module-scope ones. For the
-  // read-only wrapper that is unnecessary — `recognizeReadOnlyFrame` splices the body INTO
-  // verifyStatements, so this rule already sees it — but `applySecondFile` cannot do that, because
-  // those statements must be read in tools.ts's coordinates. `recognizeTools` silently skips a
-  // statement that is not a reg() call, so without this a hoisted const between two registrations
-  // would be verified by nothing at all: exactly the false `emits` this rule exists to prevent.
-  const unclaimedForeign =
-    foreign === undefined || foreignClaims === undefined
-      ? []
-      : foreignClaims.unclaimed([...foreign.statements, ...frame.toolStatements]);
-
-  if (unclaimed.length > 0 || unclaimedForeign.length > 0) {
-    return {
-      ok: false,
-      blockers: [
-        ...collapseSecondFileBlockers(unclaimed, serverSource, secondFileRefusal),
-        ...unclaimedForeign.map((n) => blockerFor(n, foreign!.source, foreign!.file)),
-      ],
-    };
+  if (unclaimed.length > 0) {
+    return { ok: false, blockers: unclaimed.map((n) => moduleBlocker(n, module)) };
   }
   if (fetchHelper === undefined) {
     return blocked("no-fetch-helper", "neither a read nor a write helper was recognized");
@@ -1033,6 +990,179 @@ function deriveSharedStyleSpec(
   };
 }
 
+/** Dispatch on the frame's style; both targets end here. */
+function assemble(
+  frame: Frame,
+  claims: ClaimSet,
+  manifest: ManifestFields,
+  module: ModuleSource,
+  filterSource: string | undefined,
+): Derivation {
+  return frame.style === "rest-kit"
+    ? deriveRestKitSpec(frame, claims, manifest, module)
+    : deriveSharedStyleSpec(frame, claims, manifest, module, filterSource);
+}
+
+/** `register<X>Tools`, as `registerToolsFn` (src/emit/server/bootstrap.ts) builds it. */
+function registerToolsFor(title: string): string {
+  return `register${titleIdentifier(title)}Tools`;
+}
+
+/**
+ * The two names the servers layout carries beyond what the single-file recognizers read, held
+ * against the derived spec: `<ID>_TOOL_NAMES` must list exactly the recognized tools in order,
+ * and the bootstrap's `register<X>Tools` must be what the derived `title` reproduces.
+ *
+ * The title is recovered here only when nothing else recovered one — the same two steps
+ * `recognizeRestTitle` takes for rest-kit's `register<X>Tool`: the schema default first, so a
+ * default-shaped name never grows an explicit `title`, then the literal fragment. A title some
+ * other recognizer DID recover (rest-kit's registrar, the search filter's type alias) is checked
+ * rather than overridden; a disagreement is a module this generator cannot have written.
+ */
+function checkServersNames(
+  derivation: Derivation,
+  bootstrap: Bootstrap,
+  toolNames: readonly string[],
+): Derivation {
+  if (!derivation.ok) return derivation;
+  const spec = derivation.spec;
+  const tools = (spec["tools"] as readonly { name?: unknown }[] | undefined) ?? [];
+  const recognized = tools.map((t) => t.name);
+  const sameNames =
+    recognized.length === toolNames.length && recognized.every((n, i) => n === toolNames[i]);
+  if (!sameNames) {
+    return blocked(
+      "frame:tool-names-mismatch",
+      `the exported tool names ${JSON.stringify(toolNames)} are not the registered tools ` +
+        JSON.stringify(recognized),
+    );
+  }
+
+  const name = spec["name"] as string;
+  const title = spec["title"] as string | undefined;
+  if (registerToolsFor(title ?? capitalize(name)) === bootstrap.register) return derivation;
+  const fragment = /^register(.+)Tools$/.exec(bootstrap.register)?.[1];
+  if (
+    title === undefined &&
+    fragment !== undefined &&
+    registerToolsFor(fragment) === bootstrap.register
+  ) {
+    const { name: _name, ...rest } = spec;
+    return { ...derivation, spec: { name, title: fragment, ...rest } };
+  }
+  return blocked(
+    "unrecognized-register-name",
+    `"${bootstrap.register}" does not correspond to any title that reproduces it`,
+  );
+}
+
+/**
+ * The consent registrar and the plain one, held against the tools that were recognized, and
+ * `writeScope` added to the spec.
+ *
+ * The emitter builds each registrar from the tool list (src/emit/server/consent.ts): the consent
+ * registrar exactly when a write tool exists, the plain one exactly when some other tool does, or
+ * when there are no tools at all (`needsReadRegistrar`). Both registrars are claimed by the frame
+ * before any tool is read, so neither recognizer can see the other's evidence — a module with a
+ * registrar nothing uses, or a write without the registrar, would otherwise derive a spec that
+ * re-emits without it, or with it.
+ */
+function checkConsent(derivation: Derivation, frame: Frame): Derivation {
+  if (!derivation.ok) return derivation;
+  const { tools, ...spec } = derivation.spec as { tools: readonly { mutates?: unknown }[] };
+  const configured = tools.filter((t) => t.mutates !== undefined).length;
+  const needsRead = tools.length === 0 || configured < tools.length;
+  if (frame.readRegistrar !== needsRead) {
+    return blocked(
+      "consent:read-registrar-mismatch",
+      `this module ${frame.readRegistrar === true ? "builds" : "does not build"} the plain ` +
+        `registrar, but ${needsRead ? "a tool other than a consent write needs it" : "every tool is a consent write"}`,
+    );
+  }
+  if ((frame.writeScope !== undefined) !== configured > 0) {
+    return blocked(
+      "consent:write-registrar-mismatch",
+      `this module ${frame.writeScope === undefined ? "builds no" : "builds a"} consent ` +
+        `registrar, but ${configured > 0 ? "a tool registers" : "no tool registers"} through one`,
+    );
+  }
+  return {
+    ...derivation,
+    spec: {
+      ...spec,
+      ...optional("writeScope", frame.writeScope && { kinds: [...frame.writeScope.kinds] }),
+      tools,
+    },
+  };
+}
+
+/**
+ * The servers target: `src/server.ts` is the bootstrap (read whole, see server/bootstrap.ts) and
+ * every recognizer reads `src/tools.ts`, whose blockers carry that file name.
+ */
+function deriveServersSpec(
+  serverStatements: readonly AstNode[],
+  files: SourceFiles,
+  manifest: ManifestFields,
+): Derivation {
+  const bootstrap = recognizeBootstrap(serverStatements);
+  if (bootstrap === undefined) {
+    return blocked(
+      bootstrapFailureKind(serverStatements),
+      "src/server.ts is not a recognized bootstrap",
+    );
+  }
+  if (files.tools === undefined) {
+    return blocked(
+      "missing-file:src/tools.ts",
+      "src/server.ts registers every tool from ./tools.ts, which was not supplied",
+    );
+  }
+
+  let statements: AstNode[];
+  try {
+    statements = parseModule(files.tools);
+  } catch (err) {
+    return blocked("parse-error:src/tools.ts", err instanceof Error ? err.message : String(err));
+  }
+
+  const claims = createClaimSet();
+  const frame = recognizeServersFrame(statements, claims, bootstrap, files.tools);
+  if ("refused" in frame) {
+    return blocked(frame.refused, `src/tools.ts was read and refused: ${frame.refused}`);
+  }
+  const module = { source: files.tools, file: "src/tools.ts" };
+  const derivation = assemble(frame, claims, manifest, module, files.filter);
+  const checked = checkKitImports(checkConsent(derivation, frame), statements);
+  return checkServersNames(checked, bootstrap, frame.toolNames);
+}
+
+/**
+ * The shared kits' import lists, held to the spec just derived: the frame claimed them by source
+ * alone, and the names in them are chosen by the spec (`expectedKitImports`).
+ */
+function checkKitImports(derivation: Derivation, statements: readonly AstNode[]): Derivation {
+  if (!derivation.ok) return derivation;
+  const source = kitImportMismatch(
+    statements,
+    derivation.spec as Parameters<typeof kitImportMismatch>[1],
+  );
+  if (source === undefined) return derivation;
+  return blocked(
+    "kit-import-mismatch",
+    `src/tools.ts imports names from ${source} other than the ones its tools call for`,
+  );
+}
+
+/**
+ * Which target a parsed `src/server.ts` was generated for — the one decision both `deriveSpec`'s
+ * routing and `deriveFromDirectory`'s reported target read. An IMPORT of the SDK's connector kit,
+ * never the text: a comment naming it is not one.
+ */
+export function targetOf(statements: readonly AstNode[]): "servers" | "standalone" {
+  return statements.some(isStandaloneKitImport) ? "standalone" : "servers";
+}
+
 /**
  * Derive a spec object from one connector's source, or report what stopped it.
  *
@@ -1063,18 +1193,20 @@ export function deriveSpec(files: SourceFiles): Derivation {
 
   let statements: AstNode[];
   try {
-    statements = parseModule(files.server);
+    statements = files.serverStatements ?? parseModule(files.server);
   } catch (err) {
     return blocked("parse-error", err instanceof Error ? err.message : String(err));
   }
 
-  const claims = createClaimSet();
-  const frame = recognizeFrame(statements, claims);
-  if (frame === undefined) {
-    return blocked(frameFailureKind(statements), "src/server.ts is not a recognized frame");
+  // The target is read off the module (`targetOf`, which deriveFromDirectory reports too): only a
+  // standalone server imports the SDK's connector kit, and only a standalone server is one file.
+  if (targetOf(statements) === "standalone") {
+    const claims = createClaimSet();
+    const frame = recognizeFrame(statements, claims);
+    if (frame === undefined) {
+      return blocked(frameFailureKind(statements), "src/server.ts is not a recognized frame");
+    }
+    return assemble(frame, claims, manifest, { source: files.server }, files.filter);
   }
-
-  return frame.style === "rest-kit"
-    ? deriveRestKitSpec(frame, claims, manifest, files.server)
-    : deriveSharedStyleSpec(frame, claims, manifest, files.server, files.filter, files.tools);
+  return deriveServersSpec(statements, files, manifest);
 }

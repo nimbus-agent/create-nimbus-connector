@@ -1,5 +1,7 @@
 /**
- * `bun run snapshot:update` — regenerates the checked-in snapshot tree of every write fixture.
+ * `bun run snapshot:update` — regenerates the checked-in snapshot trees of every write fixture,
+ * one per target in SNAPSHOT_TARGETS (`fixtures/snapshots/` standalone,
+ * `fixtures/snapshots-servers/` servers).
  *
  * The driver only: what each fixture's update is, the report lines, the deletion of files the
  * generator stopped emitting and the closing tally all live in scripts/_lib/snapshot-update.ts,
@@ -11,7 +13,7 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { formatterAvailable, formatterUnavailableReason, initFormatter } from "../src/format.ts";
-import { listWriteFixtures, type SnapshotDiff } from "../src/golden/snapshots.ts";
+import { listWriteFixtures, SNAPSHOT_TARGETS, type SnapshotDiff } from "../src/golden/snapshots.ts";
 import {
   applySnapshotUpdate,
   planSnapshotUpdate,
@@ -20,7 +22,6 @@ import {
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const fixturesDir = join(scriptDir, "..", "fixtures");
-const snapshotsDir = join(fixturesDir, "snapshots");
 
 async function main(): Promise<void> {
   await initFormatter();
@@ -45,11 +46,14 @@ async function main(): Promise<void> {
   // fixture's plan is on screen before that fixture is written, and a failed write stops the run
   // before the next fixture's plan is printed or its tree touched.
   const diffs: SnapshotDiff[] = [];
-  for (const name of names) {
-    const plan = planSnapshotUpdate(name, fixturesDir, snapshotsDir);
-    for (const line of plan.lines) console.log(line);
-    await applySnapshotUpdate(plan); // NOSONAR S9382: fail-fast — a failed write stops the run before the next fixture is touched
-    diffs.push(plan.diff);
+  for (const { target, dir } of SNAPSHOT_TARGETS) {
+    console.log(`fixtures/${dir}/ (${target} target):`);
+    for (const name of names) {
+      const plan = planSnapshotUpdate(name, fixturesDir, join(fixturesDir, dir), target);
+      for (const line of plan.lines) console.log(line);
+      await applySnapshotUpdate(plan); // NOSONAR S9382: fail-fast — a failed write stops the run before the next fixture is touched
+      diffs.push(plan.diff);
+    }
   }
 
   console.log(`\n${snapshotSummary(diffs)}`);

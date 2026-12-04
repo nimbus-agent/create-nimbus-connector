@@ -15,10 +15,15 @@ beforeAll(async () => {
   await initParser();
 });
 
-/** A read-only-kit module: no McpServer, no transport, tools inside the wrapper callback. */
+/**
+ * A read-only-kit module: no McpServer, no transport, tools inside the wrapper callback. The
+ * frame's discriminator is the standalone target's inlined `runReadOnlyMcpConnector` helper (the
+ * servers target's read-only bootstrap is `recognizeBootstrap`'s, in server/bootstrap.ts); its
+ * body is irrelevant here, so it is left empty.
+ */
 const READ_ONLY = [
   'import { z } from "zod";',
-  'import { runReadOnlyMcpConnector } from "../../shared/run-read-only-mcp-connector.ts";',
+  "async function runReadOnlyMcpConnector(serverName: string, register: (reg: unknown) => void): Promise<void> {}",
   'const BASE = "https://example.test";',
   'await runReadOnlyMcpConnector("nimbus-zzreadonly", (reg) => {',
   '  reg("a", "d", z.object({}), async () => jsonResult(await zzGet("/a")));',
@@ -105,7 +110,7 @@ describe("recognizeFrame, read-only-kit", () => {
   it("rejects a wrapper whose callback is expression-bodied rather than a block", () => {
     const source = [
       'import { z } from "zod";',
-      'import { runReadOnlyMcpConnector } from "../../shared/run-read-only-mcp-connector.ts";',
+      "async function runReadOnlyMcpConnector(serverName: string, register: (reg: unknown) => void): Promise<void> {}",
       'await runReadOnlyMcpConnector("nimbus-zzreadonly", (reg) => reg("a", "d", z.object({}), async () => jsonResult(await zzGet("/a"))));',
     ].join("\n");
     expectRejected(source);
@@ -122,7 +127,7 @@ describe("recognizeFrame, read-only-kit", () => {
   it("refuses (rather than picking one) when a module has two wrappers", () => {
     const source = [
       'import { z } from "zod";',
-      'import { runReadOnlyMcpConnector } from "../../shared/run-read-only-mcp-connector.ts";',
+      "async function runReadOnlyMcpConnector(serverName: string, register: (reg: unknown) => void): Promise<void> {}",
       'await runReadOnlyMcpConnector("nimbus-zzreadonly", (reg) => {',
       '  reg("a", "d", z.object({}), async () => jsonResult(await zzGet("/a")));',
       "});",
@@ -133,13 +138,14 @@ describe("recognizeFrame, read-only-kit", () => {
     expectRejected(source);
   });
 
-  it("requires the run-read-only import source to end on a path SEGMENT, not merely a substring", () => {
-    // "shared-run-read-only-mcp-connector.ts" ends with the same characters as the real suffix
-    // but with no preceding "/" — a hypothetical sibling file, not the emitter's own import. The
-    // whole module is refused (falls through to the hand-rolled branch, which also does not
-    // match), not just this one statement.
+  it("requires the inlined helper to be named exactly runReadOnlyMcpConnector", () => {
+    // Rewritten from the pre-move "import source must end on a path SEGMENT" case: the single-file
+    // servers import it pinned is no longer read, and the discriminator that replaced it is the
+    // helper's NAME. A near-miss name — a hypothetical sibling helper, not the emitter's own — is
+    // refused for the whole module (it falls through to the hand-rolled branch, which also does
+    // not match), not just this one statement.
     expectRejected(
-      READ_ONLY.replace("/run-read-only-mcp-connector.ts", "-run-read-only-mcp-connector.ts"),
+      READ_ONLY.replace("async function runReadOnlyMcpConnector(", "async function runReadOnly("),
     );
   });
 
@@ -158,7 +164,8 @@ function rewrite(source: string, from: string, to: string): string {
 }
 
 /**
- * A fixture's emitted `src/server.ts` and `nimbus.extension.json`.
+ * A fixture's emitted `src/server.ts` and `nimbus.extension.json`, on the standalone target —
+ * the single-file layout `recognizeFrame` reads.
  *
  * The named-registrar module below is built by surgery on THIS repository's own zzreadonly
  * output, never transcribed from a real connector: `src/`, `test/` and `fixtures/` may not carry
@@ -167,7 +174,9 @@ function rewrite(source: string, from: string, to: string): string {
  */
 function emitted(name: string): { server: string; manifest: string } {
   const specPath = join(import.meta.dir, "..", "..", "fixtures", `${name}.spec.json`);
-  const files = formatAll(generate(parseSpec(JSON.parse(readFileSync(specPath, "utf8")))));
+  const files = formatAll(
+    generate(parseSpec(JSON.parse(readFileSync(specPath, "utf8"))), { target: "standalone" }),
+  );
   const read = (path: string): string => {
     const file = files.find((f) => displayPath(f.path) === path);
     if (file === undefined) throw new Error(`${name} emitted no ${path}`);
@@ -175,9 +184,6 @@ function emitted(name: string): { server: string; manifest: string } {
   };
   return { server: read("src/server.ts"), manifest: read("nimbus.extension.json") };
 }
-
-const RUN_IMPORT =
-  'import { runReadOnlyMcpConnector } from "../../shared/run-read-only-mcp-connector.ts";';
 
 /**
  * zzreadonly's emitted `src/server.ts`, rewritten into the three-statement named-registrar shape
@@ -189,24 +195,15 @@ const RUN_IMPORT =
  *   }
  *   if (import.meta.main) await startConnector();
  *
- * The type-only `ZodToolRegistrar` specifier joins the run-read-only import because that is where
- * those ten get it from; it also proves the frame still claims that import when it carries a
- * second specifier. The two-line `//` comment six of the ten write above `startConnector` is
- * deliberately NOT reproduced — the other four omit it, so no matcher may discriminate on it.
+ * The standalone output already declares `type ZodToolRegistrar` beside its inlined helper, so no
+ * import is rewritten (the pre-move version added a type-only specifier to the monorepo
+ * run-read-only import, which this layout no longer has). The two-line `//` comment that six of
+ * the ten write above `startConnector` is deliberately NOT reproduced — the other four omit it, so
+ * no matcher may discriminate on it.
  */
 function namedRegistrarForm(source: string): string {
-  const withTypeImport = rewrite(
-    source,
-    RUN_IMPORT,
-    [
-      "import {",
-      "  runReadOnlyMcpConnector,",
-      "  type ZodToolRegistrar,",
-      '} from "../../shared/run-read-only-mcp-connector.ts";',
-    ].join("\n"),
-  );
   const opened = rewrite(
-    withTypeImport,
+    source,
     'await runReadOnlyMcpConnector("nimbus-zzreadonly", (reg) => {',
     "export function registerZzreadonlyTools(reg: ZodToolRegistrar): void {",
   );
@@ -235,11 +232,11 @@ function namedRegistrarForm(source: string): string {
  * them PAST the frame, and they then block on statement-level constructs behind it. That is the
  * measured outcome, and it is what this widening was for.
  *
- * Which is exactly why these assertions carry the whole weight. `diff:golden` cannot check this
- * widening — no fixture byte-matches through it — and neither can the corpus tiers, since nothing
- * moves. These tests are the only thing standing between a correct recognizer and a wrong one,
- * which is why the recovery test is deep equality against the canonical derivation rather than a
- * hand-listed set of fields.
+ * Which is exactly why these assertions carry the whole weight. the since-retired `diff:golden`
+ * could not check this widening — no fixture byte-matched through it — and neither can the corpus
+ * tiers, since nothing moves. These tests are the only thing standing between a correct recognizer
+ * and a wrong one, which is why the recovery test is deep equality against the canonical derivation
+ * rather than a hand-listed set of fields.
  */
 describe("recognizeFrame, the named read-only registrar", () => {
   it("recovers the name and style", () => {

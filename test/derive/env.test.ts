@@ -814,8 +814,8 @@ const BASIC_AUTH = [
  *
  * `objectProps` resolves `{ "Accept": … }` and `{ Accept: … }` to the same `key`, so before these
  * pins each row below recovered an `EnvEntry` identical to the pristine one and re-emitted the
- * bare form — different bytes, an unchanged spec, invisible to `diff:golden`, to the round trip
- * and to the totality rule alike, since each of those emits what it just read.
+ * bare form — different bytes, an unchanged spec, invisible to the since-retired `diff:golden`, to
+ * the round trip and to the totality rule alike, since each of those emits what it just read.
  *
  * Only the NEEDLESSLY-quoted direction is testable per key: a name `IDENTIFIER_KEY_RE` rejects
  * cannot be written bare at all (`{ DD-API-KEY: ak }` is a syntax error), so the other direction
@@ -1204,9 +1204,9 @@ describe("recognizeEnv: return-type and async pinning (Finding B)", () => {
  * `renderEnvAccessor`, `renderSplitAccessor`, `renderBasic` and `renderClientCredentials`
  * (src/emit/server/env.ts) write exactly `Record<string, string>` and no other instantiation. Such
  * a module recovers IDENTICAL `EnvEntry` fields and re-emits `Record<string, string>` — different
- * bytes, an unchanged spec, and nothing that could see it: `diff:golden` compares emitted output
- * against the corpus, the round trip emits the annotation going in and coming out, and the
- * totality rule detects statements nobody claimed, not statements claimed wrongly.
+ * bytes, an unchanged spec, and nothing that could see it: the since-retired `diff:golden` compared
+ * emitted output against the corpus, the round trip emits the annotation going in and coming out,
+ * and the totality rule detects statements nobody claimed, not statements claimed wrongly.
  *
  * `hasWriteHelperSignature` (src/derive/server/fetch-helper.ts) already pinned `Promise`'s own
  * type argument for exactly this reason, through the `typeArguments` accessor added for it. One
@@ -1332,8 +1332,8 @@ const CLIENT_CREDENTIALS = emitClientCredentials();
  * comment any emitter in src/emit/ puts into src/server.ts, and therefore the only one a claimed
  * module can contain. A claim is a byte range, so an unpinned comment is claimed with the
  * statements around it and vanishes on re-emission: `ok: true` for a module the spec provably
- * cannot regenerate, invisible to `diff:golden` and to the round trip alike (both emit it going in
- * and coming out).
+ * cannot regenerate, invisible to the since-retired `diff:golden` and to the round trip alike (both
+ * emit it going in and coming out).
  */
 const TTL_COMMENT = [
   "  // Renew a little early so a token cannot expire mid-flight between this check and the",

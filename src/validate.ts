@@ -1,9 +1,13 @@
+import { registerToolsFn, toolNamesConst } from "./emit/server/bootstrap.ts";
 import type { ConnectorSpec, EnvSpec, PathSegment } from "./spec.ts";
 import {
+  emitsReadHelper,
+  emitsWriteHelper,
   envRefNames,
   needsExtractor,
   parsePathTemplate,
   registrarName,
+  restWriteRegistrarName,
   titleIdentifier,
 } from "./spec.ts";
 
@@ -45,9 +49,9 @@ export const RESERVED_IDENTIFIERS: readonly string[] = [
   // considered, and making entries conditional would mean a spec validating or failing
   // depending on a field elsewhere in the file.
   //
-  //   runReadOnlyMcpConnector  imported (monorepo) or declared by the emitted glue (standalone)
+  //   runReadOnlyMcpConnector  imported (servers) or declared by the emitted glue (standalone)
   //   ZodToolRegistrar         the glue's registrar type alias, standalone only
-  //   searchToolInputSchema    imported (monorepo) or declared by the emitted glue (standalone)
+  //   searchToolInputSchema    imported (servers) or declared by the emitted glue (standalone)
   //   matchesResult            imported by every search connector
   //   McpListResult
   //   ZodObjectSchema          type imports the two standalone glues' signatures name
@@ -164,6 +168,20 @@ export const RESERVED_IDENTIFIERS: readonly string[] = [
   // has emitted this same `const url` unconditionally since before "u"/"URL" were reserved —
   // this entry was simply missed then.
   "url",
+  // The consent registrar (src/emit/server/consent.ts), servers target only, reserved
+  // unconditionally for the reason every entry above is. Two imports at module scope
+  // (ConsentServer, createWriteToolRegistrar), one more a rest-kit write connector imports
+  // (makeRestWriteToolRegistrar; requireProcessEnv, which its before-state reads call, is
+  // already listed), and two function-scope names that
+  // still collide: `registerWriteTool` is the const every write registers through inside
+  // `register<Title>Tools`, so a fetch helper of that name would be shadowed there; `args` is the
+  // parameter of `scopeTargetOf` and `capturePreState`, and a before-state read calls the fetch
+  // helper from inside that arrow — `local: "args"` emits `args(...)` on the parsed arguments.
+  "ConsentServer",
+  "createWriteToolRegistrar",
+  "registerWriteTool",
+  "makeRestWriteToolRegistrar",
+  "args",
 ];
 
 function claim(seen: Map<string, string>, name: string, owner: string): void {
@@ -345,7 +363,14 @@ export function validateSpec(spec: ConnectorSpec): void {
 
   if (spec.style === "rest-kit") {
     claim(seen, registrarName(spec), "the rest-kit tool registrar");
+    // The write twin, declared on the servers target when a write tool exists. Claimed whether or
+    // not one does, for the reason the two exports below are.
+    claim(seen, restWriteRegistrarName(spec), "the rest-kit write tool registrar");
   }
+  // src/tools.ts's two exports (servers target). Claimed unconditionally, as the reserved list is:
+  // whether a spec validates must not depend on the target it is later generated for.
+  claim(seen, registerToolsFn(spec), "the register function src/tools.ts exports");
+  claim(seen, toolNamesConst(spec), "the tool-names const src/tools.ts exports");
 
   claimEnvIdentifiers(seen, spec);
   // After the claims, before anything else: a binding collides with names inside ONE accessor,
@@ -365,6 +390,64 @@ export function validateSpec(spec: ConnectorSpec): void {
   validateTools(seen, spec);
   validateSingleExtractor(spec);
   validateFetchHelperEnvRefs(spec);
+  validateEnvAccessorsUsed(spec);
+}
+
+/**
+ * Every env accessor must be called by something the spec declares.
+ *
+ * The emitter declares one module-scope function per env entry, whether or not anything calls it,
+ * and nimbus-mcp-servers' `bun run check` refuses an uncalled one twice over — Biome's
+ * `noUnusedVariables` and `tsc`'s `noUnusedLocals` (TS6133). Found by `bun run acceptance` on
+ * 2026-12-03: the zzauth fixture declared three accessors and its fetch helper called one. So it is
+ * refused here, naming the accessor, rather than in the author's lint output.
+ *
+ * The callers are exactly the places the emitter rewrites into a call: `fetchHelper.headers`, a
+ * `${env.X}` in the fetch helper's base or an inline header (when a fetch helper is emitted at
+ * all), and a `${env.X}` in a tool's path, guard path or before-state path. rest-kit is exempt:
+ * it emits no env accessors at all — the registrar resolves its one credential itself.
+ */
+function validateEnvAccessorsUsed(spec: ConnectorSpec): void {
+  if (spec.style === "rest-kit") return;
+  const used = new Set([...fetchHelperEnvCalls(spec), ...toolPathEnvCalls(spec)]);
+  for (const e of spec.env) {
+    if (used.has(e.local)) continue;
+    throw new Error(
+      `Env accessor "${e.local}" (for ${e.vars.join(", ")}) is never called: no fetchHelper.headers, ` +
+        `\${env.${e.local}} in the fetch helper's base or inline headers, or tool path names it. ` +
+        "The generated connector would declare an unused function, which nimbus-mcp-servers' lint " +
+        "and typecheck refuse. Reference it, or remove the env entry.",
+    );
+  }
+}
+
+/**
+ * The env accessors the fetch helper calls. Its references count only when a helper is emitted —
+ * asked of the two spec-language predicates renderReadHelper and renderWriteHelper themselves
+ * decide by. An all-stub spec emits none, so its headers accessor and any ${env.X} in its base or
+ * inline headers would call nothing. `consent` is left false: the one helper it adds (a
+ * before-state read) implies a write tool, and a write tool already emits the write helper.
+ */
+function fetchHelperEnvCalls(spec: ConnectorSpec): string[] {
+  if (!emitsReadHelper(spec) && !emitsWriteHelper(spec)) return [];
+  const names: string[] = [];
+  if (spec.fetchHelper.headers !== undefined) names.push(spec.fetchHelper.headers);
+  const templates = [spec.fetchHelper.base, ...Object.values(spec.fetchHelper.inlineHeaders ?? {})];
+  for (const t of templates) names.push(...envRefNames(t));
+  return names;
+}
+
+/** The env accessors a tool's path, guard paths or before-state path call. */
+function toolPathEnvCalls(spec: ConnectorSpec): string[] {
+  const names: string[] = [];
+  for (const t of spec.tools) {
+    const paths = [t.path, ...(t.pathWhen ?? []).map((g) => g.path), t.preState?.path];
+    for (const path of paths) {
+      if (path === undefined) continue;
+      for (const seg of parsePathTemplate(path)) if (seg.kind === "env") names.push(seg.name);
+    }
+  }
+  return names;
 }
 
 /**
@@ -495,6 +578,11 @@ function validateTools(seen: Map<string, string>, spec: ConnectorSpec): void {
     // whole reason validateArgSegment exists.
     for (const g of t.pathWhen ?? []) {
       validateToolPath(spec, t, g.path);
+    }
+    // The before-state read is the same DSL in a third position, so it faces the same checks:
+    // an undeclared ${arg.X} there would be a request for a path the tool cannot build.
+    if (t.preState !== undefined) {
+      validateToolPath(spec, t, t.preState.path);
     }
   }
 }

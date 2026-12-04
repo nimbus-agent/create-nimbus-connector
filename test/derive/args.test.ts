@@ -81,7 +81,8 @@ describe("recognizeArgs", () => {
     // `renderZodFieldList` (src/emit/server/args.ts) interpolates `${name}:` unquoted, so
     // `{ "q": z.string() }` is a spelling no spec can produce — and one that recovered the
     // identical `{ q: { type: "string" } }`, re-emitting the bare form: different bytes with an
-    // unchanged spec, invisible to diff:golden, the round trip and the totality rule alike.
+    // unchanged spec, invisible to the since-retired diff:golden, the round trip and the totality
+    // rule alike.
     expect(argsOf('z.object({ "q": z.string() })')).toBeUndefined();
   });
 

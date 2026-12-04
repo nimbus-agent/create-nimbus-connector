@@ -15,8 +15,8 @@ import type { OpenApiDocument } from "../../src/openapi/schema.ts";
  * YAML constant drift, and a drifted copy is a test asserting something about a document the
  * other test no longer describes.
  *
- * `fixtures/` is deliberately NOT where this goes: that directory is the golden-fixture corpus
- * `diff:golden` sweeps, and a document of a different kind sitting in it is a category error.
+ * `fixtures/` is deliberately NOT where this goes: that directory is the hand-written spec corpus
+ * the fixture sweeps read, and a document of a different kind sitting in it is a category error.
  *
  * Every field earns its place: two operations on one path (so "document order" has something to
  * be wrong about), one templated path, and a `summary` on each operation. The `$ref`, alias and

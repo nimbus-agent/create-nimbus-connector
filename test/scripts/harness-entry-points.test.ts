@@ -8,28 +8,32 @@ const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 /**
  * `sonar-project.properties`'s `sonar.coverage.exclusions` list, graded against reality.
  *
- * The exclusion is legitimate — the harness entry points drive the AGPL monorepo through a
- * `--nimbus-root` and cannot run in CI, so Sonar reads "never executed" as "0% covered" — but
- * a hand-maintained list of excluded files is the exact shape this repository keeps removing:
- * it agrees with the codebase the day it is written and silently stops agreeing later. Left
- * ungraded it becomes a place to park anything inconvenient, which is how a coverage gate
- * quietly stops meaning anything.
+ * The exclusion is legitimate — the harness entry points drive an AGPL checkout (Nimbus through
+ * `--nimbus-root`, nimbus-mcp-servers through `--servers-root`) and cannot run in CI, so Sonar
+ * reads "never executed" as "0% covered" — but a hand-maintained list of excluded files is the
+ * exact shape this repository keeps removing: it agrees with the codebase the day it is written
+ * and silently stops agreeing later. Left ungraded it becomes a place to park anything
+ * inconvenient, which is how a coverage gate quietly stops meaning anything.
  *
- * So the expected set is DERIVED: a script is a harness entry point when it resolves a Nimbus
- * root. Adding one and forgetting to exclude it fails here; excluding a script that does not
+ * So the expected set is DERIVED: a script is a harness entry point when it takes either root.
+ * Adding one and forgetting to exclude it fails here; excluding a script that does not
  * need a checkout fails here too, in the other direction.
  */
 
-/** A script that resolves a Nimbus checkout, and therefore cannot run in CI. */
-function needsNimbusRoot(name: string): boolean {
+/** A script that needs a Nimbus or nimbus-mcp-servers checkout, and therefore cannot run in CI. */
+function needsCheckout(name: string): boolean {
   const src = readFileSync(join(repoRoot, "scripts", name), "utf8");
-  return src.includes("resolveNimbusRoot") || src.includes("--nimbus-root");
+  return (
+    src.includes("resolveNimbusRoot") ||
+    src.includes("--nimbus-root") ||
+    src.includes("--servers-root")
+  );
 }
 
 function harnessEntryPoints(): string[] {
   return readdirSync(join(repoRoot, "scripts"))
     .filter((f) => f.endsWith(".ts"))
-    .filter(needsNimbusRoot)
+    .filter(needsCheckout)
     .map((f) => `scripts/${f}`)
     .sort();
 }
@@ -49,11 +53,12 @@ function declaredExclusions(): string[] {
 describe("the Sonar coverage exclusion list", () => {
   it("finds harness entry points at all, so the comparison is not vacuous", () => {
     // Both sides of the assertion below are read off disk, so a broken read would compare
-    // [] against [] and pass. Six qualify today.
-    expect(harnessEntryPoints().length).toBeGreaterThanOrEqual(6);
+    // [] against [] and pass. Three qualify today; three more (diff-golden and the reach pair)
+    // were retired with the byte gates.
+    expect(harnessEntryPoints().length).toBeGreaterThanOrEqual(3);
   });
 
-  it("names exactly the scripts that cannot run without a Nimbus checkout", () => {
+  it("names exactly the scripts that cannot run without a checkout", () => {
     expect(declaredExclusions()).toEqual(harnessEntryPoints());
   });
 

@@ -24,6 +24,10 @@ const spec = parseSpec({
     base: "https://api.newrelic.com",
     inlineHeaders: { "X-Api-Key": "${env.apiKey}" },
   },
+  // One fetching tool, so the fetch helper (and the accessor its header calls) is emitted.
+  tools: [
+    { name: "newrelic_application_list", description: "List.", path: "/v2/applications.json" },
+  ],
 });
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -58,32 +62,47 @@ function pinnedBiomeVersion(): string {
 }
 
 describe("emitPackageJson", () => {
-  it("names the package nimbus-mcp-<name> and is AGPL", () => {
-    const pkg = JSON.parse(emitPackageJson(spec, "monorepo").content);
+  it("takes the checkout's ranges on the servers target, and ignores them for standalone", () => {
+    const ranges = { mcpSdk: "9.9.9", nimbusSdk: "^9.0.0", zod: "^9.1.0" };
+    const servers = JSON.parse(emitPackageJson(spec, "servers", undefined, ranges).content);
+    expect(servers.dependencies).toEqual({
+      "@modelcontextprotocol/sdk": "9.9.9",
+      "@nimbus-dev/sdk": "^9.0.0",
+      zod: "^9.1.0",
+    });
+    const standalone = JSON.parse(emitPackageJson(spec, "standalone", undefined, ranges).content);
+    expect(standalone.dependencies["@nimbus-dev/sdk"]).not.toBe("^9.0.0");
+  });
+
+  it("names the package nimbus-mcp-<name>, is AGPL, and is private on the servers target", () => {
+    const pkg = JSON.parse(emitPackageJson(spec, "servers").content);
     expect(pkg.name).toBe("nimbus-mcp-newrelic");
     expect(pkg.license).toBe("AGPL-3.0-only");
-    expect(pkg.private).toBe(false);
+    // A package inside nimbus-mcp-servers is never published on its own.
+    expect(pkg.private).toBe(true);
+    // Standalone is a package of its own, and stays publishable.
+    expect(JSON.parse(emitPackageJson(spec, "standalone").content).private).toBe(false);
     expect(pkg.type).toBe("module");
   });
 
   it("declares exactly the three connector dependencies", () => {
-    const pkg = JSON.parse(emitPackageJson(spec, "monorepo").content);
+    const pkg = JSON.parse(emitPackageJson(spec, "servers").content);
     expect(pkg.dependencies).toEqual({
-      "@modelcontextprotocol/sdk": "1.30.0",
-      "@nimbus-dev/sdk": "^1.8.1",
-      zod: "^4.4.2",
+      "@modelcontextprotocol/sdk": "1.32.2",
+      "@nimbus-dev/sdk": "^2.3.0",
+      zod: "^4.6.7",
     });
   });
 
   it("ends with a trailing newline", () => {
-    expect(emitPackageJson(spec, "monorepo").content.endsWith("}\n")).toBe(true);
+    expect(emitPackageJson(spec, "servers").content.endsWith("}\n")).toBe(true);
   });
 });
 
 describe("emitTsconfig", () => {
-  it("extends the monorepo base three levels up", () => {
-    const cfg = JSON.parse(emitTsconfig("monorepo").content);
-    expect(cfg.extends).toBe("../../../tsconfig.base.json");
+  it("extends the nimbus-mcp-servers base two levels up (connectors/<id>/)", () => {
+    const cfg = JSON.parse(emitTsconfig("servers").content);
+    expect(cfg.extends).toBe("../../tsconfig.base.json");
     expect(cfg.include).toEqual(["src/**/*"]);
   });
 });
@@ -104,14 +123,14 @@ describe("standalone package.json", () => {
     expect(pkg().dependencies["@nimbus-dev/sdk"]).toBe("^2.0.0");
   });
 
-  it("pins the latest MCP SDK and zod, not the monorepo target's corpus-locked ranges", () => {
+  it("pins the latest MCP SDK and zod, not the servers target's corpus-locked ranges", () => {
     // The two targets shared these literals, which held every standalone package on whatever
-    // the corpus pinned. diff:golden byte-locks the monorepo side only, so only it may lag;
-    // "declares exactly the three connector dependencies" above holds that side still.
+    // the corpus pinned. the since-retired diff:golden byte-locked the corpus side only, so only it
+    // could lag; "declares exactly the three connector dependencies" above holds that side still.
     expect(pkg().dependencies["@modelcontextprotocol/sdk"]).toBe("1.32.0");
     expect(pkg().dependencies.zod).toBe("^4.6.5");
     expect(Object.keys(pkg().dependencies)).toEqual(
-      Object.keys(JSON.parse(emitPackageJson(spec, "monorepo").content).dependencies),
+      Object.keys(JSON.parse(emitPackageJson(spec, "servers").content).dependencies),
     );
   });
 
@@ -125,7 +144,7 @@ describe("standalone package.json", () => {
   });
 
   it("declares the tools its own lint and typecheck scripts invoke", () => {
-    // A monorepo connector finds biome and tsc in the workspace root's node_modules/.bin.
+    // A servers connector finds biome and tsc in the workspace root's node_modules/.bin.
     // A standalone package has no root, so `bun run lint` / `bun run typecheck` are
     // "command not found" on a clean registry install unless these are declared here.
     expect(pkg().scripts.lint).toBe("biome check src/");
@@ -143,9 +162,9 @@ describe("standalone package.json", () => {
     expect(pkg().devDependencies.typescript).toBe(pinnedDevRange("typescript"));
   });
 
-  it("leaves the monorepo target untouched", () => {
-    const mono = JSON.parse(emitPackageJson(spec, "monorepo").content);
-    expect(mono.dependencies["@nimbus-dev/sdk"]).toBe("^1.8.1");
+  it("leaves the servers target untouched", () => {
+    const mono = JSON.parse(emitPackageJson(spec, "servers").content);
+    expect(mono.dependencies["@nimbus-dev/sdk"]).toBe("^2.3.0");
     expect(mono.scripts.build).toBeUndefined();
     // The workspace root supplies both — declaring them here would change golden bytes.
     expect(mono.devDependencies).toEqual({ "@types/bun": "latest" });
@@ -153,12 +172,12 @@ describe("standalone package.json", () => {
 });
 
 describe("license stamping", () => {
-  it("defaults a standalone package to UNLICENSED, not the monorepo's AGPL stamp", () => {
+  it("defaults a standalone package to UNLICENSED, not the servers target's AGPL stamp", () => {
     expect(JSON.parse(emitPackageJson(spec, "standalone").content).license).toBe("UNLICENSED");
   });
 
-  it("keeps the monorepo package on AGPL-3.0-only", () => {
-    expect(JSON.parse(emitPackageJson(spec, "monorepo").content).license).toBe("AGPL-3.0-only");
+  it("keeps the servers package on AGPL-3.0-only", () => {
+    expect(JSON.parse(emitPackageJson(spec, "servers").content).license).toBe("AGPL-3.0-only");
   });
 
   it("stamps an explicit license into package.json and the standalone README", () => {
@@ -178,16 +197,16 @@ describe("license stamping", () => {
     expect(readme).toContain("--license <spdx>");
   });
 
-  it("refuses a license on the monorepo target instead of silently dropping it", () => {
-    expect(() => generate(spec, { target: "monorepo", license: "MIT" })).toThrow(
+  it("refuses a license on the servers target instead of silently dropping it", () => {
+    expect(() => generate(spec, { target: "servers", license: "MIT" })).toThrow(
       /only configurable for the standalone target/i,
     );
     expect(() => generate(spec, { license: "MIT" })).toThrow(/AGPL-3\.0-only unconditionally/);
   });
 
-  it("leaves the monorepo README's byte-locked License section alone", () => {
+  it("leaves the servers README's byte-locked License section alone", () => {
     // The real connectors' README.md says "AGPL-3.0" under the heading, not the SPDX id.
-    expect(emitReadme(spec, "monorepo").content).toContain("## License\n\nAGPL-3.0\n");
+    expect(emitReadme(spec, "servers").content).toContain("## License\n\nAGPL-3.0\n");
   });
 });
 
@@ -305,16 +324,16 @@ describe("SDK floor", () => {
     expect(pkg.dependencies["@nimbus-dev/sdk"]).toBe("^2.0.0");
   });
 
-  it("leaves the monorepo floor at ^1.8.1 regardless of search", () => {
-    const pkg = JSON.parse(emitPackageJson(searchSpec, "monorepo", "AGPL-3.0-only").content);
-    expect(pkg.dependencies["@nimbus-dev/sdk"]).toBe("^1.8.1");
+  it("leaves the servers floor at ^2.3.0 regardless of search", () => {
+    const pkg = JSON.parse(emitPackageJson(searchSpec, "servers", "AGPL-3.0-only").content);
+    expect(pkg.dependencies["@nimbus-dev/sdk"]).toBe("^2.3.0");
   });
 });
 
 describe("standalone tsconfig", () => {
   const cfg = () => JSON.parse(emitTsconfig("standalone").content);
 
-  it("is self-contained, not extending the monorepo base", () => {
+  it("is self-contained, not extending the servers base", () => {
     expect(cfg().extends).toBeUndefined();
     expect(cfg().compilerOptions.strict).toBe(true);
     expect(cfg().compilerOptions.target).toBe("ESNext");
@@ -329,9 +348,7 @@ describe("standalone tsconfig", () => {
     expect(cfg().compilerOptions.allowImportingTsExtensions).toBeUndefined();
   });
 
-  it("leaves the monorepo target extending the base", () => {
-    expect(JSON.parse(emitTsconfig("monorepo").content).extends).toBe(
-      "../../../tsconfig.base.json",
-    );
+  it("leaves the servers target extending the base", () => {
+    expect(JSON.parse(emitTsconfig("servers").content).extends).toBe("../../tsconfig.base.json");
   });
 });

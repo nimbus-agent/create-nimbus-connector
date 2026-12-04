@@ -4,10 +4,10 @@ import {
   renderFetchHelper,
   renderWriteHelper,
 } from "../../../src/emit/server/fetch-helper.ts";
-import { parseSpec } from "../../../src/spec.ts";
+import { parseSpecSansWriteSafety } from "../../support/write-safety.ts";
 
 function make(over: Record<string, unknown>) {
-  return parseSpec({
+  return parseSpecSansWriteSafety({
     name: "x",
     displayName: "X",
     description: "d.",

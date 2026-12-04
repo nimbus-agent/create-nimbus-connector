@@ -56,7 +56,13 @@
  * one schema is therefore enough to re-verify the condition, which a list restated here would
  * only invite going stale.
  */
-import { canOmitQueryValue, isReservedWord } from "../spec.ts";
+import {
+  canOmitQueryValue,
+  isReservedWord,
+  WRITE_SAFETY_PLACEHOLDER,
+  WRITE_SAFETY_TOOL_FIELDS,
+} from "../spec.ts";
+
 import { RESERVED_IDENTIFIERS } from "../validate.ts";
 import type { Operation } from "./document.ts";
 import {
@@ -270,7 +276,7 @@ function readPathVariables(path: string, c: Collected): string[] | undefined {
 // `|enc` is the default mode, and it is the one place in this file that encodes a CORPUS
 // convention rather than a fact the document states: 59 of the 94 corpus connectors
 // percent-encode at least one path argument, measured at tree 94fd3623. Re-measure from
-// packages/mcp-connectors with:
+// the pre-move packages/mcp-connectors tree with:
 //
 //     grep -l encodeURIComponent */src/server.ts | wc -l
 //
@@ -1076,6 +1082,15 @@ export function mapOperation(op: Operation, _doc: OpenApiDocument): MappedOperat
         'asks for no confirmation before it runs. Set "effect" to "write" or "delete" if it ' +
         "mutates; the document cannot say.",
     );
+    const fields = WRITE_SAFETY_TOOL_FIELDS.map((f) => `"${f}"`).join(", ");
+    note(
+      c,
+      `TODO: a write or delete tool must also declare ${fields} ` +
+        '(and the connector a "writeScope"), and each is a placeholder here that parseSpec ' +
+        'refuses until you replace it. Delete "preState" if the tool is recoverable. If the ' +
+        'tool is a read, set no "effect", delete all four, and delete the "writeScope" ' +
+        "once no write tool remains.",
+    );
   }
 
   const description = op.summary?.trim() ?? "";
@@ -1092,6 +1107,17 @@ export function mapOperation(op: Operation, _doc: OpenApiDocument): MappedOperat
     ...(description === "" ? {} : { description }),
     path: renderSpecPath(op.path, new Map(parameters.map((p) => [p.documentName, p.slug]))),
     ...(op.method === "GET" ? {} : { method: op.method }),
+    ...(op.method === "GET"
+      ? {}
+      : {
+          mutates: WRITE_SAFETY_PLACEHOLDER.mutates,
+          recoverable: WRITE_SAFETY_PLACEHOLDER.recoverable,
+          scopeTarget: {
+            kind: WRITE_SAFETY_PLACEHOLDER.scopeKind,
+            arg: WRITE_SAFETY_PLACEHOLDER.scopeArg,
+          },
+          preState: { path: WRITE_SAFETY_PLACEHOLDER.preStatePath },
+        }),
     args,
     ...(query.length === 0 ? {} : { query }),
     ...(properties.length === 0 ? {} : { body }),

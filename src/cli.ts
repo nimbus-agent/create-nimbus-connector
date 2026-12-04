@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { type CliOptions, parseCliArgs } from "./cli-args.ts";
 import { generate } from "./emit/index.ts";
 import { emitWiring, renderWiringInstructions } from "./emit/wiring.ts";
@@ -11,7 +11,13 @@ import {
   formatterUnavailableReason,
   initFormatter,
 } from "./format.ts";
-import { MARKER } from "./golden/resolve.ts";
+import {
+  biomeFormatTs,
+  genericNextSteps,
+  type PlanOptions,
+  planNextSteps,
+  renderNextSteps,
+} from "./next-steps.ts";
 // Statically imported, unlike src/derive/, which is behind a dynamic import because it needs the
 // optional @babel/parser. This reader's only dependency is zod, already in the graph via spec.ts.
 import {
@@ -26,6 +32,15 @@ import type { Refusal } from "./openapi/operation.ts";
 import type { OpenApiDocument } from "./openapi/schema.ts";
 import { assembleSpec } from "./openapi/spec.ts";
 import { promptForSpec } from "./prompts.ts";
+import {
+  addExportEntry,
+  type DependencyRanges,
+  findServersRoot,
+  NIMBUS_GATEWAY_MARKER,
+  NIMBUS_GATEWAY_PACKAGE,
+  readDependencyRanges,
+  samePath,
+} from "./servers-root.ts";
 import { type ConnectorSpec, parseSpec } from "./spec.ts";
 import { displayPath, type GeneratedFile } from "./types.ts";
 
@@ -72,17 +87,23 @@ export function assertWiringTargetsAbsent(
  * plausible-looking tree in the wrong place and reporting success.
  *
  * This is the same rule the feature already applies to individual files (it refuses to
- * overwrite one it did not create), extended to the destination itself. MARKER is the same
- * file `diff:golden` uses to decide what counts as a Nimbus checkout, so the two agree on
- * the question by construction.
+ * overwrite one it did not create), extended to the destination itself. NIMBUS_GATEWAY_MARKER is
+ * the same path `wiring:conformance` uses to decide what counts as a Nimbus checkout, so the two
+ * agree on the question by construction.
  */
 export function assertNimbusRoot(root: string): string {
-  if (existsSync(join(root, MARKER))) return root;
+  if (
+    existsSync(join(root, NIMBUS_GATEWAY_MARKER)) &&
+    existsSync(join(root, NIMBUS_GATEWAY_PACKAGE))
+  ) {
+    return root;
+  }
   throw new Error(
-    `--gateway-wiring: ${root} does not look like a Nimbus checkout (expected ${MARKER} ` +
-      `inside it). Wiring files are written into <root>/packages/gateway/src/connectors/, ` +
-      `so pointing this at the wrong directory would scaffold a Gateway tree where none ` +
-      `belongs. Pass the root of your Nimbus monorepo.`,
+    `--gateway-wiring: ${root} does not look like a Nimbus checkout (expected ` +
+      `${NIMBUS_GATEWAY_MARKER} and ${NIMBUS_GATEWAY_PACKAGE} inside it). Wiring files are ` +
+      `written into <root>/packages/gateway/src/connectors/, so pointing this at the wrong ` +
+      `directory would scaffold a Gateway tree where none belongs. Pass the root of your ` +
+      `Nimbus checkout.`,
   );
 }
 
@@ -111,17 +132,20 @@ export async function writeFiles(files: readonly GeneratedFile[], outDir: string
 export const USAGE = `create-nimbus-connector — scaffold a Nimbus MCP connector package
 
 Usage:
-  bunx create-nimbus-connector <name>              interactive, monorepo target
+  bunx create-nimbus-connector <name>              interactive, nimbus-mcp-servers target
   bunx create-nimbus-connector --spec <file>       from a connector spec JSON
 
 Flags:
   --spec <file>            read the connector spec from <file> instead of prompting
-  --out-dir <dir>          where to write (default: <name>/ standalone,
-                           packages/mcp-connectors/<name>/ otherwise)
+  --out-dir <dir>          where to write (default: <name>/ standalone, otherwise
+                           connectors/<name>/ in the nimbus-mcp-servers checkout
+                           found from the current directory, or under it if none)
   --standalone             emit a self-contained package importing @nimbus-dev/sdk
   --license <id>           SPDX licence for --standalone output (default: UNLICENSED)
-  --gateway-wiring <root>  also emit Nimbus Gateway sync/mapping skeletons (monorepo only)
-  --force                  allow --gateway-wiring to overwrite existing target files
+  --gateway-wiring <root>  also emit Nimbus Gateway sync/mapping skeletons (servers target only)
+  --force                  allow overwriting: a non-empty connector directory (servers
+                           target, with or without a checkout), an existing root
+                           package.json export, and --gateway-wiring target files
   --from-connector <dir>   read an existing connector directory and print its spec
   --partial                with --from-connector, emit a DRAFT spec instead of a blocker report
   --from-openapi <doc>     read an OpenAPI 3 document (JSON or YAML) and print a spec
@@ -211,9 +235,140 @@ async function handleInfoFlags(argv: readonly string[]): Promise<boolean> {
 }
 
 /** Where to write, when --out-dir did not say. */
-function resolveOutDir(opts: CliOptions, name: string): string {
+function resolveOutDir(opts: CliOptions, name: string, root: string | undefined): string {
   if (opts.outDir !== undefined) return opts.outDir;
-  return opts.standalone ? name : join("packages", "mcp-connectors", name);
+  if (opts.standalone) return name;
+  return root === undefined ? join("connectors", name) : join(root, "connectors", name);
+}
+
+/** What registering the connector in a nimbus-mcp-servers root package.json comes to. */
+type RootEdit = {
+  readonly root: string;
+  readonly pkgPath: string;
+  readonly text: string;
+  readonly line: string;
+  /** The `exports` key already existed and was replaced (only possible with --force). */
+  readonly replaced: boolean;
+};
+
+/**
+ * The target-side edits `bun run check` needs beside the new connector, computed from the spec and
+ * the checkout's own files (src/next-steps.ts). Printed, never made: each file exists to fail when
+ * the connector set changes unnoticed, and a generator that edited them would defeat that.
+ */
+function renderRootSteps(spec: ConnectorSpec, root: string, options: PlanOptions): string {
+  const read = (rel: string): string | undefined => {
+    try {
+      return readFileSync(join(root, ...rel.split("/")), "utf8");
+    } catch {
+      return undefined;
+    }
+  };
+  return renderNextSteps(planNextSteps(spec, read, biomeFormatTs, options));
+}
+
+/**
+ * The steps for a checkout that was found while `--out-dir` is somewhere other than
+ * `<root>/connectors/<name>`, where the export is not registered. A directory directly under
+ * `<root>/connectors/` is still a connector of that checkout — its count moves — so it gets the
+ * exact steps, with the import pointed at the directory it is really in. Anywhere else the
+ * connector is not in the checkout yet, so the steps are the generic ones to make once it is.
+ */
+function renderMisplacedSteps(
+  spec: ConnectorSpec,
+  root: string,
+  outDir: string,
+  replacing: boolean,
+): string {
+  const dir = basename(resolve(outDir));
+  if (samePath(dirname(resolve(outDir)), join(root, "connectors"))) {
+    return [
+      `Register "./${dir}": "./connectors/${dir}/src/server.ts" in the root package.json exports ` +
+        "by hand.",
+      renderRootSteps(spec, root, { replacing, dir }),
+    ].join("\n");
+  }
+  return [
+    `Once it is in ${join(root, "connectors")}, register it in the root package.json exports and ` +
+      "make these edits in the checkout:",
+    ...genericNextSteps(spec, biomeFormatTs).map((l) => `  - ${l}`),
+  ].join("\n");
+}
+
+/**
+ * The root package.json edit for a servers-target run, computed before anything is written so a
+ * key that already exists (without --force) fails the whole run rather than half of it. Undefined
+ * when there is no root, or the connector is not going to `<root>/connectors/<name>`, where the
+ * export path would not point at it.
+ */
+function planRootEdit(
+  opts: CliOptions,
+  name: string,
+  checkout: { readonly root: string; readonly pkgText: string } | undefined,
+  outDir: string,
+): RootEdit | undefined {
+  if (checkout === undefined) return undefined;
+  const { root, pkgText: rootPkgText } = checkout;
+  if (!samePath(outDir, join(root, "connectors", name))) {
+    console.log(
+      `note: ${outDir} is not ${join(root, "connectors", name)}, so the export in ` +
+        `${join(root, "package.json")} was not registered.`,
+    );
+    return undefined;
+  }
+  const pkgPath = join(root, "package.json");
+  const edit = addExportEntry(rootPkgText, name, opts.force);
+  return {
+    root,
+    pkgPath,
+    text: edit.text,
+    line: `"./${name}": "./connectors/${name}/src/server.ts"`,
+    replaced: edit.replaced,
+  };
+}
+
+/** The root package.json, or a clear refusal: it is read first so this error outranks any note. */
+function readRootPackage(root: string): string {
+  const pkgPath = join(root, "package.json");
+  try {
+    return readFileSync(pkgPath, "utf8");
+  } catch (err) {
+    throw new Error(
+      `${pkgPath} could not be read (${err instanceof Error ? err.message : String(err)}), so ` +
+        "the connector cannot be registered in it. Nothing was written.",
+    );
+  }
+}
+
+/**
+ * A servers-target connector directory that already holds files is somebody's connector: refuse
+ * before any write unless --force. An empty one is fine. Standalone behaviour is unchanged.
+ */
+function assertOutDirReplaceable(outDir: string, force: boolean): void {
+  if (!existsSync(outDir)) return;
+  if (!statSync(outDir).isDirectory()) {
+    throw new Error(`${outDir} exists and is not a directory. Nothing was written.`);
+  }
+  if (force || readdirSync(outDir).length === 0) return;
+  throw new Error(
+    `${outDir} already exists and is not empty, so generating into it would overwrite files. ` +
+      "Pass --force to overwrite it anyway. Nothing was written.",
+  );
+}
+
+/** Whether `outDir` already holds a connector: a non-empty directory, as assertOutDirReplaceable. */
+function holdsFiles(outDir: string): boolean {
+  return existsSync(outDir) && statSync(outDir).isDirectory() && readdirSync(outDir).length > 0;
+}
+
+/** Said once, when a servers-target run found no checkout to read or edit. */
+function noRootNote(spec: ConnectorSpec): string {
+  return [
+    "note: no nimbus-mcp-servers checkout found (a directory with shared/connector-server.ts " +
+      "and connectors/ above here): root edits skipped, default dependency ranges used. Register " +
+      "the connector in the root package.json exports, then make these edits in the checkout:",
+    ...genericNextSteps(spec, biomeFormatTs).map((l) => `  - ${l}`),
+  ].join("\n");
 }
 
 /** Tell the user how to format by hand, but only when we could not do it for them. */
@@ -421,6 +576,16 @@ function assembleDocumentSpec(loaded: LoadedDocument, docPath: string, ids: read
       'and "syncInterval" carry a provisional value instead, neither being able to hold prose. ' +
       "Review both before generating.",
   );
+  // Separate from the sentence above because these ARE marked, but marked to FAIL: a write
+  // operation carries "mutates", "recoverable", "scopeTarget" and "preState" placeholders (and the
+  // spec a "writeScope"), none of which parses. The spec cannot be generated until they are
+  // replaced, which is the property that stops a placeholder shipping.
+  console.error(
+    'note: every non-GET operation carries "mutates", "recoverable", "scopeTarget" and ' +
+      '"preState" placeholders, and the spec a "writeScope" one. Each is refused by the ' +
+      'generator until you replace it — set "effect", then fill them in, or delete all four from ' +
+      'a tool that only reads, and the "writeScope" once no write tool remains.',
+  );
 }
 
 /** Printed, not thrown, so the report keeps its shape; the throw is only how main exits 1. */
@@ -483,13 +648,53 @@ export async function main(argv: readonly string[]): Promise<void> {
   await generatePackage(opts);
 }
 
+/** Where a run writes and what it found there, all settled before anything is generated. */
+type GenerationPlan = {
+  readonly root: string | undefined;
+  readonly outDir: string;
+  readonly dirExisted: boolean;
+  readonly ranges: DependencyRanges | undefined;
+  readonly rootEdit: RootEdit | undefined;
+  readonly wiringDir: string | undefined;
+};
+
 /** The default command: a spec (from `--spec` or the prompts) generated, previewed or written. */
 async function generatePackage(opts: CliOptions): Promise<void> {
   const spec =
     opts.specPath !== undefined ? await parseSpecFile(opts.specPath) : promptForSpec(opts.name);
+  const plan = planGeneration(opts, spec);
 
-  const target = opts.standalone ? "standalone" : "monorepo";
-  const outDir = resolveOutDir(opts, spec.name);
+  await initFormatter();
+  warnIfUnformatted(plan.outDir);
+
+  const { files, wiring } = buildOutput(opts, spec, plan);
+  if (opts.dryRun) printDryRun(opts, spec, plan, files, wiring);
+  else await writeOutput(opts, spec, plan, files, wiring);
+}
+
+/**
+ * Locate the output and read the checkout it lands in, refusing what cannot be written before any
+ * generation work.
+ */
+function planGeneration(opts: CliOptions, spec: ConnectorSpec): GenerationPlan {
+  // The servers target writes into a nimbus-mcp-servers checkout: found from --out-dir when given
+  // (so --out-dir <root>/connectors/<name> still registers the export), otherwise from cwd.
+  const root = opts.standalone ? undefined : findServersRoot(opts.outDir ?? process.cwd());
+  const outDir = resolveOutDir(opts, spec.name, root);
+  if (!opts.standalone) assertOutDirReplaceable(outDir, opts.force);
+  // Read before anything is written: after writeFiles every target directory holds files.
+  const dirExisted = !opts.standalone && holdsFiles(outDir);
+  const checkout = root === undefined ? undefined : { root, pkgText: readRootPackage(root) };
+  const ranges: DependencyRanges | undefined =
+    root === undefined ? undefined : readDependencyRanges(root);
+  if (root !== undefined && ranges === undefined) {
+    console.log(
+      `note: ${join(root, "package.json")} does not declare all of @modelcontextprotocol/sdk, ` +
+        "@nimbus-dev/sdk and zod under dependencies (or could not be parsed), so the pinned " +
+        "default ranges are used and may not match the root's lockfile.",
+    );
+  }
+  const rootEdit = planRootEdit(opts, spec.name, checkout, outDir);
   // Opt-in only: undefined unless --gateway-wiring was passed, so normal generation is
   // entirely unaffected — no new console output, no new disk writes, no new failure mode.
   // Resolved here rather than beside the files below so that a --gateway-wiring pointed at
@@ -498,15 +703,25 @@ async function generatePackage(opts: CliOptions): Promise<void> {
     opts.gatewayWiring === undefined
       ? undefined
       : join(assertNimbusRoot(opts.gatewayWiring), "packages", "gateway", "src", "connectors");
+  return { root, outDir, dirExisted, ranges, rootEdit, wiringDir };
+}
 
-  await initFormatter();
-  warnIfUnformatted(outDir);
-
+/** The package's files and, with --gateway-wiring, the wiring's — both computed, neither written. */
+function buildOutput(
+  opts: CliOptions,
+  spec: ConnectorSpec,
+  plan: GenerationPlan,
+): { files: GeneratedFile[]; wiring: WiringOutput | undefined } {
+  const { ranges, wiringDir } = plan;
   // generate() and formatAll() are synchronous — do not await them.
   // exactOptionalPropertyTypes: spread rather than pass `license: undefined`, which would
-  // trip generate()'s monorepo guard on `!== undefined`.
+  // trip generate()'s servers-target guard on `!== undefined`.
   const files = formatAll(
-    generate(spec, { target, ...(opts.license === undefined ? {} : { license: opts.license }) }),
+    generate(spec, {
+      target: opts.standalone ? "standalone" : "servers",
+      ...(opts.license === undefined ? {} : { license: opts.license }),
+      ...(ranges === undefined ? {} : { ranges }),
+    }),
   );
   // emitWiring() throws when the spec has no tool named "*_list". Computed alongside the
   // main package, before either is written, so a spec that cannot be wired fails loudly
@@ -515,22 +730,61 @@ async function generatePackage(opts: CliOptions): Promise<void> {
     wiringDir === undefined ? undefined : { dir: wiringDir, files: formatAll(emitWiring(spec)) };
   // Checked before dry-run too, so a preview accurately reports what a real run would do.
   if (wiring !== undefined) assertWiringTargetsAbsent(wiring.dir, wiring.files, opts.force);
+  return { files, wiring };
+}
 
-  if (opts.dryRun) {
-    console.log(`Would write ${files.length} files to ${outDir}/\n`);
-    console.log(renderTree(files));
-    if (wiring !== undefined) {
-      console.log(
-        `\nWould write ${wiring.files.length} Gateway wiring file(s) to ${wiring.dir}/\n`,
-      );
-      console.log(renderTree(wiring.files));
-      console.log(`\n${renderWiringInstructions(spec)}`);
-    }
-    return;
+/** --dry-run: report what a real run would write and print, writing nothing. */
+function printDryRun(
+  opts: CliOptions,
+  spec: ConnectorSpec,
+  plan: GenerationPlan,
+  files: readonly GeneratedFile[],
+  wiring: WiringOutput | undefined,
+): void {
+  const { root, outDir, dirExisted, rootEdit } = plan;
+  console.log(`Would write ${files.length} files to ${outDir}/\n`);
+  console.log(renderTree(files));
+  if (rootEdit !== undefined) {
+    console.log(`\nWould add ${rootEdit.line} to ${rootEdit.pkgPath}`);
+    console.log(
+      renderRootSteps(spec, rootEdit.root, { replacing: dirExisted || rootEdit.replaced }),
+    );
+  } else if (!opts.standalone && root !== undefined) {
+    console.log(`\n${renderMisplacedSteps(spec, root, outDir, dirExisted)}`);
   }
+  if (!opts.standalone && root === undefined) console.log(`\n${noRootNote(spec)}`);
+  if (wiring !== undefined) {
+    console.log(`\nWould write ${wiring.files.length} Gateway wiring file(s) to ${wiring.dir}/\n`);
+    console.log(renderTree(wiring.files));
+    console.log(`\n${renderWiringInstructions(spec)}`);
+  }
+}
 
+/** A real run: the package, then the root export, then the wiring, each reported as written. */
+async function writeOutput(
+  opts: CliOptions,
+  spec: ConnectorSpec,
+  plan: GenerationPlan,
+  files: readonly GeneratedFile[],
+  wiring: WiringOutput | undefined,
+): Promise<void> {
+  const { root, outDir, dirExisted, rootEdit } = plan;
   await writeFiles(files, outDir);
   console.log(`Created ${outDir}/ (${files.length} files)`);
+  // Last on purpose: every check that can fail (read, parse, duplicate key, entry shape) already
+  // ran in planRootEdit, so a refused run has written nothing, and a failed write here leaves the
+  // connector directory complete rather than a registered export pointing at nothing.
+  if (rootEdit !== undefined) {
+    await writeFile(rootEdit.pkgPath, rootEdit.text, "utf8");
+    console.log(`Registered ${rootEdit.line} in ${rootEdit.pkgPath}`);
+    console.log(
+      renderRootSteps(spec, rootEdit.root, { replacing: dirExisted || rootEdit.replaced }),
+    );
+  } else if (!opts.standalone && root === undefined) {
+    console.log(noRootNote(spec));
+  } else if (!opts.standalone && root !== undefined) {
+    console.log(renderMisplacedSteps(spec, root, outDir, dirExisted));
+  }
 
   if (wiring !== undefined) {
     await writeFiles(wiring.files, wiring.dir);

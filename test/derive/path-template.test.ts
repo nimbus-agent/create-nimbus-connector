@@ -28,6 +28,11 @@ function pathOf(expression: string, locals: Map<string, PathLocal> = new Map()) 
  * scanning for the first call to `fetchLocal` or `fetchLocal + "Send"` inside the `nth` reg()
  * call in source order. Used to anchor a test to this repo's own real emitted output rather
  * than a hand-written approximation of it.
+ *
+ * A write tool's `registerWriteTool(...)` call counts as a tool call too: on the servers target
+ * every write registers through the consent registrar, and its handler builds the path the same
+ * way. Its config argument comes first, so a write with a before-state read would find that
+ * read's path instead — none of the tools this helper is pointed at has one.
  */
 function findPathArg(source: string, fetchLocal: string, toolIndex: number): unknown {
   const body = parseModule(source);
@@ -43,7 +48,8 @@ function findPathArg(source: string, fetchLocal: string, toolIndex: number): unk
     const record = node as Record<string, unknown>;
     if (record["type"] === "CallExpression") {
       const callee = record["callee"] as Record<string, unknown> | undefined;
-      if (callee?.["type"] === "Identifier" && callee["name"] === "reg") regCalls.push(record);
+      const name = callee?.["type"] === "Identifier" ? callee["name"] : undefined;
+      if (name === "reg" || name === "registerWriteTool") regCalls.push(record);
     }
     for (const key in record) {
       if (key === "loc") continue;
@@ -196,7 +202,7 @@ describe("recognizePath", () => {
   it("recovers zzwrite_item_create's declared path from this repo's own real emitted output", async () => {
     await initFormatter();
     const spec = parseSpec(JSON.parse(await Bun.file("fixtures/zzwrite.spec.json").text()));
-    const file = formatAll(generate(spec)).find((f) => f.path.join("/") === "src/server.ts")!;
+    const file = formatAll(generate(spec)).find((f) => f.path.join("/") === "src/tools.ts")!;
     const tool = spec.tools.find((t) => t.name === "zzwrite_item_create")!;
     // Confirms the real emitted hoist is the default-value form (`p.scope ?? "all"`), not the
     // boolean ternary — this is the ground truth the PathLocal built below asserts against.
@@ -223,7 +229,7 @@ describe("recognizePath", () => {
     // test pins that the refusal is real and clean, not a crash or a silent wrong answer.
     await initFormatter();
     const spec = parseSpec(JSON.parse(await Bun.file("fixtures/discord.spec.json").text()));
-    const file = formatAll(generate(spec)).find((f) => f.path.join("/") === "src/server.ts")!;
+    const file = formatAll(generate(spec)).find((f) => f.path.join("/") === "src/tools.ts")!;
     expect(file.content).toContain(
       "const u = new URL(`${DISCORD_API}/channels/${encodeURIComponent(parsed.channelId)}/messages`);",
     );

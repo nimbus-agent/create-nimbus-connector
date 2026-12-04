@@ -2,10 +2,11 @@ import { describe, expect, it } from "bun:test";
 import { hoistedLocals } from "../../../src/emit/server/args.ts";
 import { renderBodyExpr } from "../../../src/emit/server/body.ts";
 import type { RenderContext } from "../../../src/emit/server/path-template.ts";
-import { parseSpec, type ToolSpec } from "../../../src/spec.ts";
+import type { ToolSpec } from "../../../src/spec.ts";
+import { parseSpecSansWriteSafety } from "../../support/write-safety.ts";
 
 const toolOf = (o: Record<string, unknown>) =>
-  parseSpec({
+  parseSpecSansWriteSafety({
     name: "zz",
     title: "Zz",
     displayName: "Zz",

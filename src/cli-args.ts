@@ -12,7 +12,7 @@
  * which parse their own flags with it.
  */
 
-import { MONOREPO_LICENSE, validateLicense } from "./license.ts";
+import { SERVERS_LICENSE, validateLicense } from "./license.ts";
 
 export type CliOptions = {
   name?: string;
@@ -237,7 +237,7 @@ function assertFromConnectorGeneratesNothing(opts: CliOptions): void {
   }
   if (opts.standalone) {
     throw new Error(
-      "--from-connector reads its target (monorepo or standalone) FROM the connector directory " +
+      "--from-connector reads its target (servers or standalone) FROM the connector directory " +
         "and prints it as a stderr note — it does not generate a package for --standalone to " +
         "shape. Drop --standalone.",
     );
@@ -261,9 +261,10 @@ function assertFromConnectorGeneratesNothing(opts: CliOptions): void {
   // never reaches a valid command. Wrong advice is worse than none.
   if (opts.force) {
     throw new Error(
-      "--force lets --gateway-wiring overwrite files it did not create, and --from-connector " +
-        "writes no files at all — adding --gateway-wiring to give --force something to apply " +
-        "to is refused too. Drop --force.",
+      "--force replaces an existing connector directory or export key, or lets " +
+        "--gateway-wiring overwrite files it did not create, and --from-connector writes no " +
+        "files at all — adding --gateway-wiring to give --force something to apply to is " +
+        "refused too. Drop --force.",
     );
   }
 }
@@ -386,28 +387,34 @@ function assertFlagPrerequisites(opts: CliOptions): void {
   // A user who believes they set a license and did not is a worse outcome than an error.
   if (opts.license !== undefined && !opts.standalone) {
     throw new Error(
-      `--license applies to --standalone output only, and was not ignored: a monorepo-target ` +
-        `connector is ${MONOREPO_LICENSE} unconditionally, because it lives inside the AGPL ` +
-        `Nimbus repo and imports AGPL code from ../../shared/*. Add --standalone, or drop ` +
-        `--license.`,
+      `--license applies to --standalone output only, and was not ignored: a servers-target ` +
+        `connector is ${SERVERS_LICENSE} unconditionally, because it lives inside the AGPL ` +
+        `nimbus-mcp-servers repo and imports AGPL code from ../../shared/*. Add --standalone, or ` +
+        `drop --license.`,
     );
   }
-  if (opts.force && opts.gatewayWiring === undefined) {
-    throw new Error("--force only applies to --gateway-wiring output. Add it, or drop --force.");
+  // --force has two jobs: replace an existing root package.json export key (servers target) and
+  // overwrite --gateway-wiring files. --standalone without --gateway-wiring has neither.
+  if (opts.force && opts.standalone && opts.gatewayWiring === undefined) {
+    throw new Error(
+      "--force replaces a root package.json export or overwrites --gateway-wiring files, and a " +
+        "--standalone package with no --gateway-wiring has neither. Drop --force, or add " +
+        "--gateway-wiring.",
+    );
   }
   if (opts.partial && opts.fromConnector === undefined) {
     throw new Error(
       "--partial only applies to --from-connector output. Add it, or drop --partial.",
     );
   }
-  // --gateway-wiring is monorepo-target only, as the README says, and it was the one flag
+  // --gateway-wiring is servers-target only, as the README says, and it was the one flag
   // conflict here that was silently accepted instead. It is not merely ineffective under
   // --standalone: it would still write two files into the Nimbus checkout, importing
   // "../sync/types.ts" and registering a Syncable, for a connector deliberately generated to
   // live outside that repository.
   if (opts.gatewayWiring !== undefined && opts.standalone) {
     throw new Error(
-      "--gateway-wiring applies to the monorepo target only, and was not ignored: it writes " +
+      "--gateway-wiring applies to the servers target only, and was not ignored: it writes " +
         "<name>-sync.ts and <name>-mapping.ts into the Nimbus Gateway, which a --standalone " +
         "connector does not live in and is not registered with. Drop --standalone, or drop " +
         "--gateway-wiring.",

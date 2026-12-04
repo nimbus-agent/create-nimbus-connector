@@ -83,9 +83,9 @@ export type EnvEntry = {
  * matchers below used to pin it with `typeAnnotationName(...) === "Record"`, which reports the
  * head name only — so `Record<string, number>` and `Record<unknown, unknown>` satisfied it, and a
  * module writing either recovered IDENTICAL `EnvEntry` fields and re-emitted `Record<string,
- * string>`. Different bytes, an unchanged spec, and nothing able to see it: `diff:golden` compares
- * emitted output, the round trip emits the annotation on both legs, and the totality rule reports
- * statements nobody claimed, not statements claimed wrongly.
+ * string>`. Different bytes, an unchanged spec, and nothing able to see it: the since-retired
+ * `diff:golden` compared emitted output only, the round trip emits the annotation on both legs, and
+ * the totality rule reports statements nobody claimed, not statements claimed wrongly.
  *
  * Shared across all four rather than repeated at each, because the asymmetry is exactly what
  * surfaced the defect: `hasWriteHelperSignature` (server/fetch-helper.ts) had already pinned
@@ -906,8 +906,8 @@ function recognizeBasicAuth(fn: AstNode): EnvEntry | undefined {
 // recognizer existed, no module this deriver could claim contained one, and nothing here looked.
 // A claim is a byte range, so a comment inside it is claimed along with the statements and simply
 // vanishes on re-emission: `deriveSpec` returns `ok: true` for a module it provably cannot
-// regenerate, which is the one thing its contract forbids. Neither `diff:golden` nor the round
-// trip can see it, since both emit the comment on the way in and out.
+// regenerate, which is the one thing its contract forbids. Neither the since-retired `diff:golden`
+// nor the round trip could see it, since both emit the comment on the way in and out.
 //
 // `search-filter.ts` is the precedent and this is its mirror image: there `emitSearchFilter`
 // writes NO comment, so `hasLeadingComment` refusing any is the whole check. Here the emitter

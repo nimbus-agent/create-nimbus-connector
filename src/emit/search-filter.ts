@@ -9,8 +9,8 @@ import {
 import type { GeneratedFile } from "../types.ts";
 import type { GenerateTarget } from "./index.ts";
 
-const SHARED = "../../shared/search-filter.ts";
-const SEARCH_TOOL = "../../shared/mcp-search-tool.ts";
+const SHARED = "../../../shared/search-filter.ts";
+const SEARCH_TOOL = "../../../shared/mcp-search-tool.ts";
 const KIT = "@nimbus-dev/sdk/connector-kit";
 
 /** The `fieldsFromKeys`-expressible shape of one filter's entries. */
@@ -23,6 +23,15 @@ function byBareName(a: string, b: string): number {
 
 /** A single-name import stays on one line; two or more use the wrapped block form. */
 function renderBlockImport(names: readonly string[], from: string): string {
+  // Every name a type: `import type { X }`, the form Biome's `useImportType` asks for. The inline
+  // `import { type X }` is a lint warning, and nimbus-mcp-servers lints with
+  // `--error-on-warnings`, so it failed `bun run check` (found by `bun run acceptance`, 2026-12-03).
+  if (names.length > 0 && names.every((n) => n.startsWith("type "))) {
+    return renderBlockImport(
+      names.map((n) => n.slice("type ".length)),
+      from,
+    ).replace(/^import \{/, "import type {");
+  }
   if (names.length === 1) return `import { ${names[0]} } from "${from}";`;
   return ["import {", ...names.map((n) => `  ${n},`), `} from "${from}";`].join("\n");
 }
@@ -144,7 +153,7 @@ function filterImportNames(
   return filterNames;
 }
 
-/** The emitted file's import prologue: one barrel standalone, two modules in the monorepo. */
+/** The emitted file's import prologue: one barrel standalone, two modules in the servers target. */
 function renderImportLines(
   target: GenerateTarget,
   filterNames: readonly string[],
@@ -153,13 +162,13 @@ function renderImportLines(
   if (target === "standalone") {
     // One barrel, so one import: the SDK's connector-kit re-exports SearchFilter
     // alongside the rest (Task 12). Gated on anyStub for the same reason as the
-    // monorepo branch below — a standalone spec whose search tool(s) are all keyed
+    // servers branch below — a standalone spec whose search tool(s) are all keyed
     // never names SearchFilter in its body, so importing it unconditionally would be
     // an unused import under the generated package's own noUnusedLocals.
     const names = anyStub ? [...filterNames, "type SearchFilter"] : [...filterNames];
     return [renderBlockImport(names.toSorted(byBareName), KIT)];
   }
-  // Two modules in the monorepo, and the split is not cosmetic: SearchFilter is
+  // Two modules in the servers target, and the split is not cosmetic: SearchFilter is
   // declared in shared/mcp-search-tool.ts, NOT in shared/search-filter.ts. Emitting it
   // from the latter is an unresolved import that fails the connector's own tsc.
   // Both specifiers are relative, and "mcp-search-tool" sorts before "search-filter".

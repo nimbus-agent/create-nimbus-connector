@@ -19,7 +19,7 @@ const FRAME = [
   'import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";',
   'import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";',
   'import { z } from "zod";',
-  'import { createRegisterSimpleTool, createZodToolRegistrar, mcpJsonResult as jsonResult } from "../../shared/mcp-tool-kit.ts";',
+  'import { createRegisterSimpleTool, createZodToolRegistrar, mcpJsonResult as jsonResult } from "@nimbus-dev/sdk/connector-kit";',
   'const mcp = new McpServer({ name: "nimbus-newrelic", version: "0.1.0" });',
   "const reg = createZodToolRegistrar(createRegisterSimpleTool(mcp));",
   "const transport = new StdioServerTransport();",
@@ -67,7 +67,7 @@ const REFUSED_FRAMES = [
       'import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";',
       'import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";',
       'import { z } from "zod";',
-      'import { createRegisterSimpleTool, createZodToolRegistrar, mcpJsonResult as jsonResult } from "../../shared/mcp-tool-kit.ts";',
+      'import { createRegisterSimpleTool, createZodToolRegistrar, mcpJsonResult as jsonResult } from "@nimbus-dev/sdk/connector-kit";',
       'const mcp = new McpServer({ name: "nimbus-newrelic", version: "0.1.0" });',
       "const reg = createZodToolRegistrar(createRegisterSimpleTool(mcp));",
       "const transport = new StdioServerTransport();",
@@ -174,9 +174,9 @@ const REFUSED_FRAMES = [
   // `wiring()` (src/emit/server/index.ts) writes `{ name: …, version: … }` with both keys bare,
   // and the underlying objectProps parse resolves `{ "name": … }` to the same `key`. So the
   // quoted form recovered the IDENTICAL connectorName and varName and re-emitted the bare form —
-  // a claimed frame whose spec provably regenerates different bytes, which neither diff:golden
-  // (it emits what it read) nor the totality rule (the statement WAS claimed) can see.
-  // `bareKeyedProps` (src/derive/read.ts) is the pin.
+  // a claimed frame whose spec provably regenerates different bytes, which neither the
+  // since-retired diff:golden (it emitted what it read) nor the totality rule (the statement WAS
+  // claimed) can see. `bareKeyedProps` (src/derive/read.ts) is the pin.
   [
     "rejects a quoted `name` key in the McpServer literal",
     FRAME.replace('{ name: "nimbus-newrelic"', '{ "name": "nimbus-newrelic"'),
@@ -201,7 +201,9 @@ function rewrite(source: string, from: string, to: string): string {
 }
 
 /**
- * A fixture's emitted `src/server.ts` and `nimbus.extension.json`.
+ * A fixture's emitted `src/server.ts` and `nimbus.extension.json`, on the standalone target: the
+ * one single-file layout `recognizeFrame` reads (the servers target's bootstrap + `tools.ts` pair
+ * is `recognizeServersFrame`'s, and has no McpServer const or transport tail to vary).
  *
  * The near-miss modules below are built by surgery on THIS repository's own output, never
  * transcribed from a real connector: `src/`, `test/` and `fixtures/` may not carry AGPL connector
@@ -211,7 +213,9 @@ function rewrite(source: string, from: string, to: string): string {
  */
 function emitted(name: string): { server: string; manifest: string } {
   const specPath = join(import.meta.dir, "..", "..", "fixtures", `${name}.spec.json`);
-  const files = formatAll(generate(parseSpec(JSON.parse(readFileSync(specPath, "utf8")))));
+  const files = formatAll(
+    generate(parseSpec(JSON.parse(readFileSync(specPath, "utf8"))), { target: "standalone" }),
+  );
   const read = (path: string): string => {
     const file = files.find((f) => displayPath(f.path) === path);
     if (file === undefined) throw new Error(`${name} emitted no ${path}`);
@@ -263,8 +267,8 @@ function inlinedTransport(mcpVar: string): (source: string) => string {
  * of fields — the near miss recovers the same spec, field for field, with no opportunity to
  * forget one. Both axes are case 2 under docs/ROADMAP.md's *Shape variance the emitter models
  * one way* ("Wiring and tail idiom"): they are shapes `wiring()` and `tail()` never write, so
- * `diff:golden` cannot check this widening and these assertions are the whole of what stands
- * between a correct one and a wrong one.
+ * the since-retired `diff:golden` could not check this widening and these assertions are the whole
+ * of what stands between a correct one and a wrong one.
  *
  * The byte-diff's silence here is structural, not an oversight: because the emitter writes the
  * canonical form, a connector in either near-miss shape re-emits as the canonical one and reaches
@@ -292,8 +296,8 @@ describe("recognizeFrame reads the split registrar and the inlined transport", (
 
   // Both styles, same as the split registrar above, because this axis spans both.
   //
-  // Measured 2026-08-07 against `packages/mcp-connectors` tree `94fd3623` (Nimbus commit
-  // `b3a6f159`), re-measurable in two greps over that directory — the recipe
+  // Measured 2026-08-07 against the pre-move `packages/mcp-connectors` tree `94fd3623` (Nimbus
+  // commit `b3a6f159`), re-measurable in two greps over that directory — the recipe
   // `isInlinedTransportConnect`'s own docstring records, and the reason these figures are dated
   // here rather than deleted: which style this test has to run on is a CONCLUSION drawn from them,
   // so a reader who cannot check the premise cannot check the conclusion.
@@ -364,17 +368,16 @@ describe("recognizeFrame", () => {
     expect(claims.claims()).toEqual([]);
   });
 
-  // Task 5: rest-kit is the hand-rolled five elements plus an import from rest-tool-kit.ts —
+  // Task 5: rest-kit is the hand-rolled five elements plus makeRestToolRegistrar in the kit import —
   // wiring() emits the same prologue/epilogue for both styles (only the McpServer binding's own
   // name differs, "mcp" vs "server", and this recognizer already reads that off the node), so
   // the discriminator is exactly this one extra import.
-  it('recognizes "rest-kit" when a rest-tool-kit.ts import is present, claiming it too', () => {
+  it('recognizes "rest-kit" when makeRestToolRegistrar is among the kit import names', () => {
     const source = [
       'import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";',
       'import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";',
       'import { z } from "zod";',
-      'import { createRegisterSimpleTool, createZodToolRegistrar } from "../../shared/mcp-tool-kit.ts";',
-      'import { makeRestToolRegistrar } from "../../shared/rest-tool-kit.ts";',
+      'import { createRegisterSimpleTool, createZodToolRegistrar, makeRestToolRegistrar } from "@nimbus-dev/sdk/connector-kit";',
       'const server = new McpServer({ name: "nimbus-zzstandalone", version: "0.1.0" });',
       "const reg = createZodToolRegistrar(createRegisterSimpleTool(server));",
       "const transport = new StdioServerTransport();",
@@ -389,8 +392,8 @@ describe("recognizeFrame", () => {
     expect(claims.unclaimed(statements)).toEqual([]);
   });
 
-  it('recognizes "hand-rolled", not "rest-kit", when no rest-tool-kit.ts import is present', () => {
-    // FRAME itself has no such import — re-asserted here (rather than only inferred from the
+  it('recognizes "hand-rolled", not "rest-kit", when makeRestToolRegistrar is not imported', () => {
+    // FRAME itself imports no such name — re-asserted here (rather than only inferred from the
     // very first test above) so a future change to FRAME that accidentally added one would fail
     // this test rather than silently making the two styles indistinguishable.
     const frame = recognizeFrame(parseModule(FRAME), createClaimSet());
@@ -468,15 +471,14 @@ describe("frameFailureKind", () => {
   // against the whole corpus, so that diagnostic never once printed. What is asserted instead is
   // the fallback for a module in the recognized shape that still misses part of it.
   //
-  // The absence is a live fact, so it carries how to re-check it: run
-  // `bun run reach --verbose --nimbus-root <path>` and grep the histogram for the bucket name. It
-  // was absent on 2026-08-07 against `packages/mcp-connectors` tree `94fd3623`. That is the whole
-  // reason this comment names a bucket at all — a reader meeting a *present* bucket must be able
-  // to tell that this sentence went stale rather than that the test is wrong.
+  // The absence was measured, on 2026-08-07, with the since-retired `reach --verbose` histogram
+  // against the pre-move `packages/mcp-connectors` tree `94fd3623`, which no longer exists to
+  // re-measure against. This comment names the bucket so that a reader who finds it *present* in a
+  // blocker report can tell that this sentence went stale rather than that the test is wrong.
   it("faults a partial named-callback read-only module on the element it actually lacks", () => {
     const source = [
-      'import { mcpJsonResult as jsonResult } from "../../shared/mcp-tool-kit.ts";',
-      'import { runReadOnlyMcpConnector } from "../../shared/run-read-only-mcp-connector.ts";',
+      'import { mcpJsonResult as jsonResult } from "@nimbus-dev/sdk/connector-kit";',
+      'import { runReadOnlyMcpConnector } from "./run-read-only-mcp-connector.ts";',
       "export async function startConnector(): Promise<void> {",
       '  await runReadOnlyMcpConnector("nimbus-zzreadonly", registerZzTools);',
       "}",

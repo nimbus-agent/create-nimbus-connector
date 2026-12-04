@@ -1,4 +1,6 @@
 import { beforeAll, describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { generate } from "../../src/emit/index.ts";
 import { formatAll, initFormatter } from "../../src/format.ts";
 import { parseSpec } from "../../src/spec.ts";
@@ -30,7 +32,7 @@ describe("generate", () => {
   beforeAll(async () => {
     await initFormatter();
   });
-  it("emits exactly the six-file connector tree", () => {
+  it("emits exactly the seven-file connector tree", () => {
     expect(
       generate(spec)
         .map((f) => displayPath(f.path))
@@ -40,21 +42,21 @@ describe("generate", () => {
       "nimbus.extension.json",
       "package.json",
       "src/server.ts",
+      "src/tools.ts",
       "test/sandbox.test.ts",
       "tsconfig.json",
     ]);
   });
 
-  it("wires the hand-rolled server with relative shared imports", () => {
-    const src = generate(spec).find((f) => displayPath(f.path) === "src/server.ts")!.content;
-    expect(src).toContain('import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";');
-    expect(src).toContain('} from "../../shared/mcp-tool-kit.ts";');
+  it("wires the hand-rolled tools with relative shared imports and no MCP SDK import", () => {
+    const src = generate(spec).find((f) => displayPath(f.path) === "src/tools.ts")!.content;
+    expect(src).not.toContain("@modelcontextprotocol/sdk");
+    expect(src).toContain('} from "../../../shared/mcp-tool-kit.ts";');
     expect(src).toContain(
-      'const mcp = new McpServer({ name: "nimbus-newrelic", version: "0.1.0" });',
+      "export function registerNewrelicTools(server: { tool: (...args: never) => unknown }): void {",
     );
-    expect(src).toContain("const reg = createZodToolRegistrar(createRegisterSimpleTool(mcp));");
-    expect(src).toContain("const transport = new StdioServerTransport();");
-    expect(src).toContain("await mcp.connect(transport);");
+    expect(src).toContain("const reg = createZodToolRegistrar(createRegisterSimpleTool(server));");
+    expect(src).not.toContain("transport");
   });
 
   it("uses server/rest-tool-kit wiring for rest-kit style", () => {
@@ -70,12 +72,18 @@ describe("generate", () => {
         inlineHeaders: { Accept: "application/json" },
       },
     });
-    const src = generate(restSpec).find((f) => displayPath(f.path) === "src/server.ts")!.content;
-    expect(src).toContain('} from "../../shared/rest-tool-kit.ts";');
-    expect(src).toContain(
-      'const server = new McpServer({ name: "nimbus-newrelic", version: "0.1.0" });',
+    const tools = generate(restSpec).find((f) => displayPath(f.path) === "src/tools.ts")!.content;
+    expect(tools).toContain('} from "../../../shared/rest-tool-kit.ts";');
+    // The rest-kit registrar is built from `reg`, so it moves inside the register function.
+    const fnAt = tools.indexOf("export function registerNewrelicTools(");
+    expect(fnAt).toBeGreaterThan(-1);
+    expect(tools.indexOf("const registerNewrelicTool = makeRestToolRegistrar({")).toBeGreaterThan(
+      fnAt,
     );
-    expect(src).toContain("await server.connect(transport);");
+    const server = generate(restSpec).find((f) => displayPath(f.path) === "src/server.ts")!.content;
+    expect(server).toContain(
+      'const { server, start } = createConnectorServer({ name: "nimbus-newrelic", version: "0.1.0" });',
+    );
   });
 
   it("propagates validation failures", () => {
@@ -91,44 +99,59 @@ describe("generate", () => {
   it("omits the jsonResult import for an all-stub hand-rolled spec", () => {
     const stubSpec = parseSpec({
       ...JSON.parse(JSON.stringify({ ...spec, title: undefined, id: undefined })),
+      // A spec with no fetching tool emits no fetch helper, so its env accessor would be called by
+      // nothing and validation refuses it (src/validate.ts). This case has no use for one.
+      env: [],
+      fetchHelper: {
+        local: "nrGet",
+        base: "https://api.newrelic.com",
+        inlineHeaders: { Accept: "application/json" },
+      },
       tools: [
         { name: "newrelic_application_list", description: "List APM applications.", impl: "stub" },
       ],
     });
-    const src = generate(stubSpec).find((f) => displayPath(f.path) === "src/server.ts")!.content;
+    const src = generate(stubSpec).find((f) => displayPath(f.path) === "src/tools.ts")!.content;
     expect(src).not.toContain("jsonResult");
   });
 
   it("keeps the jsonResult import for a hand-rolled spec with one real tool", () => {
-    const src = generate(spec).find((f) => displayPath(f.path) === "src/server.ts")!.content;
+    const src = generate(spec).find((f) => displayPath(f.path) === "src/tools.ts")!.content;
     expect(src).toContain("mcpJsonResult as jsonResult");
   });
 
   it("omits the z import for a zero-tool spec", () => {
     const zeroToolSpec = parseSpec({
       ...JSON.parse(JSON.stringify({ ...spec, title: undefined, id: undefined })),
+      // A spec with no fetching tool emits no fetch helper, so its env accessor would be called by
+      // nothing and validation refuses it (src/validate.ts). This case has no use for one.
+      env: [],
+      fetchHelper: {
+        local: "nrGet",
+        base: "https://api.newrelic.com",
+        inlineHeaders: { Accept: "application/json" },
+      },
       tools: [],
     });
-    const src = generate(zeroToolSpec).find(
-      (f) => displayPath(f.path) === "src/server.ts",
-    )!.content;
+    const src = generate(zeroToolSpec).find((f) => displayPath(f.path) === "src/tools.ts")!.content;
     expect(src).not.toContain("import { z }");
   });
 
   it("keeps the z import for a spec with tools", () => {
-    const src = generate(spec).find((f) => displayPath(f.path) === "src/server.ts")!.content;
+    const src = generate(spec).find((f) => displayPath(f.path) === "src/tools.ts")!.content;
     expect(src).toContain("import { z }");
   });
 
-  it("produces a formattable, well-seamed server.ts for a full newrelic-shaped spec", () => {
+  it("produces a formattable, well-seamed tools.ts for a full newrelic-shaped spec", () => {
     const files = formatAll(generate(spec));
-    const src = files.find((f) => displayPath(f.path) === "src/server.ts")!.content;
-    expect(src.startsWith("import { McpServer }")).toBe(true);
-    expect(src).toContain(
-      'const mcp = new McpServer({ name: "nimbus-newrelic", version: "0.1.0" });',
-    );
-    expect(src.endsWith("await mcp.connect(transport);\n")).toBe(true);
+    const src = files.find((f) => displayPath(f.path) === "src/tools.ts")!.content;
+    expect(src.startsWith('import { z } from "zod";\nimport {')).toBe(true);
+    expect(src).toContain("export const NEWRELIC_TOOL_NAMES = [");
+    expect(src.endsWith("}\n")).toBe(true);
     expect(src).not.toContain("\n\n\n");
+    const server = files.find((f) => displayPath(f.path) === "src/server.ts")!.content;
+    expect(server.endsWith("await start();\n")).toBe(true);
+    expect(server).not.toContain("\n\n\n");
   });
 });
 
@@ -154,15 +177,26 @@ const restKit = parseSpec({
   tools: [{ name: "acme_item_list", description: "List items.", path: "/v1/items" }],
 });
 
-function server(spec: Parameters<typeof generate>[0], target?: "monorepo" | "standalone"): string {
+function server(spec: Parameters<typeof generate>[0], target?: "servers" | "standalone"): string {
   const opts = target === undefined ? undefined : { target };
   return generate(spec, opts).find((f) => displayPath(f.path) === "src/server.ts")!.content;
 }
 
+function tools(spec: Parameters<typeof generate>[0]): string {
+  return generate(spec).find((f) => displayPath(f.path) === "src/tools.ts")!.content;
+}
+
 describe("generate target", () => {
-  it("defaults to monorepo, keeping relative shared imports", () => {
-    expect(server(handRolled)).toContain('} from "../../shared/mcp-tool-kit.ts";');
-    expect(server(handRolled)).not.toContain("@nimbus-dev/sdk/connector-kit");
+  it("defaults to servers, keeping relative shared imports", () => {
+    expect(tools(handRolled)).toContain('} from "../../../shared/mcp-tool-kit.ts";');
+    expect(tools(handRolled)).not.toContain("@nimbus-dev/sdk/connector-kit");
+    expect(server(handRolled)).toContain("../../../shared/connector-server.ts");
+  });
+
+  it("emits no src/tools.ts for standalone", () => {
+    const paths = generate(handRolled, { target: "standalone" }).map((f) => displayPath(f.path));
+    expect(paths).toContain("src/server.ts");
+    expect(paths).not.toContain("src/tools.ts");
   });
 
   it("emits one kit import for standalone hand-rolled", () => {
@@ -186,8 +220,14 @@ describe("generate target", () => {
       description: "d.",
       serviceLabel: "Acme",
       style: "hand-rolled",
-      env: [{ vars: ["ACME_TOKEN"], local: "headers", bindings: ["t"], auth: "bearer" }],
-      fetchHelper: { local: "acmeGet", base: "https://api.acme.test", headers: "headers" },
+      // A spec with no fetching tool emits no fetch helper, so its env accessor would be called by
+      // nothing and validation refuses it (src/validate.ts). This case has no use for one.
+      env: [],
+      fetchHelper: {
+        local: "acmeGet",
+        base: "https://api.acme.test",
+        inlineHeaders: { Accept: "application/json" },
+      },
       tools: [{ name: "acme_write", description: "Write.", impl: "stub" }],
     });
     const src = server(allStub, "standalone");
@@ -225,7 +265,7 @@ describe("generate target", () => {
   it("sorts the standalone import block the way `biome check` demands", () => {
     // The kit is a package specifier, so it sorts with the other packages — after
     // "@modelcontextprotocol/*" and before "zod" — not into the trailing relative-import
-    // group where the monorepo target's "../../shared/*" import lives. Getting this wrong
+    // group where the servers target's "../../shared/*" import lives. Getting this wrong
     // makes every generated package fail its own `bun run lint` on the first run.
     for (const spec of [handRolled, restKit]) {
       const lines = server(spec, "standalone").split("\n");
@@ -241,11 +281,13 @@ describe("generate target", () => {
     }
   });
 
-  it("keeps the monorepo import block in its two-group shape", () => {
-    const lines = server(handRolled).split("\n");
-    const zod = lines.indexOf('import { z } from "zod";');
-    expect(lines[zod + 1]).toBe("");
-    expect(lines[zod + 2]).toContain("import {");
+  it("runs the servers-target import block straight from zod into the relative group", () => {
+    for (const spec of [handRolled, restKit]) {
+      const lines = tools(spec).split("\n");
+      const zod = lines.indexOf('import { z } from "zod";');
+      expect(zod).toBe(0);
+      expect(lines[zod + 1]).toStartWith("import {");
+    }
   });
 
   it("sandbox tests are identical for both targets", () => {
@@ -254,15 +296,83 @@ describe("generate target", () => {
         generate(spec, target === undefined ? undefined : { target }).find(
           (f) => displayPath(f.path) === "test/sandbox.test.ts",
         );
-      const monorepoSandbox = find();
+      const serversSandbox = find();
       const standaloneSandbox = find("standalone");
       // Assert the file exists first. Comparing `?.content` alone passed as
       // `undefined === undefined` if emitSandboxTest were dropped from generate()
       // entirely — the exact deletion this test is supposed to catch.
-      expect(monorepoSandbox).toBeDefined();
+      expect(serversSandbox).toBeDefined();
       expect(standaloneSandbox).toBeDefined();
-      expect(monorepoSandbox?.content).toContain("runSandboxContractTests");
-      expect(monorepoSandbox?.content).toBe(standaloneSandbox?.content);
+      expect(serversSandbox?.content).toContain("runSandboxContractTests");
+      expect(serversSandbox?.content).toBe(standaloneSandbox?.content);
+    }
+  });
+});
+
+function fixture(name: string): ReturnType<typeof parseSpec> {
+  const path = join(import.meta.dir, "..", "..", "fixtures", `${name}.spec.json`);
+  return parseSpec(JSON.parse(readFileSync(path, "utf8")));
+}
+
+function file(spec: ReturnType<typeof parseSpec>, path: string): string {
+  const found = generate(spec).find((f) => displayPath(f.path) === path);
+  if (found === undefined) throw new Error(`no ${path} emitted`);
+  return found.content;
+}
+
+describe("servers target (the nimbus-mcp-servers layout)", () => {
+  const newrelicSpec = fixture("newrelic");
+
+  it("servers target emits server.ts and tools.ts", () => {
+    const paths = generate(newrelicSpec).map((f) => displayPath(f.path));
+    expect(paths).toContain("src/server.ts");
+    expect(paths).toContain("src/tools.ts");
+  });
+
+  it("bootstrap is three statements per style", () => {
+    for (const s of [newrelicSpec, fixture("discord")]) {
+      const id = s.name;
+      const title = s.title.replaceAll(/[^A-Za-z0-9]/g, "");
+      const src = file(s, "src/server.ts");
+      expect(src).toContain(`createConnectorServer({ name: "nimbus-${id}", version: "0.1.0" })`);
+      expect(src).toContain(`register${title}Tools(server)`);
+      expect(src).toContain("await start()");
+      expect(src).not.toContain("reg(");
+    }
+    const readOnly = fixture("mercury");
+    expect(file(readOnly, "src/server.ts")).toContain(
+      'runReadOnlyMcpConnector("nimbus-mercury", (reg) => registerMercuryTools(reg))',
+    );
+  });
+
+  it("tools.ts exports the names and the register function", () => {
+    const src = file(newrelicSpec, "src/tools.ts");
+    expect(src).toContain("export const NEWRELIC_TOOL_NAMES = [");
+    const names = newrelicSpec.tools.map((t) => JSON.stringify(t.name));
+    const listed = src.slice(src.indexOf("NEWRELIC_TOOL_NAMES"), src.indexOf("] as const;"));
+    expect([...listed.matchAll(/"[^"]+"/g)].map((m) => m[0])).toEqual(names);
+    expect(src).toContain("export function registerNewrelicTools(");
+  });
+
+  it("hyphenated id", () => {
+    const meet = fixture("google-meet");
+    const src = file(meet, "src/tools.ts");
+    expect(src).toContain("export const GOOGLE_MEET_TOOL_NAMES = [");
+    expect(src).toContain("export function registerGoogleMeetTools(");
+    expect(file(meet, "src/server.ts")).toContain("registerGoogleMeetTools(server)");
+  });
+
+  it("no pre-move paths", () => {
+    for (const name of ["newrelic", "discord", "mercury", "zzsearch", "zzsearchstub"]) {
+      const files = generate(fixture(name));
+      for (const f of files) {
+        expect(f.content).not.toMatch(/(?<!\.\.\/)\.\.\/\.\.\/shared\//);
+        expect(f.content).not.toContain("../../../tsconfig.base.json");
+      }
+      const tsconfig = JSON.parse(file(fixture(name), "tsconfig.json")) as { extends: string };
+      expect(tsconfig.extends).toBe("../../tsconfig.base.json");
+      const pkg = JSON.parse(file(fixture(name), "package.json")) as { private: boolean };
+      expect(pkg.private).toBe(true);
     }
   });
 });

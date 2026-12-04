@@ -2,7 +2,14 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import { type AstNode, initParser, parseModule } from "../../src/derive/ast.ts";
 import { createClaimSet } from "../../src/derive/claims.ts";
 import { deriveSpec } from "../../src/derive/index.ts";
-import { arrowFn, blockBody, callArgs, expressionOf } from "../../src/derive/read.ts";
+import {
+  arrowFn,
+  blockBody,
+  callArgs,
+  exportedDeclaration,
+  expressionOf,
+  functionBody,
+} from "../../src/derive/read.ts";
 import { type ArgFields, recognizeArgs } from "../../src/derive/server/args.ts";
 import { type HoistSection, splitHoists } from "../../src/derive/server/hoists.ts";
 import { recognizeQueryBlock, recognizeQueryLines } from "../../src/derive/server/query.ts";
@@ -174,10 +181,20 @@ function emit(spec: unknown): Map<string, string> {
   return new Map(files.map((f) => [displayPath(f.path), f.content]));
 }
 
+/** `src/tools.ts` — on the servers target, the module every registration is emitted into. */
 function emittedServer(spec: unknown): string {
-  const server = emit(spec).get("src/server.ts");
-  if (server === undefined) throw new Error("no src/server.ts emitted");
-  return server;
+  const tools = emit(spec).get("src/tools.ts");
+  if (tools === undefined) throw new Error("no src/tools.ts emitted");
+  return tools;
+}
+
+/**
+ * The module's statements with `register<X>Tools` replaced by its body — the splice deriveSpec
+ * applies — so a registration inside the register function is found where it used to sit at
+ * module scope.
+ */
+function registrationStatements(source: string): AstNode[] {
+  return parseModule(source).flatMap((s) => functionBody(exportedDeclaration(s)) ?? [s]);
 }
 
 let PRISTINE: string;
@@ -194,7 +211,7 @@ beforeAll(async () => {
 
 /** The module's first block-bodied `pathFn`, plus the args of the same registrar call's schema. */
 function queryCall(source: string): { body: AstNode; args: Record<string, ArgFields> } {
-  for (const statement of parseModule(source)) {
+  for (const statement of registrationStatements(source)) {
     const args = callArgs(expressionOf(statement));
     if (args?.length !== 4) continue;
     const arrow = arrowFn(args[3]);
@@ -360,8 +377,12 @@ describe("recognizeQueryBlock", () => {
 });
 
 describe("the query branch inside deriveSpec", () => {
-  function derive(files: Map<string, string>, server = files.get("src/server.ts")!) {
-    return deriveSpec({ server, manifest: files.get("nimbus.extension.json")! });
+  function derive(files: Map<string, string>, tools = files.get("src/tools.ts")!) {
+    return deriveSpec({
+      server: files.get("src/server.ts")!,
+      tools,
+      manifest: files.get("nimbus.extension.json")!,
+    });
   }
 
   function expectRoundTrip(spec: unknown): void {
@@ -424,7 +445,7 @@ describe("the query branch inside deriveSpec", () => {
     const files = emit(HOISTED_BASE_SPEC);
     expectBasePrefixMismatch(
       files,
-      corrupt(files.get("src/server.ts")!, "${ZZ_BASE}/v1/items", "${OTHER}/v1/items"),
+      corrupt(files.get("src/tools.ts")!, "${ZZ_BASE}/v1/items", "${OTHER}/v1/items"),
     );
   });
 
@@ -433,7 +454,7 @@ describe("the query branch inside deriveSpec", () => {
     expectBasePrefixMismatch(
       files,
       corrupt(
-        files.get("src/server.ts")!,
+        files.get("src/tools.ts")!,
         "new URL(`https://api.zzqueryunit.test/v1/items`)",
         "new URL(`https://other.test/v1/items`)",
       ),
@@ -448,7 +469,7 @@ describe("the query branch inside deriveSpec", () => {
     expectBasePrefixMismatch(
       files,
       corrupt(
-        files.get("src/server.ts")!,
+        files.get("src/tools.ts")!,
         "new URL(`${ZZ_BASE}/v1/items`)",
         "new URL(`https://api.zzqueryunit.test/v1/items`)",
       ),
@@ -515,8 +536,12 @@ describe("recognizeQueryBlock, hand-rolled tail", () => {
 });
 
 describe("the hand-rolled query branch inside deriveSpec", () => {
-  function derive(files: Map<string, string>, server = files.get("src/server.ts")!) {
-    return deriveSpec({ server, manifest: files.get("nimbus.extension.json")! });
+  function derive(files: Map<string, string>, tools = files.get("src/tools.ts")!) {
+    return deriveSpec({
+      server: files.get("src/server.ts")!,
+      tools,
+      manifest: files.get("nimbus.extension.json")!,
+    });
   }
 
   function expectRoundTrip(spec: unknown): void {
@@ -555,7 +580,7 @@ describe("the hand-rolled query branch inside deriveSpec", () => {
       ...HAND_SPEC,
       tools: [{ ...HAND_SPEC.tools[0]!, method: "POST" }],
     });
-    const result = recognizeTools(parseModule(source), createClaimSet(), "zzGet");
+    const result = recognizeTools(registrationStatements(source), createClaimSet(), "zzGet");
     expect(result?.tools.map((t) => (t as { method?: string }).method)).toEqual(["POST"]);
   });
 
@@ -594,7 +619,7 @@ describe("the hand-rolled query branch inside deriveSpec", () => {
     expectBlockers(
       files,
       corrupt(
-        files.get("src/server.ts")!,
+        files.get("src/tools.ts")!,
         "new URL(`https://api.zzqueryhand.test/v1/items`)",
         "new URL(`https://other.test/v1/items`)",
       ),
@@ -635,7 +660,7 @@ describe("the hand-rolled query branch inside deriveSpec", () => {
     const files = emit({ ...HAND_SPEC, tools: [HAND_SPEC.tools[1]!] });
     expectBlockers(
       files,
-      corrupt(files.get("src/server.ts")!, PLAIN_FETCH_LINE, PASSTHROUGH_LINE),
+      corrupt(files.get("src/tools.ts")!, PLAIN_FETCH_LINE, PASSTHROUGH_LINE),
       "fetch-helper:query-passthrough-mismatch",
     );
   });
@@ -644,7 +669,7 @@ describe("the hand-rolled query branch inside deriveSpec", () => {
     const files = emit(HAND_SPEC);
     expectBlockers(
       files,
-      corrupt(files.get("src/server.ts")!, PASSTHROUGH_LINE, PLAIN_FETCH_LINE),
+      corrupt(files.get("src/tools.ts")!, PASSTHROUGH_LINE, PLAIN_FETCH_LINE),
       "fetch-helper:query-passthrough-mismatch",
     );
   });

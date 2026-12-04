@@ -24,7 +24,7 @@ export type RootSpec = {
   readonly flagName: string;
   /** The environment variable, written as a user sees it, e.g. `$NIMBUS_ROOT`. */
   readonly envName: string;
-  /** What could not be found, e.g. `the Nimbus monorepo`. */
+  /** What could not be found, e.g. `the Nimbus checkout`. */
   readonly subject: string;
   /** Names the checkout kind in "exists but is not a <X> checkout". */
   readonly checkoutOf: string;

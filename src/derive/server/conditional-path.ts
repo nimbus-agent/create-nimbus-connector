@@ -21,9 +21,10 @@ import { binary, blockBody, ifStatement, isIdent, memberOn, returnArgument } fro
  *     means ONE path when ALL of them are absent, where a ladder means a different path PER
  *     argument. Reading it as a ladder would change behaviour, which is why `binary` is the
  *     reader and a LogicalExpression falls out on its own;
- *   - measured 2026-08-09 against `packages/mcp-connectors` tree `67c7390a`, all twelve corpus
- *     connectors that branch on an optional argument test `=== undefined` and nothing else, so
- *     any other test is a hand-written shape this generator was never asked to produce.
+ *   - measured 2026-08-09 against the pre-move `packages/mcp-connectors` tree `67c7390a`, all
+ *     twelve corpus connectors that branch on an optional argument test `=== undefined` and
+ *     nothing else, so any other test is a hand-written shape this generator was never asked to
+ *     produce.
  */
 
 /**
@@ -93,14 +94,14 @@ function returnedFromBlock(consequent: AstNode): AstNode | undefined {
  * One rung: `if (<param>.<absent> === undefined) { return <call>; }`.
  *
  * `param` is an INPUT, never the literal `"p"`. The corpus writes three spellings — measured
- * 2026-08-09 against `packages/mcp-connectors` tree `67c7390a`, by grepping every connector's
- * `src/*.ts` for `async (<name>) =>`: 215 `p`, 92 `parsed`, 4 `data`. (The pattern is not spelled
- * out here: it contains a glob that would close this comment.) A reader hardcoding `p.` would
- * fail 92 handlers SILENTLY — a recognizer that matches
- * nothing simply leaves the connector blocked, which is indistinguishable from a connector that
- * genuinely cannot be read, and every other test in this module's test file would still pass.
- * `tools-hand.ts` already threads the name through for the same reason (`ToolFields.query`'s
- * docstring: "parameterised only by the handler's parameter name").
+ * 2026-08-09 against the pre-move `packages/mcp-connectors` tree `67c7390a`, by grepping every
+ * connector's `src/*.ts` for `async (<name>) =>`: 215 `p`, 92 `parsed`, 4 `data`. (The pattern is
+ * not spelled out here: it contains a glob that would close this comment.) A reader hardcoding `p.`
+ * would fail 92 handlers SILENTLY — a recognizer that matches nothing simply leaves the connector
+ * blocked, which is indistinguishable from a connector that genuinely cannot be read, and every
+ * other test in this module's test file would still pass. `tools-hand.ts` already threads the name
+ * through for the same reason (`ToolFields.query`'s docstring: "parameterised only by the handler's
+ * parameter name").
  *
  * `memberOn` is what pins the receiver: unlike `hoists.ts`'s and `path-template.ts`'s deliberately
  * lax `<anything>.<name>` reads, a guard's test is the ONE place the parameter identity decides

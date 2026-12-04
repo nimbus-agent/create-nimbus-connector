@@ -25,7 +25,7 @@ body:
     attributes:
       label: Which real connector has this shape?
       description: A Nimbus connector name, if one exists. Say "none — new service" if this is not in the corpus.
-      placeholder: "packages/mcp-connectors/elasticsearch"
+      placeholder: "connectors/elasticsearch"
     validations:
       required: false
 

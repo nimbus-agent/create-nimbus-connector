@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { resolveNimbusRoot } from "../../src/golden/resolve.ts";
 import { tempDirs } from "../support/tmp.ts";
@@ -9,8 +9,7 @@ afterAll(tmp.cleanup);
 
 function fakeNimbus(): string {
   const root = tmp.make("nimbus-");
-  mkdirSync(join(root, "packages", "mcp-connectors", "shared"), { recursive: true });
-  writeFileSync(join(root, "packages", "mcp-connectors", "shared", "mcp-tool-kit.ts"), "");
+  mkdirSync(join(root, "packages", "gateway", "src", "connectors"), { recursive: true });
   return root;
 }
 
@@ -38,11 +37,9 @@ describe("resolveNimbusRoot", () => {
     // dependency on this machine's actual checkout layout.
     const workspace = tmp.make("workspace-");
     const validSibling = join(workspace, "Nimbus");
-    mkdirSync(join(validSibling, "packages", "mcp-connectors", "shared"), { recursive: true });
-    writeFileSync(
-      join(validSibling, "packages", "mcp-connectors", "shared", "mcp-tool-kit.ts"),
-      "",
-    );
+    mkdirSync(join(validSibling, "packages", "gateway", "src", "connectors"), {
+      recursive: true,
+    });
 
     const scriptDir = join(workspace, "some-project", "scripts");
     mkdirSync(scriptDir, { recursive: true });

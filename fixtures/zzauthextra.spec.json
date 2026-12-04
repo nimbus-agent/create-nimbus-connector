@@ -1,0 +1,52 @@
+{
+  "name": "zzauthextra",
+  "title": "Zzauthextra",
+  "displayName": "ZZ Auth Extra",
+  "description": "Throwaway auth-expressiveness fixture, hand-rolled style. Matches no real connector. Exercises a fused accessor carrying two extraHeaders, in an order no sort produces, wired as the fetch helper's headers. Split out of zzauth, whose fetch helper can call only one accessor.",
+  "serviceLabel": "ZZ Auth Extra",
+  "style": "hand-rolled",
+  "network": [
+    "api.zzauthextra.test"
+  ],
+  "syncInterval": 300,
+  "minNimbusVersion": "0.2.0",
+  "env": [
+    {
+      "vars": [
+        "ZZAUTHEXTRA_SECRET"
+      ],
+      "local": "extraHeadersAuth",
+      "bindings": [
+        "s"
+      ],
+      "auth": "bearer",
+      "extraHeaders": {
+        "X-Zzauthextra-Second": "2",
+        "X-Zzauthextra-First": "1"
+      }
+    }
+  ],
+  "fetchHelper": {
+    "local": "zzauthextraGet",
+    "base": "https://api.zzauthextra.test",
+    "headers": "extraHeadersAuth"
+  },
+  "tools": [
+    {
+      "name": "zzauthextra_item_list",
+      "description": "List items.",
+      "path": "/v1/items"
+    },
+    {
+      "name": "zzauthextra_item_get",
+      "description": "Get one item by id.",
+      "args": {
+        "itemId": {
+          "type": "string",
+          "min": 1
+        }
+      },
+      "path": "/v1/items/${arg.itemId|enc}"
+    }
+  ]
+}

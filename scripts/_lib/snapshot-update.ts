@@ -17,7 +17,7 @@
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { writeFiles } from "../../src/cli.ts";
-import { generate } from "../../src/emit/index.ts";
+import { type GenerateTarget, generate } from "../../src/emit/index.ts";
 import { formatAll } from "../../src/format.ts";
 import {
   compareSnapshot,
@@ -54,7 +54,7 @@ export function loadExistingSnapshot(dir: string): Map<string, string> {
 
 /** One fixture's update, decided but not yet written. */
 export type SnapshotPlan = {
-  /** The formatted standalone package the fixture's spec generates today. */
+  /** The formatted package the fixture's spec generates today, for the plan's target. */
   readonly files: readonly GeneratedFile[];
   /** `<snapshotsDir>/<name>`, the tree `files` replaces. */
   readonly outDir: string;
@@ -65,17 +65,19 @@ export type SnapshotPlan = {
 };
 
 /**
- * Generate `<fixturesDir>/<name>.spec.json` for the standalone target, formatted, and compare it
- * with the tree under `<snapshotsDir>/<name>`. Reads only. `formatAll` requires an initialised
- * formatter; the driver refuses to run without one, since a snapshot is checked in byte-exact.
+ * Generate `<fixturesDir>/<name>.spec.json` for `target` (standalone unless said), formatted, and
+ * compare it with the tree under `<snapshotsDir>/<name>`. Reads only. `formatAll` requires an
+ * initialised formatter; the driver refuses to run without one, since a snapshot is checked in
+ * byte-exact.
  */
 export function planSnapshotUpdate(
   name: string,
   fixturesDir: string,
   snapshotsDir: string,
+  target: GenerateTarget = "standalone",
 ): SnapshotPlan {
   const spec = parseSpec(JSON.parse(readFileSync(join(fixturesDir, `${name}.spec.json`), "utf8")));
-  const files = formatAll(generate(spec, { target: "standalone" }));
+  const files = formatAll(generate(spec, { target }));
   const actual = new Map(files.map((f) => [displayPath(f.path), f.content]));
   const outDir = join(snapshotsDir, name);
 
@@ -105,7 +107,7 @@ export async function applySnapshotUpdate(plan: SnapshotPlan): Promise<void> {
   }
 }
 
-/** The closing tally across every fixture the run updated. */
+/** The closing tally across every snapshot tree the run updated, one per fixture and target. */
 export function snapshotSummary(diffs: readonly SnapshotDiff[]): string {
   let added = 0;
   let changed = 0;
@@ -115,5 +117,5 @@ export function snapshotSummary(diffs: readonly SnapshotDiff[]): string {
     changed += d.changed.length;
     removed += d.missing.length;
   }
-  return `${diffs.length} write fixture(s): ${added} added, ${changed} changed, ${removed} removed.`;
+  return `${diffs.length} snapshot tree(s): ${added} added, ${changed} changed, ${removed} removed.`;
 }
