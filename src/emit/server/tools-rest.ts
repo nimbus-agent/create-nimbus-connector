@@ -1,20 +1,24 @@
-import { type ConnectorSpec, parsePathTemplate, registrarName } from "../../spec.ts";
+import {
+  type ConnectorSpec,
+  parsePathTemplate,
+  registrarName,
+  restWriteRegistrarName,
+  tokenEnvVar,
+} from "../../spec.ts";
 import { hoistedLocals, renderHoists, renderZodSchema } from "./args.ts";
 import { renderBodyExpr } from "./body.ts";
+import {
+  isConsentWrite,
+  needsReadRegistrar,
+  renderWriteRegistrar,
+  renderWriteToolConfig,
+} from "./consent.ts";
 import { baseExpr } from "./fetch-helper.ts";
 import { renderPath } from "./path-template.ts";
 import { renderQueryBlock, usedHoists } from "./query.ts";
 import { registrationHead, renderStubTool } from "./tools-hand.ts";
 
 const PARAM = "parsed";
-
-function tokenEnvVar(spec: ConnectorSpec): string {
-  const authEntry = spec.env.find((e) => e.auth !== undefined);
-  if (authEntry === undefined) {
-    throw new Error('style "rest-kit" requires one env entry with an "auth" field.');
-  }
-  return authEntry.vars[0]!;
-}
 
 /**
  * The registrar call's closing lines: the optional init-callback argument, then `);`. All
@@ -24,10 +28,20 @@ function closeCall(lines: readonly string[], initArg: string | undefined): strin
   return [...lines, ...(initArg === undefined ? [] : [initArg]), ");"].join("\n");
 }
 
-function renderTool(spec: ConnectorSpec, tool: ConnectorSpec["tools"][number]): string {
-  const name = registrarName(spec);
+/**
+ * One registration. A read tool goes through the `register<Title>Tool` factory; a write tool on
+ * the servers target (`writeConfig` set) through `register<Title>WriteTool`, the
+ * `makeRestWriteToolRegistrar` twin, which takes the same path and init callbacks with the consent
+ * config as its second argument — so the two differ in the callee and that one argument only.
+ */
+function renderTool(
+  spec: ConnectorSpec,
+  tool: ConnectorSpec["tools"][number],
+  writeConfig?: string,
+): string {
+  const name = writeConfig === undefined ? registrarName(spec) : restWriteRegistrarName(spec);
   const schema = renderZodSchema(tool.args, spec.argsSchemaStyle);
-  const head = registrationHead(name, tool, schema);
+  const head = registrationHead(name, tool, schema, writeConfig);
 
   // tools-hand.ts's stub with a non-async callback — see `renderStubTool`.
   if (tool.impl === "stub") return renderStubTool(head, tool, false);
@@ -101,15 +115,43 @@ function renderTool(spec: ConnectorSpec, tool: ConnectorSpec["tools"][number]): 
   return closeCall(lines, initArg);
 }
 
-export function renderRestKitTools(spec: ConnectorSpec): string {
-  const factory = [
-    `const ${registrarName(spec)} = makeRestToolRegistrar({`,
-    "  registrar: reg,",
+/**
+ * `consent` is true on the servers target, where a write tool registers through
+ * `register<Title>WriteTool` — built by `makeRestWriteToolRegistrar` from shared/rest-tool-kit.ts
+ * over the consent registrar's `registerWriteTool`, as the target's rest connectors (github,
+ * gitlab) build theirs. That registrar hands the tool's config to `registerWriteTool` unchanged,
+ * `capturePreState` included, and runs the same token -> fetch -> `mcpJsonResultIfOk` body the read
+ * factory does. Each factory is emitted only while a tool is left to use it — an unread factory
+ * const is a TS6133 in the generated package. Standalone passes false and registers every tool
+ * through the read factory.
+ */
+export function renderRestKitTools(spec: ConnectorSpec, consent = false): string {
+  const shared = [
     `  tokenEnv: ${JSON.stringify(tokenEnvVar(spec))},`,
     `  serviceLabel: ${JSON.stringify(spec.serviceLabel)},`,
     `  fetch: ${spec.fetchHelper.local},`,
     "});",
+  ];
+  const factory = [
+    `const ${registrarName(spec)} = makeRestToolRegistrar({`,
+    "  registrar: reg,",
+    ...shared,
+  ].join("\n");
+  const writeFactory = [
+    `const ${restWriteRegistrarName(spec)} = makeRestWriteToolRegistrar({`,
+    "  registerWriteTool,",
+    ...shared,
   ].join("\n");
 
-  return [factory, ...spec.tools.map((t) => renderTool(spec, t))].join("\n\n");
+  const writes = consent && renderWriteRegistrar(spec) !== undefined;
+  const tools = spec.tools.map((t) =>
+    writes && isConsentWrite(spec, t)
+      ? renderTool(spec, t, renderWriteToolConfig(spec, t))
+      : renderTool(spec, t),
+  );
+  return [
+    ...(!consent || needsReadRegistrar(spec) ? [factory] : []),
+    ...(writes ? [writeFactory] : []),
+    ...tools,
+  ].join("\n\n");
 }

@@ -391,6 +391,44 @@
               "delete"
             ]
           },
+          "mutates": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
+          },
+          "recoverable": {
+            "type": "boolean"
+          },
+          "scopeTarget": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "arg": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "kind",
+              "arg"
+            ],
+            "additionalProperties": false
+          },
+          "preState": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "additionalProperties": false
+          },
           "body": {
             "type": "object",
             "propertyNames": {
@@ -480,6 +518,23 @@
         ],
         "additionalProperties": false
       }
+    },
+    "writeScope": {
+      "type": "object",
+      "properties": {
+        "kinds": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          }
+        }
+      },
+      "required": [
+        "kinds"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [

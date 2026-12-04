@@ -161,7 +161,7 @@ named `fieldsOf`.
 kinds and **14 cannot** — a join over a non-`tags` array, a numeric coercion, an alternate tag
 shape, a conditional array search, a per-item concatenation. **Defining a local helper does not
 on its own put a file out of reach**: a helper that walks a nested path is exactly a `path`
-entry, which is why an earlier count said 9. See `docs/ROADMAP.md`'s *Measuring reach*.
+entry, which is why an earlier count said 9. See `docs/ROADMAP.md`'s *Measuring reach* (a historical section: the harness it describes is retired).
 
 The stub replaces the *filter*, not the extractor, and that placement is load-bearing: a
 throwing extractor never fires on an empty result set, so the tool would report

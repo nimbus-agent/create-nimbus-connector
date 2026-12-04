@@ -29,6 +29,7 @@ import {
   isAsyncFunction,
   isIdent,
   isNullLiteral,
+  isTypeOnlyImport,
   newOf,
   returnArgument,
   stringLit,
@@ -371,8 +372,8 @@ function expectedFilterNames(
   return names.sort(byBareName);
 }
 
-const SHARED = "../../shared/search-filter.ts";
-const SEARCH_TOOL = "../../shared/mcp-search-tool.ts";
+const SHARED = "../../../shared/search-filter.ts";
+const SEARCH_TOOL = "../../../shared/mcp-search-tool.ts";
 const KIT = "@nimbus-dev/sdk/connector-kit";
 
 /**
@@ -380,23 +381,31 @@ const KIT = "@nimbus-dev/sdk/connector-kit";
  * emitter never aliases one of these), or a `type` import — matched against `expected`'s exact
  * name SET and ORDER, not merely its members. `renderBlockImport`'s one-line-vs-wrapped choice
  * is pure formatting and carries no AST distinction, so it is not (and need not be) checked here.
+ *
+ * Its clause-level choice is: when every expected name is a type, the emitter writes
+ * `import type { X }` (Biome's `useImportType`), and only that spelling matches — the inline
+ * `import { type X }` it used to write is refused, so a hand edit to the other form is not
+ * recovered as this generator's output. A mixed set keeps the inline per-name `type`.
  */
 function matchPlainNamedImport(stmt: AstNode, from: string, expected: readonly string[]): boolean {
   if (importSource(stmt) !== from) return false;
   const names = importNames(stmt);
   if (names === undefined || names.some((n) => n.imported !== n.local)) return false;
-  const actual = names.map((n) => (n.isType ? `type ${n.imported}` : n.imported));
+  const allTypes = expected.length > 0 && expected.every((n) => n.startsWith("type "));
+  const clauseType = isTypeOnlyImport(stmt);
+  if (clauseType !== allTypes || (clauseType && names.some((n) => n.isType))) return false;
+  const actual = names.map((n) => (n.isType || clauseType ? `type ${n.imported}` : n.imported));
   return actual.length === expected.length && actual.every((n, i) => n === expected[i]);
 }
 
 /**
- * The monorepo import shape: one statement from `../../shared/search-filter.ts` naming every
+ * The servers-target import shape: one statement from `../../../shared/search-filter.ts` naming every
  * primitive the body uses, preceded — only when at least one filter is a throwing stub — by a
- * second statement importing `type SearchFilter` from `../../shared/mcp-search-tool.ts` (the
+ * second statement importing `type SearchFilter` from `../../../shared/mcp-search-tool.ts` (the
  * ONLY place that type is declared; emitting it from `search-filter.ts` would be an unresolved
  * import in the generated package's own `tsc`, per `renderImportLines`'s own comment).
  */
-function matchMonorepoImports(
+function matchServersImports(
   preamble: readonly AstNode[],
   filterNames: readonly string[],
   anyStub: boolean,
@@ -433,7 +442,7 @@ function matchImports(
   anyStub: boolean,
 ): AstNode[] | undefined {
   return (
-    matchMonorepoImports(preamble, filterNames, anyStub) ??
+    matchServersImports(preamble, filterNames, anyStub) ??
     matchStandaloneImports(preamble, filterNames, anyStub)
   );
 }

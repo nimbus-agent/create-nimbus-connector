@@ -1,15 +1,23 @@
-import type { ConnectorSpec, ToolSpec } from "../../spec.ts";
+import { type ConnectorSpec, consentWriteTools, type ToolSpec } from "../../spec.ts";
 import type { GeneratedFile } from "../../types.ts";
 import type { GenerateTarget } from "../index.ts";
+import { emitBootstrap, registerToolsFn, toolNamesConst } from "./bootstrap.ts";
+import {
+  CONSENT_IMPORT,
+  CONSENT_KIT,
+  needsReadRegistrar,
+  renderWriteRegistrar,
+} from "./consent.ts";
 import { renderEnvAccessors } from "./env.ts";
 import { renderBaseConst, renderReadHelper, renderWriteHelper } from "./fetch-helper.ts";
 import { renderHandRolledTools } from "./tools-hand.ts";
 import { renderRestKitTools } from "./tools-rest.ts";
 
 const KIT = "@nimbus-dev/sdk/connector-kit";
-const MCP_TOOL_KIT = "../../shared/mcp-tool-kit.ts";
-const RUN_READ_ONLY = "../../shared/run-read-only-mcp-connector.ts";
-const SEARCH_TOOL = "../../shared/mcp-search-tool.ts";
+const MCP_TOOL_KIT = "../../../shared/mcp-tool-kit.ts";
+const RUN_READ_ONLY = "../../../shared/run-read-only-mcp-connector.ts";
+const SEARCH_TOOL = "../../../shared/mcp-search-tool.ts";
+const REST_TOOL_KIT = "../../../shared/rest-tool-kit.ts";
 const ZOD_IMPORT = 'import { z } from "zod";';
 
 /** Lexicographic order of two strings, as a `sort` comparator result. */
@@ -52,9 +60,9 @@ function usesEncodeBasicAuthHeader(spec: ConnectorSpec): boolean {
  * demands of the generated package's own `bun run lint`.
  *
  * Alphabetical insertion point: "encodeBasicAuthHeader" sorts after "createZodToolRegistrar"
- * and before "makeRestToolRegistrar" / "mcpJsonResult as jsonResult". The monorepo
+ * and before "makeRestToolRegistrar" / "mcpJsonResult as jsonResult". The servers target's
  * hand-rolled branch shares the constraint against the same export set, since
- * "../../shared/mcp-tool-kit.ts" also exports encodeBasicAuthHeader — but it never asks for
+ * "../../../shared/mcp-tool-kit.ts" also exports encodeBasicAuthHeader — but it never asks for
  * makeRestToolRegistrar, which lives in a second, separate shared module there.
  */
 function kitImportNames(
@@ -62,11 +70,13 @@ function kitImportNames(
   withRestRegistrar: boolean,
   target: GenerateTarget,
 ): string[] {
-  // Monorepo read-only-kit delegates to the shared helper and names neither primitive;
+  // Servers-target read-only-kit delegates to the shared helper and names neither primitive;
   // standalone emits the glue itself, so it needs both, plus the two types the glue's
   // signature references.
+  // On the servers target a connector whose every tool is a write builds no `reg` (see
+  // consent.ts's needsReadRegistrar), so it names neither primitive either.
   const names =
-    spec.style === "read-only-kit" && target === "monorepo"
+    target === "servers" && (spec.style === "read-only-kit" || !needsReadRegistrar(spec))
       ? []
       : ["createRegisterSimpleTool", "createZodToolRegistrar"];
   if (spec.style === "read-only-kit" && target === "standalone") {
@@ -93,7 +103,7 @@ function searchTools(spec: ConnectorSpec): ToolSpec[] {
  * Whether this server must define searchToolInputSchema itself.
  *
  * Only a zero-arg search tool calls the helper at all — one that declares args inlines its
- * merged z.object instead (renderSchema in search.ts). On the monorepo target the helper is
+ * merged z.object instead (renderSchema in search.ts). On the servers target the helper is
  * imported from shared/mcp-search-tool.ts; on standalone it CANNOT be, because it is the one
  * search symbol the SDK deliberately does not export: it constructs a zod schema, and
  * `@nimbus-dev/sdk` ships an empty `dependencies` so that installing it pulls nothing in —
@@ -117,7 +127,7 @@ function searchKitNames(spec: ConnectorSpec, target: GenerateTarget): string[] {
   const tools = searchTools(spec);
   if (tools.length === 0) return [];
   const names = ["matchesResult"];
-  if (target === "monorepo" && tools.some((t) => Object.keys(t.args).length === 0)) {
+  if (target === "servers" && tools.some((t) => Object.keys(t.args).length === 0)) {
     names.push("searchToolInputSchema");
   }
   // The two types the emitted glue's signature names. ZodObjectSchema may already be in the
@@ -133,7 +143,7 @@ function searchKitNames(spec: ConnectorSpec, target: GenerateTarget): string[] {
  * The specifier src/server.ts uses to reach src/search-filter.ts — the only relative import a
  * generated connector has, and the only place the two targets disagree about an extension.
  *
- * The monorepo corpus writes "./search-filter.ts" and the monorepo tsconfig allows it. A
+ * The nimbus-mcp-servers corpus writes "./search-filter.ts" and the servers tsconfig allows it. A
  * standalone package's tsconfig deliberately does not: `allowImportingTsExtensions` is absent
  * by design (see static.test.ts, "omits allowImportingTsExtensions — no .ts imports remain"),
  * and until Stage D no emitted standalone file had a relative import at all, so nothing tested
@@ -144,7 +154,7 @@ function searchKitNames(spec: ConnectorSpec, target: GenerateTarget): string[] {
  * which the two tools/list checks (source and bundled dist) prove rather than assume.
  */
 function filterSpecifier(target: GenerateTarget): string {
-  return target === "monorepo" ? "./search-filter.ts" : "./search-filter.js";
+  return target === "servers" ? "./search-filter.ts" : "./search-filter.js";
 }
 
 /**
@@ -166,9 +176,9 @@ function filterImport(spec: ConnectorSpec, target: GenerateTarget): string | und
 /**
  * A relative-specifier import (one or more rendered lines) keyed by its module specifier, so
  * a set of them can be emitted in Biome's alphabetical order regardless of which order the
- * caller happened to build them in. "../../shared/mcp-search-tool.ts" sorts before
- * "../../shared/mcp-tool-kit.ts", which sorts before
- * "../../shared/run-read-only-mcp-connector.ts" — and "./search-filter.ts" sorts after all
+ * caller happened to build them in. "../../../shared/mcp-search-tool.ts" sorts before
+ * "../../../shared/mcp-tool-kit.ts", which sorts before
+ * "../../../shared/run-read-only-mcp-connector.ts" — and "./search-filter.ts" sorts after all
  * three, since "." < "/" makes every "../…" specifier sort before a "./…" one.
  */
 type RelativeImportBlock = { readonly from: string; readonly lines: readonly string[] };
@@ -228,12 +238,13 @@ function usesZod(spec: ConnectorSpec, target: GenerateTarget): boolean {
 }
 
 /**
- * The package-specifier import group the emitted server opens with — empty for the one shape
- * that has none: monorepo read-only-kit, whose McpServer/StdioServerTransport wiring lives in
- * the shared runReadOnlyMcpConnector helper rather than in the emitted file.
+ * The @modelcontextprotocol group a standalone server opens with, every style alike — it builds
+ * its own McpServer and transport (read-only-kit inside its local runReadOnly glue). Empty on the
+ * servers target, whose `tools.ts` never touches either: the bootstrap gets the server from
+ * shared/connector-server.ts or shared/run-read-only-mcp-connector.ts.
  */
-function packageImportHead(spec: ConnectorSpec, target: GenerateTarget): string[] {
-  if (spec.style === "read-only-kit" && target === "monorepo") return [];
+function packageImportHead(target: GenerateTarget): string[] {
+  if (target === "servers") return [];
   return [
     'import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";',
     'import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";',
@@ -243,8 +254,8 @@ function packageImportHead(spec: ConnectorSpec, target: GenerateTarget): string[
 /**
  * Everything after the @modelcontextprotocol group on the standalone target.
  *
- * One barrel export, so one import regardless of style. Unlike the monorepo target's trailing
- * `../../shared/*` import — a relative specifier, which Biome sorts into its own group behind
+ * One barrel export, so one import regardless of style. Unlike the servers target's trailing
+ * `../../../shared/*` import — a relative specifier, which Biome sorts into its own group behind
  * a blank line — the kit is a package specifier, and "@nimbus-dev/sdk/connector-kit" sorts
  * after the "@modelcontextprotocol/*" entries but BEFORE "zod". It therefore belongs inside
  * the first group, in that position.
@@ -288,32 +299,71 @@ function searchAndFilterBlocks(spec: ConnectorSpec, target: GenerateTarget): Rel
   ];
 }
 
+/** The consent-kit import, as a block, for a connector with a write tool; empty otherwise. */
+function consentBlocks(spec: ConnectorSpec): RelativeImportBlock[] {
+  return renderWriteRegistrar(spec) === undefined
+    ? []
+    : [{ from: CONSENT_KIT, lines: [CONSENT_IMPORT] }];
+}
+
 /**
- * The relative-import group of a monorepo read-only-kit server.
+ * The relative-import group of a servers-target rest-kit `tools.ts`.
  *
- * No blank line precedes it: unlike hand-rolled/rest-kit (which precede the McpServer/
- * StdioServerTransport package group), read-only-kit's package group is "zod" alone, and
- * real connectors (mercury, bitrise, testflight, dbt, zoom, flagsmith, …) run it straight
- * into the relative-import group with no separating blank line.
+ * Each rest factory's import only while that factory is emitted (see `renderRestKitTools`): the
+ * read one while a read tool is left, the write one while a write tool exists. A before-state
+ * read is the one call the write factory does not make for the tool, so it takes its own token
+ * through `requireProcessEnv`.
+ */
+function restKitImportLines(spec: ConnectorSpec): string[] {
+  const writes = consentWriteTools(spec);
+  const withFactory = needsReadRegistrar(spec);
+  const kit = [
+    ...(withFactory ? ["createRegisterSimpleTool", "createZodToolRegistrar"] : []),
+    ...(writes.some((t) => t.preState !== undefined) ? ["requireProcessEnv"] : []),
+  ];
+  const rest = [
+    ...(withFactory ? ["makeRestToolRegistrar"] : []),
+    ...(writes.length > 0 ? ["makeRestWriteToolRegistrar"] : []),
+  ];
+  return sortedRelativeImportLines([
+    ...consentBlocks(spec),
+    ...(kit.length > 0
+      ? [{ from: MCP_TOOL_KIT, lines: renderNamedImport(kit, MCP_TOOL_KIT) }]
+      : []),
+    ...(rest.length > 0
+      ? [{ from: REST_TOOL_KIT, lines: renderNamedImport(rest, REST_TOOL_KIT) }]
+      : []),
+  ]);
+}
+
+/**
+ * The relative-import group of a servers-target read-only-kit `tools.ts`.
+ *
+ * Only the registrar's TYPE comes from the shared helper: `tools.ts` takes the registrar as its
+ * parameter, and the call to `runReadOnlyMcpConnector` itself lives in the bootstrap
+ * (`bootstrap.ts`). `shared/run-read-only-mcp-connector.ts` is the one shared module that
+ * exports `ZodToolRegistrar`.
  */
 function readOnlyKitImportLines(spec: ConnectorSpec, target: GenerateTarget): string[] {
   const kit = kitImportNames(spec, false, target);
   const blocks: RelativeImportBlock[] = [
+    ...consentBlocks(spec),
     ...(kit.length > 0
       ? [{ from: MCP_TOOL_KIT, lines: renderNamedImport(kit, MCP_TOOL_KIT) }]
       : []),
     {
       from: RUN_READ_ONLY,
-      lines: [`import { runReadOnlyMcpConnector } from "${RUN_READ_ONLY}";`],
+      lines: [`import type { ZodToolRegistrar } from "${RUN_READ_ONLY}";`],
     },
     ...searchAndFilterBlocks(spec, target),
   ];
   return sortedRelativeImportLines(blocks);
 }
 
-/** The relative-import group of a monorepo hand-rolled server. */
+/** The relative-import group of a servers-target hand-rolled `tools.ts`. */
 function handRolledImportLines(spec: ConnectorSpec, target: GenerateTarget): string[] {
   return sortedRelativeImportLines([
+    ...consentBlocks(spec),
     {
       from: MCP_TOOL_KIT,
       lines: renderNamedImport(kitImportNames(spec, false, target), MCP_TOOL_KIT),
@@ -322,34 +372,35 @@ function handRolledImportLines(spec: ConnectorSpec, target: GenerateTarget): str
   ]);
 }
 
+/**
+ * The import block of the standalone `src/server.ts` or the servers-target `src/tools.ts`.
+ *
+ * The servers target imports nothing from `@modelcontextprotocol/sdk`: the server and its
+ * transport belong to the bootstrap. Its one package import is zod, run straight into the
+ * relative group with no blank line between them — the shape every corpus `tools.ts` has
+ * (newrelic, circleci, mercury, …), whatever the style.
+ */
 function imports(spec: ConnectorSpec, target: GenerateTarget): string {
-  const head = packageImportHead(spec, target);
+  const head = packageImportHead(target);
 
   if (target === "standalone") {
     head.push(...standaloneImportLines(spec, target));
     return head.join("\n");
   }
 
-  // monorepo — unchanged from Stage A
   if (usesZod(spec, target)) head.push(ZOD_IMPORT);
 
   if (spec.style === "read-only-kit") {
     head.push(...readOnlyKitImportLines(spec, target));
-    return head.join("\n");
-  }
-
-  head.push("");
-  if (spec.style === "hand-rolled") {
+  } else if (spec.style === "hand-rolled") {
     head.push(...handRolledImportLines(spec, target));
   } else {
-    head.push(
-      'import { createRegisterSimpleTool, createZodToolRegistrar } from "../../shared/mcp-tool-kit.ts";',
-      'import { makeRestToolRegistrar } from "../../shared/rest-tool-kit.ts";',
-    );
+    head.push(...restKitImportLines(spec));
   }
   return head.join("\n");
 }
 
+/** Standalone only: the servers target's server is built by the bootstrap. */
 function wiring(spec: ConnectorSpec): string | undefined {
   if (spec.style === "read-only-kit") return undefined;
   const v = spec.style === "hand-rolled" ? "mcp" : "server";
@@ -359,6 +410,7 @@ function wiring(spec: ConnectorSpec): string | undefined {
   ].join("\n");
 }
 
+/** Standalone only, like `wiring`. */
 function tail(spec: ConnectorSpec): string | undefined {
   if (spec.style === "read-only-kit") return undefined;
   const v = spec.style === "hand-rolled" ? "mcp" : "server";
@@ -367,16 +419,68 @@ function tail(spec: ConnectorSpec): string | undefined {
   );
 }
 
+/** `consent`: the servers target, which registers write tools through the consent registrar. */
+function renderRegistrations(spec: ConnectorSpec, consent = false): string {
+  return isHandStyle(spec)
+    ? renderHandRolledTools(spec, consent)
+    : renderRestKitTools(spec, consent);
+}
+
 /**
- * The registrations, wrapped for read-only-kit. Indentation is deliberately NOT applied
- * here — generate() returns unformatted source and formatAll() reindents the block.
+ * The standalone registrations, wrapped for read-only-kit. Indentation is deliberately NOT
+ * applied here — generate() returns unformatted source and formatAll() reindents the block.
  */
-function renderTools(spec: ConnectorSpec): string {
-  const body = isHandStyle(spec) ? renderHandRolledTools(spec) : renderRestKitTools(spec);
+function renderStandaloneTools(spec: ConnectorSpec): string {
+  const body = renderRegistrations(spec);
   if (spec.style !== "read-only-kit") return body;
   return [`await runReadOnlyMcpConnector("nimbus-${spec.name}", (reg) => {`, body, "});"].join(
     "\n",
   );
+}
+
+/**
+ * The servers target's exported tool surface: the names, then `register<Title>Tools`.
+ *
+ * read-only-kit receives the registrar from `runReadOnlyMcpConnector`; hand-rolled and rest-kit
+ * receive the server and build the registrar inside the function. rest-kit's
+ * `register<Title>Tool` factory moves inside with it, since it is built from `reg`. The server
+ * parameter is typed structurally, `{ tool: (...args: never) => unknown }` — the shape the
+ * corpus's own `tools.ts` files declare — so `tools.ts` imports no MCP SDK type.
+ */
+function renderToolSurface(spec: ConnectorSpec): string {
+  const names = [
+    `export const ${toolNamesConst(spec)} = [`,
+    ...spec.tools.map((t) => `  ${JSON.stringify(t.name)},`),
+    "] as const;",
+  ].join("\n");
+  const fn = registerToolsFn(spec);
+  const body = renderRegistrations(spec, true);
+  // The consent registrar is built from the server, so a connector with a write tool takes one —
+  // on read-only-kit as the shared runner's second callback argument, typed `unknown` there.
+  const writeRegistrar = renderWriteRegistrar(spec);
+  const withReg = needsReadRegistrar(spec);
+  const setup = [
+    ...(withReg && spec.style !== "read-only-kit"
+      ? ["const reg = createZodToolRegistrar(createRegisterSimpleTool(server));"]
+      : []),
+    ...(writeRegistrar === undefined ? [] : [writeRegistrar]),
+  ];
+  const params =
+    spec.style === "read-only-kit"
+      ? // An unread `reg` parameter is a TS6133 under noUnusedParameters; the underscore is
+        // what both tsc and Biome read as "deliberately unused".
+        `${withReg ? "reg" : "_reg"}: ZodToolRegistrar${writeRegistrar === undefined ? "" : ", server: unknown"}`
+      : // The corpus's own parameter type for a connector with a write tool, which hands the
+        // server to createWriteToolRegistrar uncast; a read-only connector keeps the structural
+        // type, byte for byte.
+        `server: ${writeRegistrar === undefined ? "" : "ConsentServer & "}{ tool: (...args: never) => unknown }`;
+  const register = [
+    `export function ${fn}(${params}): void {`,
+    ...(setup.length === 0 ? [] : [...setup, ""]),
+    body,
+    "}",
+  ];
+  return [names, register.join("\n")].join("\n\n");
 }
 
 /**
@@ -431,37 +535,67 @@ function renderSearchSchemaGlue(): string {
   ].join("\n");
 }
 
-export function emitServer(spec: ConnectorSpec, target: GenerateTarget): GeneratedFile {
-  const isHand = isHandStyle(spec);
-  const readHelper = renderReadHelper(spec);
+/**
+ * The module-scope sections both shapes share, after the imports: the base const, the env
+ * accessors and the fetch helpers.
+ */
+function helperSections(spec: ConnectorSpec, consent = false): string[] {
+  const readHelper = renderReadHelper(spec, consent);
   const writeHelper = renderWriteHelper(spec);
-  const baseConst = renderBaseConst(spec);
-  const sections = [
-    imports(spec, target),
+  const baseConst = renderBaseConst(spec, consent);
+  return [
     // Ahead of the env accessors, where mercury's `BASE` and bitrise's `BITRISE_API` sit.
-    // Undefined unless fetchHelper.baseConst asks for it, so the existing fixtures cannot
-    // move.
+    // Undefined unless fetchHelper.baseConst asks for it.
     ...(baseConst === undefined ? [] : [baseConst]),
     // Env accessors are emitted for hand-rolled and read-only-kit (isHandStyle), never
     // rest-kit. Rest-kit's makeRestToolRegistrar resolves the credential itself via
     // requireProcessEnv(cfg.tokenEnv), so an accessor would never be called; calling
     // renderEnvAccessors unconditionally would emit dead code.
-    ...(isHand && spec.env.length > 0 ? [renderEnvAccessors(spec)] : []),
+    ...(isHandStyle(spec) && spec.env.length > 0 ? [renderEnvAccessors(spec)] : []),
     // Both helpers are conditional, on the same rule stated twice: emit it only if the
-    // emitted server calls it. The read helper is skipped when no non-stub GET tool exists
+    // emitted module calls it. The read helper is skipped when no non-stub GET tool exists
     // (see renderReadHelper); the write helper is skipped when no non-GET tool exists (see
-    // renderWriteHelper). A read-only spec reaches neither branch, which is what keeps
-    // newrelic/datadog/grafana/sentry byte-safe.
+    // renderWriteHelper).
     ...(readHelper === undefined ? [] : [readHelper]),
     ...(writeHelper === undefined ? [] : [writeHelper]),
-    ...(wiring(spec) === undefined ? [] : [wiring(spec)!]),
-    ...(spec.style === "read-only-kit" && target === "standalone" ? [renderRunReadOnlyGlue()] : []),
-    // Before the registrations that call it, and before the runReadOnly wrapper on the styles
-    // that have one. Both glues are standalone-only, so no monorepo fixture can move.
-    ...(needsSearchSchemaGlue(spec, target) ? [renderSearchSchemaGlue()] : []),
-    renderTools(spec),
-    ...(tail(spec) === undefined ? [] : [tail(spec)!]),
-  ].filter((s) => s.trim() !== "");
+  ];
+}
 
-  return { path: ["src", "server.ts"], content: `${sections.join("\n\n")}\n` };
+function joinSections(sections: readonly string[]): string {
+  return `${sections.filter((s) => s.trim() !== "").join("\n\n")}\n`;
+}
+
+/**
+ * The servers target's `src/tools.ts`: everything the single-file server used to hold except
+ * the server and its transport, which `emitBootstrap` writes into `src/server.ts`.
+ */
+export function emitTools(spec: ConnectorSpec): GeneratedFile {
+  const sections = [
+    imports(spec, "servers"),
+    ...helperSections(spec, true),
+    renderToolSurface(spec),
+  ];
+  return { path: ["src", "tools.ts"], content: joinSections(sections) };
+}
+
+/**
+ * `src/server.ts` for either target: the three-statement bootstrap on the servers target (see
+ * `emitBootstrap`), the whole connector in one file on standalone.
+ */
+export function emitServer(spec: ConnectorSpec, target: GenerateTarget): GeneratedFile {
+  if (target === "servers") return emitBootstrap(spec);
+  const w = wiring(spec);
+  const t = tail(spec);
+  const sections = [
+    imports(spec, target),
+    ...helperSections(spec),
+    ...(w === undefined ? [] : [w]),
+    ...(spec.style === "read-only-kit" ? [renderRunReadOnlyGlue()] : []),
+    // Before the registrations that call it, and before the runReadOnly wrapper on the styles
+    // that have one.
+    ...(needsSearchSchemaGlue(spec, target) ? [renderSearchSchemaGlue()] : []),
+    renderStandaloneTools(spec),
+    ...(t === undefined ? [] : [t]),
+  ];
+  return { path: ["src", "server.ts"], content: joinSections(sections) };
 }

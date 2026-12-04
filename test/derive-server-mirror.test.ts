@@ -8,7 +8,7 @@ const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 /**
  * `src/derive/server/` mirrors `src/emit/server/` one recognizer per emitter module, plus a
  * handful that recognize shapes no single emitter module writes. Two documents enumerate that
- * remainder — `docs/ARCHITECTURE.md` and `.claude/commands/cnc-reach-deriver.md` — and BOTH
+ * remainder — `docs/ARCHITECTURE.md` and `.claude/commands/cnc-deriver.md` — and BOTH
  * said "frame.ts and hoists.ts" long after `second-file.ts` (0.12.0) and `conditional-path.ts`
  * (0.13.0) joined them.
  *
@@ -30,13 +30,14 @@ function counterpartless(): string[] {
   return [...ls("src/derive/server")].filter((m) => !emitters.has(m)).sort();
 }
 
-const DOCS = ["docs/ARCHITECTURE.md", ".claude/commands/cnc-reach-deriver.md"];
+const DOCS = ["docs/ARCHITECTURE.md", ".claude/commands/cnc-deriver.md"];
 
 describe("the counterpart-less derive/server modules", () => {
   it("is a non-empty set, so the assertions below are not vacuous", () => {
     // A set difference that silently became empty would let every document pass while naming
-    // nothing. Four qualify today: frame, hoists, second-file, conditional-path.
-    expect(counterpartless().length).toBeGreaterThanOrEqual(4);
+    // nothing. Three qualify today: frame, hoists, conditional-path (second-file.ts was removed
+    // with the single-file layout it read; bootstrap.ts has an emitter of the same name).
+    expect(counterpartless().length).toBeGreaterThanOrEqual(3);
   });
 
   it.each(DOCS)("%s names every one of them", (doc) => {

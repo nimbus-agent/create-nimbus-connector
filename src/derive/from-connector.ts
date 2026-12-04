@@ -1,15 +1,16 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { parseSpec } from "../spec.ts";
+import { parseSpec, WRITE_SAFETY_PLACEHOLDER } from "../spec.ts";
 import { validateSpec } from "../validate.ts";
+import { type AstNode, parseModule } from "./ast.ts";
 import type { Blocker } from "./blockers.ts";
-import { deriveSpec } from "./index.ts";
+import { deriveSpec, targetOf } from "./index.ts";
 
 export type FromConnectorResult =
   | {
       ok: true;
       spec: Record<string, unknown>;
-      target: "monorepo" | "standalone";
+      target: "servers" | "standalone";
       /** Things the user must verify by hand — e.g. an ambiguous `effect` attribution. */
       notes: readonly string[];
     }
@@ -22,11 +23,11 @@ function missing(path: string): Blocker {
 
 /**
  * The note shown for one effect assigned to more than one tool. A named top-level function
- * rather than an inline `.map()` callback so it can be unit-tested directly: no fixture in
- * this repo's corpus currently derives with an ambiguous effect (every write-shaped tool in
- * fixtures/ blocks on the "write body" gap tracked in test/derive/round-trip.test.ts before
- * attributeEffects ever runs), so an inline lambda here would be an uncalled function on every
- * real run this repo can currently exercise.
+ * rather than an inline `.map()` callback so it can be unit-tested directly: no fixture in this
+ * repo's corpus derives with an ambiguous effect. The three write fixtures all round-trip
+ * (test/derive/round-trip.test.ts), and none has a stub or gives one effect to two tools — the two
+ * conditions `attributeEffects` flags — so an inline lambda here would be an uncalled function on
+ * every real run this repo can exercise.
  */
 export function ambiguityNote(effect: string): string {
   return (
@@ -46,36 +47,109 @@ export function ambiguityNote(effect: string): string {
 export const PARTIAL_MARKER = "$partial";
 
 /**
- * The `--partial` shape, shared by both failure sources below (a `deriveSpec` blocker and a
- * post-derivation validation rejection) so a caller sees one draft format regardless of which
- * stage produced it.
+ * The `--partial` shape, shared by every failure source below (a `deriveSpec` blocker, a
+ * post-derivation validation rejection, and a standalone write connector's missing write safety)
+ * so a caller sees one draft format regardless of which stage produced it. `draft` is the part of
+ * the spec that could be recovered, when there is one; the marker key is always present, so the
+ * draft still cannot reach `generate()` until a human resolves it.
  */
 function partialResult(
-  target: "monorepo" | "standalone",
+  target: "servers" | "standalone",
   blockers: readonly Blocker[],
+  draft: Record<string, unknown> = {},
+  notes: readonly string[] = [],
 ): FromConnectorResult {
   return {
     ok: true,
     target,
-    notes: ["this spec is PARTIAL and will not validate until the marker key is resolved."],
+    notes: [
+      "this spec is PARTIAL and will not validate until the marker key is resolved.",
+      ...notes,
+    ],
     spec: {
       [PARTIAL_MARKER]: {
         note: "Derived partially. Resolve each blocker, then delete this key.",
         blockers: blockers.map((b) => b.kind),
       },
+      ...draft,
     },
   };
 }
 
 /**
- * `deriveSpec`'s own `ok: true` means every AST construct in `src/server.ts` was recognized — it
+ * The blocker kind for a standalone write connector. Standalone output carries no write-safety
+ * fields — they are validated but not emitted (docs/SPEC-RULES.md) — so a spec read back from one
+ * can never say what a write mutates, whether it is recoverable, or which scope it touches, and
+ * `parseSpec` requires all of it. Its own kind rather than `rejected-by-validate`, because the
+ * cause is known and the fix is not a construct: the author has to state those facts by hand.
+ */
+export const STANDALONE_WRITE_SAFETY = "standalone-write-safety";
+
+const WRITE_EFFECTS: ReadonlySet<unknown> = new Set(["write", "delete"]);
+
+/**
+ * Each write-safety field a derived spec lacks, as `writeScope.kinds` or `<tool>: <fields>` — the
+ * list both the blocker detail and the `--partial` note print, so the two never disagree.
+ * `preState` is named with its condition: it is required only when `recoverable` is false, and
+ * refused when it is true.
+ */
+function missingWriteSafety(spec: Record<string, unknown>): string[] {
+  const tools = Array.isArray(spec.tools) ? (spec.tools as Record<string, unknown>[]) : [];
+  const writes = tools.filter((t) => WRITE_EFFECTS.has(t.effect));
+  if (writes.length === 0) return [];
+  const missing = spec.writeScope === undefined ? ["writeScope.kinds"] : [];
+  for (const tool of writes) {
+    const fields = [
+      ...(["mutates", "recoverable", "scopeTarget"] as const).filter((f) => tool[f] === undefined),
+      ...(tool.preState === undefined && tool.recoverable !== true
+        ? ["preState (only if recoverable is false)"]
+        : []),
+    ];
+    if (fields.length > 0) missing.push(`${String(tool.name)}: ${fields.join(", ")}`);
+  }
+  return missing;
+}
+
+/**
+ * The derived spec with a `"TODO: …"` placeholder in every write-safety field it lacks — the same
+ * placeholders `--from-openapi` prints, and refused by `parseSpec` for the same reason (see
+ * `WRITE_SAFETY_PLACEHOLDER`). Only an absent field is filled, so nothing the read recovered is
+ * overwritten.
+ */
+function withWriteSafetyPlaceholders(spec: Record<string, unknown>): Record<string, unknown> {
+  const tools = Array.isArray(spec.tools) ? (spec.tools as Record<string, unknown>[]) : [];
+  return {
+    ...spec,
+    tools: tools.map((tool) =>
+      WRITE_EFFECTS.has(tool.effect)
+        ? {
+            ...tool,
+            mutates: tool.mutates ?? WRITE_SAFETY_PLACEHOLDER.mutates,
+            recoverable: tool.recoverable ?? WRITE_SAFETY_PLACEHOLDER.recoverable,
+            scopeTarget: tool.scopeTarget ?? {
+              kind: WRITE_SAFETY_PLACEHOLDER.scopeKind,
+              arg: WRITE_SAFETY_PLACEHOLDER.scopeArg,
+            },
+            ...(tool.recoverable === true
+              ? {}
+              : { preState: tool.preState ?? { path: WRITE_SAFETY_PLACEHOLDER.preStatePath } }),
+          }
+        : tool,
+    ),
+    writeScope: spec.writeScope ?? { kinds: [WRITE_SAFETY_PLACEHOLDER.writeScopeKind] },
+  };
+}
+
+/**
+ * `deriveSpec`'s own `ok: true` means every AST construct it read was recognized — it
  * says nothing about whether the RECOVERED spec is one this generator can actually regenerate.
- * scripts/_lib/reach.ts's `measure()` treats `parseSpec` + `validateSpec` as the real `emits`-tier
+ * The retired reach measurement treated `parseSpec` + `validateSpec` as the real `emits`-tier
  * boundary: a spec that trips `RESERVED_IDENTIFIERS` (e.g. a hand-authored connector whose fetch
  * helper happens to be named "token", one of ~30 reserved names) is `rejected-by-validate` there,
  * not success. `deriveFromDirectory` used to skip that boundary entirely and report success —
  * exit 0, spec on stdout — for a spec `--spec` would then refuse outright. Same blocker `kind` as
- * `reach` uses, so this is one vocabulary, not a second shape invented for the same failure.
+ * the retired reach measurement used, so this is one vocabulary, not a second shape invented
+ * for the same failure.
  */
 function rejectedByValidate(spec: Record<string, unknown>): Blocker | undefined {
   try {
@@ -109,17 +183,54 @@ export async function deriveFromDirectory(
   // that is not by itself a blocker — deriveSpec is what decides whether its absence matters
   // (a recognized search tool with no filter file IS one; see deriveSharedStyleSpec).
   const filter = existsSync(filterPath) ? await Bun.file(filterPath).text() : undefined;
-  const toolsPath = join(dir, "src", "tools.ts");
-  // Optional exactly as search-filter.ts is: most connectors have no second file, and its absence
-  // is not by itself a blocker. deriveSpec decides whether it was needed.
-  const tools = existsSync(toolsPath) ? await Bun.file(toolsPath).text() : undefined;
   // The target is a generate() option rather than a spec field, so it is reported separately.
-  const target = server.includes("@nimbus-dev/sdk/connector-kit") ? "standalone" : "monorepo";
+  // Decided by `targetOf`, as deriveSpec routes. An unparseable server is reported by deriveSpec
+  // as a parse error; until then it is taken as the default target, which needs tools.ts.
+  let target: "servers" | "standalone";
+  let serverStatements: AstNode[] | undefined;
+  try {
+    serverStatements = parseModule(server);
+    target = targetOf(serverStatements);
+  } catch {
+    target = "servers";
+  }
+  // Required on the servers target, where src/server.ts is only the bootstrap and every tool lives
+  // in src/tools.ts; the standalone target is one file and never has it.
+  const toolsPath = join(dir, "src", "tools.ts");
+  if (target === "servers" && !existsSync(toolsPath)) {
+    return { ok: false, blockers: [missing("src/tools.ts")] };
+  }
+  const tools = target === "servers" ? await Bun.file(toolsPath).text() : undefined;
 
-  const derivation = deriveSpec({ server, manifest, filter, tools });
+  const derivation = deriveSpec({
+    server,
+    manifest,
+    filter,
+    tools,
+    ...(serverStatements === undefined ? {} : { serverStatements }),
+  });
   if (!derivation.ok) {
     if (options.partial !== true) return { ok: false, blockers: derivation.blockers };
     return partialResult(target, derivation.blockers);
+  }
+
+  if (target === "standalone") {
+    const unstated = missingWriteSafety(derivation.spec);
+    if (unstated.length > 0) {
+      const blocker: Blocker = {
+        kind: STANDALONE_WRITE_SAFETY,
+        detail:
+          "a standalone package does not emit its write-safety fields, so they cannot be read " +
+          `back. State each in the spec by hand: ${unstated.join("; ")}.`,
+        line: 0,
+      };
+      if (options.partial !== true) return { ok: false, blockers: [blocker] };
+      return partialResult(target, [blocker], withWriteSafetyPlaceholders(derivation.spec), [
+        'a standalone package does not emit its write-safety fields, so each is a "TODO:" ' +
+          `placeholder parseSpec refuses until you replace it: ${unstated.join("; ")}. Delete ` +
+          '"preState" from a tool you mark recoverable.',
+      ]);
+    }
   }
 
   const rejection = rejectedByValidate(derivation.spec);
@@ -130,7 +241,7 @@ export async function deriveFromDirectory(
 
   // Task 5 attaches the ambiguity as a SIBLING on Derivation, never inside `spec` — so there is
   // nothing to strip. That placement is forced, not stylistic: ConnectorSpecSchema is a
-  // z.strictObject, and scripts/_lib/reach.ts and test/derive/round-trip.test.ts both call
+  // z.strictObject, and test/derive/round-trip.test.ts calls
   // parseSpec(derivation.spec) unconditionally, so a key nested inside `spec` would throw on
   // every ambiguous derivation. It is absent entirely when there is no ambiguity.
   const ambiguous = derivation.$effectAmbiguity ?? [];
@@ -144,8 +255,8 @@ export async function deriveFromDirectory(
 
 /**
  * `blocked` is a RESULT, not an error. The user learns which construct stopped the read, in the
- * same vocabulary `bun run reach --verbose` prints — which is also the report that says which
- * recognizer to write next.
+ * same vocabulary the since-retired `reach --verbose` printed — which is also the report that says
+ * which recognizer to write next.
  */
 export function renderBlockers(dir: string, blockers: readonly Blocker[]): string {
   const lines = blockers.map((b) => {
@@ -154,12 +265,20 @@ export function renderBlockers(dir: string, blockers: readonly Blocker[]): strin
     // only a foreign blocker gains a qualifier.
     const at = b.file === undefined ? `line ${String(b.line)}` : `${b.file} line ${String(b.line)}`;
     const where = b.line > 0 ? `  (${at})` : "";
-    return `  ${b.kind}${where}`;
+    // The detail is what makes a blocker actionable — the source the construct was read from, or
+    // the fields a rejected spec lacks — so it is printed under its label, indented to stay
+    // visibly part of it.
+    const detail = b.detail
+      .split("\n")
+      .map((line) => `      ${line}`)
+      .join("\n");
+    return `  ${b.kind}${where}\n${detail}`;
   });
   return (
     `cannot read ${dir} into a spec. What stopped it:\n\n` +
     `${lines.join("\n")}\n\n` +
-    "Each label names a construct this generator's spec language does not model. See\n" +
-    "docs/ROADMAP.md's Known limitations for the ones that are permanent."
+    "Each label names what stopped the read, most often a construct this generator's spec\n" +
+    "language does not model. See docs/ROADMAP.md's Known limitations for the ones that are\n" +
+    "permanent."
   );
 }

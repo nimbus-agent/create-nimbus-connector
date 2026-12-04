@@ -102,7 +102,7 @@ const specDocuments = readdirSync(FIXTURES)
  *
  * Each emission is caught SEPARATELY, and never rethrown. The call sites used to wrap the whole
  * function in one `try { … } catch { continue }`, so a spec the standalone target refused threw
- * away the monorepo's files too — the census would then have reported "this field is not a
+ * away the servers target's files too — the census would then have reported "this field is not a
  * carrier" on evidence it had discarded. It changes no answer today (a per-target run finds the
  * same carrier set), which is the point: it is the failure mode, not a failure.
  *
@@ -111,7 +111,7 @@ const specDocuments = readdirSync(FIXTURES)
  */
 function everyEmittedFile(spec: ConnectorSpec): GeneratedFile[] {
   const out: GeneratedFile[] = [];
-  for (const target of ["monorepo", "standalone"] as const) {
+  for (const target of ["servers", "standalone"] as const) {
     try {
       out.push(...generate(spec, { target }));
     } catch {
@@ -188,23 +188,30 @@ const CENSUS = census();
  * That is the direction the old docstring's "Two" could not fail in.
  */
 const EXPECTED_CARRIERS: Readonly<Record<string, readonly string[]>> = {
+  // Every src/server.ts site below is the STANDALONE target's single file; on the servers target
+  // the same splice lands in src/tools.ts, which is why each is listed under both.
+  //
   // The fetch helper's URL template, in all three helper renderers.
-  "fetchHelper.base": ["src/server.ts"],
+  "fetchHelper.base": ["src/server.ts", "src/tools.ts"],
   // Two error-message templates, the token-exchange message, and a Gateway block comment.
-  serviceLabel: ["*-mapping.ts", "*-sync.ts", "src/server.ts"],
+  serviceLabel: ["*-mapping.ts", "*-sync.ts", "src/server.ts", "src/tools.ts"],
   // wrapped()'s value template, and the username argument to encodeBasicAuthHeader.
-  "env[].prefix": ["src/server.ts"],
-  "env[].suffix": ["src/server.ts"],
+  "env[].prefix": ["src/server.ts", "src/tools.ts"],
+  "env[].suffix": ["src/server.ts", "src/tools.ts"],
   // renderMapping's docstring. Quoted everywhere else it is emitted.
   "tools[].name": ["*-mapping.ts"],
   // renderPath's literal segments. It escapes a backtick and a backslash itself; the schema
   // refuses all three terminators anyway, per RAW_SPLICE_TERMINATORS's own stated rule.
-  "tools[].path": ["src/server.ts"],
+  "tools[].path": ["src/server.ts", "src/tools.ts"],
   // A guard's path goes through the same renderPath as tools[].path above, and zzcond's own
   // guard is dynamic (`/apps/${arg.appId|enc}`) rather than fully static — a static guard path
   // renders JSON.stringify-quoted (see renderPath's own !dynamic branch) and would never reach
   // this table at all, which is exactly why the fixture was grown to interpolate an arg.
-  "tools[].pathWhen[].path": ["src/server.ts"],
+  "tools[].pathWhen[].path": ["src/server.ts", "src/tools.ts"],
+  // A write tool's before-state read (consent.ts's capturePreState), through the same renderPath.
+  // Servers target only: standalone registers no consent config, so nothing reads the field
+  // there. The schema already guards it as a "path-template" raw splice (src/spec.ts).
+  "tools[].preState.path": ["src/tools.ts"],
 };
 
 describe("the raw-splice census", () => {
@@ -221,7 +228,7 @@ describe("the raw-splice census", () => {
     // Without this, a `stringLeaves` that walked nothing, or an `everyEmittedFile` that returned
     // nothing, would report an empty census — and an empty census compared against an empty
     // expectation is the exact false green this whole file exists to refuse. The numbers are
-    // floors, not measurements: the sweep runs thousands of probes over the 27 fixtures.
+    // floors, not measurements: the sweep runs thousands of probes over the 29 fixtures.
     expect(specDocuments.length).toBeGreaterThan(20);
     expect(CENSUS.probes).toBeGreaterThan(1000);
     expect(CENSUS.inspected).toBeGreaterThan(1000);
@@ -235,11 +242,12 @@ describe("the raw-splice census", () => {
       tools: { description: string }[];
     };
     const poisoned = withValueAt(doc, ["tools", 0, "description"], RAW_MARKER);
-    const server = generate(parseSpec(poisoned)).find(
-      (f) => f.path.join("/") === "src/server.ts",
+    // src/tools.ts: the servers target's registrations, where the description is spliced.
+    const tools = generate(parseSpec(poisoned)).find(
+      (f) => f.path.join("/") === "src/tools.ts",
     )!.content;
-    expect(server).toContain('Zq\\"Zq');
-    expect(server).not.toContain(RAW_MARKER);
+    expect(tools).toContain('Zq\\"Zq');
+    expect(tools).not.toContain(RAW_MARKER);
   });
 });
 
@@ -310,7 +318,7 @@ describe("every carrier refuses every sequence that could break out of its const
  * nineteen of the twenty-two fixtures — the second stale count inside one docstring that had
  * just been rewritten to remove the first.
  */
-describe("what the 27 fixtures put in a guarded field", () => {
+describe("what the 29 fixtures put in a guarded field", () => {
   function guardedValues(): { field: string; value: string; file: string }[] {
     const out: { field: string; value: string; file: string }[] = [];
     for (const { file, doc } of specDocuments) {
@@ -331,7 +339,7 @@ describe("what the 27 fixtures put in a guarded field", () => {
     expect(hits).toEqual([]);
   });
 
-  it("opens an interpolation only in the three fields whose disposition takes one", () => {
+  it("opens an interpolation only in the four fields whose disposition takes one", () => {
     // Not "how many occurrences" but "how many fixtures", which is the claim the docstring makes.
     const byField = new Map<string, Set<string>>();
     for (const { field, value, file } of guardedValues()) {
@@ -341,11 +349,13 @@ describe("what the 27 fixtures put in a guarded field", () => {
     const counts = Object.fromEntries([...byField].map(([f, s]) => [f, s.size]));
     // `undefined` is the disposition of the other four carriers, and none of them may appear.
     // zzcond's own guard is the ONLY dynamic pathWhen path in the corpus of fixtures — it exists
-    // to make this field a carrier at all (see EXPECTED_CARRIERS's own comment on it).
+    // to make this field a carrier at all (see EXPECTED_CARRIERS's own comment on it). The two
+    // preState paths are zzwrite's and zzwriterest's unrecoverable writes.
     expect(counts).toEqual({
       "fetchHelper.base": 7,
-      "tools[].path": 24,
+      "tools[].path": 26,
       "tools[].pathWhen[].path": 1,
+      "tools[].preState.path": 2,
     });
   });
 });

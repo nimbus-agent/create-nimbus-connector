@@ -2,23 +2,13 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import { initParser, parseModule } from "../../src/derive/ast.ts";
 import { createClaimSet } from "../../src/derive/claims.ts";
 import { recognizeTools, toolColumns } from "../../src/derive/server/tools-hand.ts";
-import { generate } from "../../src/emit/index.ts";
-import { formatAll, initFormatter } from "../../src/format.ts";
-import { parseSpec } from "../../src/spec.ts";
-import { displayPath } from "../../src/types.ts";
+import { initFormatter } from "../../src/format.ts";
+import { emitServers, moduleStatements, serversFrame } from "../support/servers-layout.ts";
 
 beforeAll(async () => {
   await initFormatter();
   await initParser();
 });
-
-/** The emitted src/server.ts for a spec, so the test input is bytes this repo produced. */
-function emittedServer(spec: unknown): string {
-  const files = formatAll(generate(parseSpec(spec)));
-  const f = files.find((x) => displayPath(x.path) === "src/server.ts");
-  if (f === undefined) throw new Error("no src/server.ts emitted");
-  return f.content;
-}
 
 const CONCISE = [
   'reg("newrelic_application_list", "List APM applications.", z.object({}), async () =>',
@@ -537,7 +527,7 @@ const WRITE_SPEC = {
 
 describe("recognizeTools recovers the HTTP method", () => {
   it("reads POST from the write helper's second argument", () => {
-    const body = parseModule(emittedServer(WRITE_SPEC));
+    const body = moduleStatements(WRITE_SPEC);
     const result = recognizeTools(body, createClaimSet(), "zzGet");
     expect(result?.tools[0]?.method).toBe("POST");
     expect(result?.tools[0]?.path).toBe("/v1/items");
@@ -556,7 +546,7 @@ describe("recognizeTools recovers the HTTP method", () => {
         },
       ],
     };
-    const body = parseModule(emittedServer(readSpec));
+    const body = moduleStatements(readSpec);
     const result = recognizeTools(body, createClaimSet(), "zzGet");
     expect(result?.tools[0]).not.toHaveProperty("method");
   });
@@ -564,14 +554,14 @@ describe("recognizeTools recovers the HTTP method", () => {
   it("refuses a fetch call whose callee is not the recognized helper", () => {
     // The landmine this task removes: args[0] was read as the path with no check that the
     // function producing it was the connector's own fetch helper.
-    const body = parseModule(emittedServer(WRITE_SPEC));
+    const body = moduleStatements(WRITE_SPEC);
     expect(recognizeTools(body, createClaimSet(), "somethingElse")).toBeUndefined();
   });
 
   it("refuses every reg() call when no fetch helper was recognized at all", () => {
     // The ordering hazard: recognizeTools is handed fetchHelper?.local, which is undefined
     // whenever recognizeFetchHelper itself found nothing. It must refuse rather than guess.
-    const body = parseModule(emittedServer(WRITE_SPEC));
+    const body = moduleStatements(WRITE_SPEC);
     expect(recognizeTools(body, createClaimSet(), undefined)).toBeUndefined();
   });
 });
@@ -616,7 +606,7 @@ const STUB_SPEC = {
 
 describe("recognizeTools recognizes the stub tool handler", () => {
   it("recovers a stub tool as { name, description, args, impl: 'stub' } — no path, no method — beside a real tool", () => {
-    const body = parseModule(emittedServer(STUB_SPEC));
+    const body = moduleStatements(STUB_SPEC);
     const result = recognizeTools(body, createClaimSet(), "zzGet");
     expect(result?.tools).toEqual([
       {
@@ -715,13 +705,17 @@ describe("recognizeTools recognizes the stub tool handler", () => {
   });
 
   it("refuses a corrupted throw message on a REAL emitted stub — not just a hand-typed one", () => {
-    const pristine = emittedServer(STUB_SPEC);
+    const files = emitServers(STUB_SPEC);
+    const pristine = files.get("src/tools.ts")!;
     const corrupted = pristine.replace(
       'throw new Error("zzstub_list is not implemented");',
       'throw new Error("zzstub_list is broken");',
     );
     expect(corrupted).not.toBe(pristine);
-    expect(recognizeTools(parseModule(corrupted), createClaimSet(), "zzGet")).toBeUndefined();
+    // Through the frame, so the registrations are spliced out of register<X>Tools exactly as
+    // deriveSpec splices them — a bare parse would find no reg() call and refuse vacuously.
+    const statements = serversFrame(files.get("src/server.ts")!, corrupted).verifyStatements;
+    expect(recognizeTools(statements, createClaimSet(), "zzGet")).toBeUndefined();
   });
 });
 

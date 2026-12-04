@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { emitManifest } from "../../src/emit/manifest.ts";
-import { parseSpec } from "../../src/spec.ts";
+import { parseSpecSansWriteSafety } from "../support/write-safety.ts";
 
-const spec = parseSpec({
+const spec = parseSpecSansWriteSafety({
   name: "newrelic",
   displayName: "New Relic",
   description: "New Relic connector. Read-focused.",
@@ -36,7 +36,7 @@ describe("emitManifest", () => {
 });
 
 const hitlSpec = (tools: unknown[]) =>
-  parseSpec({
+  parseSpecSansWriteSafety({
     name: "zz",
     title: "Zz",
     displayName: "Zz",
@@ -107,7 +107,7 @@ describe("hitlRequired", () => {
 
 describe("emitManifest, permissions.filesystem", () => {
   const withFs = (filesystem: unknown) =>
-    parseSpec({
+    parseSpecSansWriteSafety({
       ...JSON.parse(JSON.stringify(spec)),
       filesystem,
     });

@@ -175,9 +175,9 @@ function identifierField(
  *
  * That deriver import is the reason this is a parser and not a copy. A private copy that
  * UNDER-parses leaves an arg in the default body set and emits a spurious explicit `body` that
- * is byte-identical to the correct output — invisible to `diff:golden`, to the round trip and
- * to every other gate — while one that over-parses throws. Sharing removes the only direction
- * nothing can see.
+ * is byte-identical to the correct output — invisible to the since-retired `diff:golden`, to the
+ * round trip and to every other gate — while one that over-parses throws. Sharing removes the only
+ * direction nothing can see.
  *
  * The boundary that makes that safe: `src/derive/` may share the spec language's **parser**,
  * never the emitter's **renderer**. `renderPath` stays in `src/emit/server/path-template.ts`,
@@ -433,16 +433,16 @@ function refuseTerminators(field: string, sites: string, v: string, add: AddSpli
  *   - a `RegExp` — the shape an emitter resolves, stripped before the residue is scanned, so
  *     every OTHER `${` is refused. `fetchHelper.base` and `RESOLVED_ENV_REF`, because `${env.X}`
  *     there is a documented feature: it is what 7 of the 24 fixtures write, three of them the
- *     byte-locked datadog, grafana and sentry, so banning `${` outright would fail diff:golden on
- *     the first run, and `bun run reach --baseline` says the same of the specs the deriver
- *     reconstructs from the corpus. The residue left once the resolved shape is removed is
- *     exactly what survives into the emitted template literal.
+ *     byte-locked datadog, grafana and sentry, so banning `${` outright would have failed the
+ *     since-retired `diff:golden` on its first run, and its `reach --baseline` said the same of
+ *     the specs the deriver reconstructed from the corpus. The residue left once the resolved
+ *     shape is removed is exactly what survives into the emitted template literal.
  *   - `"path-template"` — the field is the path DSL and `parsePathTemplate` owns the question.
  *     `tools[].path`, and this is not a rare case: `${` appears in a `tools[].path` in 21 of the
- *     24 fixtures, against 7 for `fetchHelper.base` (measured 2026-08-09 over `fixtures/*.spec.json`).
- *     Every one of those is a placeholder the DSL consumes, and `assertNoUnparsedPlaceholders`
- *     already refuses every spelling it did not — which is why a second rule here would produce
- *     two rejections for one mistake.
+ *     24 fixtures, against 7 for `fetchHelper.base` (measured 2026-08-09 over
+ *     `fixtures/*.spec.json`). Every one of those is a placeholder the DSL consumes, and
+ *     `assertNoUnparsedPlaceholders` already refuses every spelling it did not — which is why a
+ *     second rule here would produce two rejections for one mistake.
  *
  * **An earlier version of this rule admitted `${` wherever it appeared**, on the grounds that an
  * unresolved one produces an UNDEFINED IDENTIFIER the generated package's own `tsc --noEmit`
@@ -461,7 +461,7 @@ function refuseTerminators(field: string, sites: string, v: string, add: AddSpli
  * identical bytes — and `classifyPlainReturn` (src/derive/server/env.ts) reads both from the
  * template's cooked quasis unconditionally, which means `--from-connector` genuinely produces
  * `""` for the unused side. A `.min(1)` on those two would reject a spec this repository's own
- * deriver writes, and `reach --baseline` is where that would have been found.
+ * deriver writes, and the since-retired `reach --baseline` is where that would have been found.
  */
 function rawSplicedString(
   field: string,
@@ -885,6 +885,137 @@ function checkQueryEntryArg(
   }
 }
 
+/** The four per-tool write-safety field names; `writeScope` is the connector's. */
+export const WRITE_SAFETY_TOOL_FIELDS = [
+  "mutates",
+  "recoverable",
+  "scopeTarget",
+  "preState",
+] as const;
+
+/**
+ * What a spec draft cannot state about a write, as the placeholders it carries: `--from-openapi`
+ * (an OpenAPI document never says) and `--from-connector` on a standalone package (which never
+ * emits them) both print these.
+ *
+ * **Every one of these fails `parseSpec`, and that is the point.** Neither source says what a
+ * request mutates, whether it can be undone, or which scope it touches, so the author has to say.
+ * A placeholder that PARSED would let a draft be generated and shipped with a made-up mutation
+ * id; these cannot. `mutates` fails its dotted-id pattern, `recoverable` is a string where a
+ * boolean is required, `scopeTarget.kind` is in no `writeScope.kinds`, `scopeTarget.arg` is no
+ * declared arg, and the `writeScope` kind fails the kind pattern.
+ * `test/openapi/spec.test.ts` pins each of those by parsing the printed spec with its `effect`
+ * set, so a loosened schema field cannot quietly make a placeholder valid.
+ *
+ * `preState` is present on every one, including a write the author will mark `recoverable: true`,
+ * which refuses it — so the note says to delete it then. Omitting it instead would let an author
+ * who sets `recoverable: false` get a different error than the one naming the missing read.
+ */
+export const WRITE_SAFETY_PLACEHOLDER = {
+  mutates: "TODO: name the mutation as <kind>.<verb>, e.g. item.create",
+  recoverable: "TODO: true if the change can be undone, false if not",
+  scopeKind: "TODO: a kind listed in writeScope.kinds",
+  scopeArg: "TODO: the string argument that names the scope this write touches",
+  preStatePath: "TODO: a GET path that reads the state this write changes",
+  writeScopeKind: "TODO: name the kind of thing this connector writes, e.g. item",
+} as const;
+
+/** `item.create`: a kind, a dot, a verb — the gateway's mutation-id shape. */
+const MUTATION_ID = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
+/** A scope kind is one bare lowercase word-ish segment: `item`, `calendar_event`. */
+const SCOPE_KIND = /^[a-z][a-z0-9_]*$/;
+const SCOPE_KIND_MESSAGE =
+  "a scope kind must start with a lowercase letter and use only a-z, 0-9 and _";
+
+/**
+ * The write-safety rules for ONE tool. A write tool (`effect` other than "read") declares what it
+ * mutates, whether that is recoverable, and which argument names the scope it touches; a read
+ * tool declares none of it. Both directions are enforced because a field a tool cannot use is one
+ * an author will set and then believe — the same stance the `rows`/`maxLimit` check takes.
+ *
+ * The cross-tool half (kind membership in `writeScope`) lives on the connector schema, which is
+ * the only place that sees both.
+ */
+function checkWriteSafety(
+  t: {
+    name: string;
+    effect: "read" | "write" | "delete";
+    args: Record<string, { type: string; optional?: boolean; default?: unknown }>;
+    mutates?: string | undefined;
+    recoverable?: boolean | undefined;
+    scopeTarget?: { kind: string; arg: string } | undefined;
+    preState?: { path: string } | undefined;
+  },
+  ctx: z.RefinementCtx,
+): void {
+  const add = (path: (string | number)[], message: string) =>
+    ctx.addIssue({ code: "custom", path, message });
+
+  if (t.effect === "read") {
+    for (const field of WRITE_SAFETY_TOOL_FIELDS) {
+      if (t[field] !== undefined) {
+        add(
+          [field],
+          `"${field}" is only valid on a tool with "effect" "write" or "delete" — "${t.name}" ` +
+            'is "read", so it mutates nothing for the field to describe',
+        );
+      }
+    }
+    return;
+  }
+
+  for (const field of ["mutates", "recoverable", "scopeTarget"] as const) {
+    if (t[field] === undefined) {
+      add(
+        [field],
+        `"${field}" is required on a tool with "effect" "${t.effect}" — every write registers ` +
+          "through a consent registrar that needs a mutation id, recoverability and a scope",
+      );
+    }
+  }
+  if (t.recoverable === false && t.preState === undefined) {
+    add(
+      ["preState"],
+      '"preState" is required when "recoverable" is false — an unrecoverable write must say ' +
+        "how its prior state is read",
+    );
+  }
+  if (t.recoverable === true && t.preState !== undefined) {
+    add(
+      ["preState"],
+      '"preState" is not valid when "recoverable" is true — a recoverable write needs no ' +
+        "before-state read",
+    );
+  }
+  if (t.scopeTarget !== undefined) {
+    const declared = Object.hasOwn(t.args, t.scopeTarget.arg)
+      ? t.args[t.scopeTarget.arg]
+      : undefined;
+    if (declared === undefined) {
+      add(
+        ["scopeTarget", "arg"],
+        `"scopeTarget.arg" ${JSON.stringify(t.scopeTarget.arg)} is not a declared arg of "${t.name}"`,
+      );
+    } else if (declared.type !== "string") {
+      add(
+        ["scopeTarget", "arg"],
+        `"scopeTarget.arg" ${JSON.stringify(t.scopeTarget.arg)} must be a "string" arg, not ` +
+          `"${declared.type}" — it names the scope the write touches`,
+      );
+    } else if (declared.optional === true && declared.default === undefined) {
+      add(
+        ["scopeTarget", "arg"],
+        `"scopeTarget.arg" ${JSON.stringify(t.scopeTarget.arg)} is optional with no default, so a ` +
+          "caller could omit the very argument the scope check judges — make it required, or give " +
+          "it a string default",
+      );
+    }
+  }
+  if (t.preState !== undefined && !t.preState.path.startsWith("/")) {
+    add(["preState", "path"], '"preState.path" must start with "/"');
+  }
+}
+
 export const ToolSchema = z
   .strictObject({
     /**
@@ -969,6 +1100,48 @@ export const ToolSchema = z
      * POSTs GraphQL queries, ramp and wiz POST to exchange tokens.
      */
     effect: z.enum(["read", "write", "delete"]).default("read"),
+    /**
+     * The mutation this tool performs, as a dotted `<kind>.<verb>` id (`item.create`). Required
+     * on a write or delete tool and refused on a read tool — see `checkWriteSafety`. The pattern
+     * is the one the Nimbus gateway's write rows use for their mutation ids, so an id written
+     * here needs no translation when the connector is registered.
+     */
+    mutates: z
+      .string()
+      .regex(
+        MUTATION_ID,
+        '"mutates" must be a dotted lowercase id such as "item.create" — at least two ' +
+          "segments, each starting with a letter and using only a-z, 0-9 and _",
+      )
+      .optional(),
+    /**
+     * Whether the mutation can be undone from a captured before-state. `false` means it cannot,
+     * and then `preState` is required: an unrecoverable write must say how its prior state is
+     * read, or the owner is asked to approve a change nothing can restore.
+     */
+    recoverable: z.boolean().optional(),
+    /** Which declared scope kind the write touches, and the string argument that names it. */
+    scopeTarget: z
+      .strictObject({
+        kind: z.string().regex(SCOPE_KIND, SCOPE_KIND_MESSAGE),
+        arg: z.string().min(1),
+      })
+      .optional(),
+    /**
+     * How the tool's prior state is read before it runs: a GET path, in the same template
+     * language as `path`. Required when `recoverable` is `false`, refused when it is `true` —
+     * a recoverable write has no use for one, and an accepted field nothing reads is the
+     * "accepted then discarded" failure this schema refuses elsewhere.
+     */
+    preState: z
+      .strictObject({
+        path: rawSplicedString(
+          "tools[].preState.path",
+          "the before-state read's path template literal",
+          "path-template",
+        ),
+      })
+      .optional(),
     /** arg name -> API field name. Omitted means "the args object is the body". */
     body: z.record(z.string().min(1), z.string().min(1)).optional(),
     /**
@@ -1013,6 +1186,7 @@ export const ToolSchema = z
       }
     }
   })
+  .superRefine(checkWriteSafety)
   .refine((t) => (t.impl === "search") === (t.filter !== undefined), {
     message:
       '"filter" is required when "impl" is "search", and is not valid on any other tool kind',
@@ -1617,6 +1791,60 @@ export const ConnectorSpecSchema = z
     env: z.array(EnvSchema).default([]),
     fetchHelper: FetchHelperSchema,
     tools: z.array(ToolSchema).default([]),
+    /**
+     * The scope kinds this connector's writes may target (`item`, `calendar_event`). Declared
+     * once so a tool's `scopeTarget.kind` is checked against a closed set rather than free text,
+     * and valid only on a connector that has a write tool — see the refinement below.
+     */
+    writeScope: z
+      .strictObject({
+        kinds: z
+          .array(z.string().regex(SCOPE_KIND, SCOPE_KIND_MESSAGE))
+          .min(1, '"writeScope.kinds" must declare at least one scope kind'),
+      })
+      .optional(),
+  })
+  .superRefine((s, ctx) => {
+    const writes = s.tools.filter((t) => t.effect !== "read");
+    if (writes.length > 0 && s.writeScope === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["writeScope"],
+        message:
+          `"writeScope" is required when any tool has "effect" "write" or "delete" ` +
+          `(${writes.map((t) => t.name).join(", ")})`,
+      });
+    }
+    if (writes.length === 0 && s.writeScope !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["writeScope"],
+        message: '"writeScope" is only valid on a connector with a write or delete tool',
+      });
+    }
+    if (s.writeScope === undefined) return;
+    const kinds = new Set<string>();
+    for (const [i, k] of s.writeScope.kinds.entries()) {
+      if (kinds.has(k)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["writeScope", "kinds", i],
+          message: `"writeScope.kinds" lists ${JSON.stringify(k)} more than once`,
+        });
+      }
+      kinds.add(k);
+    }
+    for (const [i, t] of s.tools.entries()) {
+      if (t.scopeTarget !== undefined && !kinds.has(t.scopeTarget.kind)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["tools", i, "scopeTarget", "kind"],
+          message:
+            `"scopeTarget.kind" ${JSON.stringify(t.scopeTarget.kind)} is not in ` +
+            `"writeScope.kinds" (${[...kinds].join(", ")})`,
+        });
+      }
+    }
   })
   .refine(
     (s) =>
@@ -1710,11 +1938,11 @@ export const ConnectorSpecSchema = z
       "performs the request and wraps the result itself, so it has no seam for the filter. " +
       'Use style "read-only-kit" or "hand-rolled".',
   })
-  // Measured 2026-08-09 against packages/mcp-connectors tree 67c7390a: zero of the twelve
-  // conditional-endpoint corpus connectors use makeRestToolRegistrar. Without this, a rest-kit
-  // tool with pathWhen would silently emit a single path expression — tools-rest.ts has no
-  // ladder callback, only the one-hoist-or-none shape the registrar's path argument accepts —
-  // so the spec would describe a request the emitted package does not make.
+  // Measured 2026-08-09 against the pre-move packages/mcp-connectors tree 67c7390a: zero of the
+  // twelve conditional-endpoint corpus connectors use makeRestToolRegistrar. Without this, a
+  // rest-kit tool with pathWhen would silently emit a single path expression — tools-rest.ts has no
+  // ladder callback, only the one-hoist-or-none shape the registrar's path argument accepts — so
+  // the spec would describe a request the emitted package does not make.
   .refine((s) => s.style !== "rest-kit" || !s.tools.some((t) => t.pathWhen !== undefined), {
     message:
       'style "rest-kit" cannot declare "pathWhen": makeRestToolRegistrar takes one path ' +
@@ -1790,9 +2018,80 @@ export function titleIdentifier(title: string): string {
   return title.replaceAll(/[^A-Za-z0-9]/g, "");
 }
 
+/**
+ * The tools the servers target registers through the consent registrar: every write or delete
+ * tool of a spec that declares `writeScope`.
+ *
+ * For a spec `parseSpec` accepted that is simply every non-read tool, because the schema requires
+ * `writeScope` whenever one exists. The `writeScope` test is what keeps a spec assembled AROUND
+ * `parseSpec` — the tests' `parseSpecSansWriteSafety`, which strips the declarations to test a
+ * body or a hoist — on the plain registrar: such a tool has no mutation id or scope to register
+ * with. One predicate, here beside the fields it reads, because the emitter asks it in four
+ * modules (the imports, the read helper, both registration styles) and two copies of it could
+ * disagree about which tools are gated.
+ */
+export function consentWriteTools(spec: Pick<ConnectorSpec, "writeScope" | "tools">): ToolSpec[] {
+  return spec.writeScope === undefined ? [] : spec.tools.filter((t) => t.effect !== "read");
+}
+
+/** Whether any write tool reads a before-state — a caller of the read helper no GET tool is. */
+export function readsPreState(spec: Pick<ConnectorSpec, "writeScope" | "tools">): boolean {
+  return consentWriteTools(spec).some((t) => t.preState !== undefined);
+}
+
+/**
+ * Whether the connector emits a read fetch helper — the one question both the emitter
+ * (src/emit/server/fetch-helper.ts's renderReadHelper) and the validator (which counts the
+ * helper's header and base references as callers only when it exists) ask. Here, in the spec
+ * language, so src/validate.ts reads it without importing an emitter and the two cannot disagree.
+ *
+ * rest-kit always has one. Otherwise a non-stub GET tool calls it, and so — on the servers target
+ * (`consent`) — does a write tool's before-state read: an unrecoverable write reads its prior state
+ * through this helper, so a write-only connector needs it the moment one write is unrecoverable.
+ * Standalone registers no before-state read.
+ */
+export function emitsReadHelper(spec: ConnectorSpec, consent = false): boolean {
+  if (spec.style === "rest-kit") return true;
+  return (
+    spec.tools.some((t) => t.method === "GET" && t.impl !== "stub") ||
+    (consent && readsPreState(spec))
+  );
+}
+
+/**
+ * Whether the connector emits a write fetch helper: it has a non-GET tool and is not rest-kit,
+ * whose registrar's buildInit carries the write instead.
+ */
+export function emitsWriteHelper(spec: ConnectorSpec): boolean {
+  return spec.style !== "rest-kit" && spec.tools.some((t) => t.method !== "GET");
+}
+
+/**
+ * The env var a rest-kit connector's token is read from: the first var of its one `auth` entry.
+ * Beside `registrarName` for the same reason that is here: the registrar factory
+ * (src/emit/server/tools-rest.ts) and the write tools that call the rest fetch themselves
+ * (src/emit/server/consent.ts) both need it, and they must not read the token from different
+ * variables.
+ */
+export function tokenEnvVar(spec: ConnectorSpec): string {
+  const authEntry = spec.env.find((e) => e.auth !== undefined);
+  if (authEntry === undefined) {
+    throw new Error('style "rest-kit" requires one env entry with an "auth" field.');
+  }
+  return authEntry.vars[0]!;
+}
+
 /** Module-scope registrar constant emitted for `style: "rest-kit"` connectors. */
 export function registrarName(spec: ConnectorSpec): string {
   return `register${titleIdentifier(spec.title)}Tool`;
+}
+
+/**
+ * The rest-kit write registrar a servers-target connector with a write tool declares inside
+ * `register<Title>Tools`: `makeRestWriteToolRegistrar` over the consent registrar.
+ */
+export function restWriteRegistrarName(spec: ConnectorSpec): string {
+  return `register${titleIdentifier(spec.title)}WriteTool`;
 }
 
 function preflightOutOfScope(input: unknown): void {

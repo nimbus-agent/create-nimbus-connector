@@ -20,6 +20,7 @@ import {
   importNames,
   importSource,
   isAsyncFunction,
+  isBareType,
   isIdent,
   memberName,
   memberObject,
@@ -28,7 +29,6 @@ import {
   newOf,
   stringLit,
   typeAliasName,
-  typeAnnotationName,
 } from "../read.ts";
 import type { Frame, FrameStyle } from "./frame.ts";
 
@@ -39,26 +39,15 @@ const FRAME_IMPORTS = new Set([
 ]);
 
 /**
- * The leading slash is load-bearing, not incidental: it makes this a path-SEGMENT match rather
- * than a substring one, so a hypothetical "my-run-read-only-mcp-connector.ts" cannot satisfy it.
- * `hasMcpToolKitImport` uses the same "/mcp-tool-kit.ts" form for the same reason. The emitter
- * writes exactly "../../shared/run-read-only-mcp-connector.ts" (RUN_READ_ONLY in
- * src/emit/server/index.ts), so there is no slashless case to accommodate — and widening to
- * accommodate one that cannot occur only widens what gets claimed.
- */
-const RUN_READ_ONLY_SUFFIX = "/run-read-only-mcp-connector.ts";
-
-/**
- * Deliberately does NOT match `RUN_READ_ONLY_SUFFIX`. Widening it to do so let
- * `recognizeReadOnlyFrame`'s `optionalFrameImports` (below) claim a `run-read-only-mcp-connector.ts`
- * import on the hand-rolled/rest-kit path with nothing verifying a read-only wrapper actually
- * exists there — the emitter never co-emits that import for those two styles. The read-only-kit
- * frame claims it explicitly instead, scoped by `s === runImport` in `recognizeReadOnlyFrame`.
+ * The package imports a standalone frame owns besides the kit itself (`isStandaloneKitImport`):
+ * the MCP server, its transport, and zod. The servers target's `tools.ts` has its own, narrower
+ * list (server/bootstrap.ts); the pre-move single-file layout's `../../shared/mcp-tool-kit.ts`
+ * import is no longer a frame import at all — that layout is not read.
  */
 function isFrameImport(node: AstNode): boolean {
   const source = importSource(node);
   if (source === undefined) return false;
-  return FRAME_IMPORTS.has(source) || source.endsWith("/mcp-tool-kit.ts");
+  return FRAME_IMPORTS.has(source);
 }
 
 /**
@@ -69,7 +58,7 @@ function isFrameImport(node: AstNode): boolean {
  */
 const STANDALONE_KIT = "@nimbus-dev/sdk/connector-kit";
 
-function isStandaloneKitImport(node: AstNode): boolean {
+export function isStandaloneKitImport(node: AstNode): boolean {
   return importSource(node) === STANDALONE_KIT;
 }
 
@@ -174,8 +163,8 @@ function namedReadOnlyStarter(
 }
 
 /**
- * Exported for `second-file.ts`, which asks the identical question of a declaration in
- * `src/tools.ts`. A second copy of this matcher is the shape `isEnvRefHeaderValue`'s docstring
+ * Exported for `bootstrap.ts`, which asks the identical question of a declaration in
+ * the servers target's `src/tools.ts`. A second copy of this matcher is the shape `isEnvRefHeaderValue`'s docstring
  * warns about: two predicates that agree today and drift tomorrow, where the drift is a
  * recognizer recovering a shape the emitter cannot re-emit.
  *
@@ -197,7 +186,7 @@ export function namedRegistrarBody(node: AstNode, name: string): AstNode[] | und
   if (functionName(decl) !== name || isAsyncFunction(decl)) return undefined;
   const params = functionParams(decl);
   if (params?.length !== 1 || !isIdent(params[0], "reg")) return undefined;
-  if (typeAnnotationName(identTypeAnnotation(params[0])) !== "ZodToolRegistrar") return undefined;
+  if (!isBareType(identTypeAnnotation(params[0]), "ZodToolRegistrar")) return undefined;
   return functionBody(decl);
 }
 
@@ -269,12 +258,11 @@ function namedReadOnlyEntry(statements: readonly AstNode[]): ReadOnlyEntry | und
  * The read-only-kit frame: no `McpServer`, no transport, no registrar const — every
  * registration lives inside `await runReadOnlyMcpConnector("nimbus-<name>", (reg) => { ... })`.
  *
- * Two ways this discriminator is satisfied, one per target: the monorepo target imports
- * `runReadOnlyMcpConnector` from `../../shared/run-read-only-mcp-connector.ts` (`runImport`);
- * the standalone target cannot — the SDK core stays free of `@modelcontextprotocol/sdk`, which
- * that helper needs — so it inlines the function at module scope instead
- * (`isInlinedRunReadOnlyHelper`). Either is enough to enter this frame; a wrapper CALL is then
- * still required, in one of two shapes.
+ * One single-file target writes this frame: standalone, whose SDK core stays free of
+ * `@modelcontextprotocol/sdk` (which `runReadOnlyMcpConnector` needs), so it inlines that function
+ * at module scope (`isInlinedRunReadOnlyHelper`) — the discriminator. The servers target's
+ * read-only output is a bootstrap plus `tools.ts`, read by server/bootstrap.ts instead. A wrapper
+ * CALL is then still required, in one of two shapes.
  *
  * The INLINE wrapper is what this generator emits, and it is tried first — the near-miss shape is
  * accepted only when the strict one is absent, so no module that already recognized changes
@@ -295,11 +283,8 @@ function recognizeReadOnlyFrame(
   statements: readonly AstNode[],
   claims: ClaimSet,
 ): Frame | undefined {
-  const runImport = statements.find(
-    (s) => importSource(s)?.endsWith(RUN_READ_ONLY_SUFFIX) === true,
-  );
   const inlinedHelper = statements.find(isInlinedRunReadOnlyHelper);
-  if (runImport === undefined && inlinedHelper === undefined) return undefined;
+  if (inlinedHelper === undefined) return undefined;
 
   let wrapper: AstNode | undefined;
   let recognized: { name: string; body: AstNode[] } | undefined;
@@ -326,18 +311,16 @@ function recognizeReadOnlyFrame(
   // import gets claimed, and only once this frame is already confirmed to exist. Likewise
   // `isStandaloneKitImport` is claimed here rather than folded into `isFrameImport` — see that
   // predicate's own docstring on why widening `isFrameImport` in place is the wrong fix.
-  const frameImports = statements.filter(
-    (s) => isFrameImport(s) || isStandaloneKitImport(s) || s === runImport,
-  );
+  const frameImports = statements.filter((s) => isFrameImport(s) || isStandaloneKitImport(s));
   // The inlined helper's own two statements, standalone only: the function declaration
   // `isInlinedRunReadOnlyHelper` found, and the `type ZodToolRegistrar` alias its signature
   // names (renderRunReadOnlyGlue emits both, always as this exact pair). Matched by name, same
   // as the function itself, so a differently-named alias is still an unclaimed blocker rather
   // than silently covered by proximity to the function.
-  const inlinedGlue =
-    inlinedHelper === undefined
-      ? []
-      : [inlinedHelper, ...statements.filter((s) => typeAliasName(s) === "ZodToolRegistrar")];
+  const inlinedGlue = [
+    inlinedHelper,
+    ...statements.filter((s) => typeAliasName(s) === "ZodToolRegistrar"),
+  ];
   claims.claim([...frameImports, ...inlinedGlue, ...entry.claims], "frame");
 
   // Exactly one statement is swapped — the wrapper (or, for the named form, the register
@@ -387,21 +370,16 @@ function getMcpServerInfo(node: AstNode): { varName: string; connectorName: stri
   return { varName: decl.name, connectorName };
 }
 
-function hasMcpToolKitImport(node: AstNode): boolean {
-  const source = importSource(node);
-  return source?.endsWith("/mcp-tool-kit.ts") === true;
-}
-
 /**
  * The rest-kit-specific import, checked with the same path-SEGMENT rule `RUN_READ_ONLY_SUFFIX`
  * documents above rather than a plain string match — a hypothetical "my-run-rest-tool-kit.ts"
- * must not satisfy it. The emitter writes exactly "../../shared/rest-tool-kit.ts"
+ * must not satisfy it. The emitter writes exactly "../../../shared/rest-tool-kit.ts"
  * (src/emit/server/index.ts's `imports`), so a slashless check would only widen what gets
  * claimed.
  */
 const REST_TOOL_KIT_SUFFIX = "/rest-tool-kit.ts";
 
-function hasRestToolKitImport(node: AstNode): boolean {
+export function hasRestToolKitImport(node: AstNode): boolean {
   const source = importSource(node);
   return source?.endsWith(REST_TOOL_KIT_SUFFIX) === true;
 }
@@ -445,7 +423,7 @@ function isConstFrom(node: AstNode, callee: string, expectedArgs: number): boole
  * documented `const` frame (see `recognizeFrame`'s docstring, element 3), which is a shape
  * src/emit/server/index.ts's `wiring()` never emits.
  */
-function isRegistrarConst(node: AstNode, mcpVar: string): boolean {
+export function isRegistrarConst(node: AstNode, mcpVar: string): boolean {
   const decl = constDecl(node);
   const outerArgs = callTo(decl?.init, "createZodToolRegistrar", 1);
   if (outerArgs === undefined) return false;
@@ -522,8 +500,8 @@ function splitRegistrarConsts(
  * the restoration put six back and thereby lost the ten. docs/ROADMAP.md's *Shape variance the
  * emitter models one way* states the "a connector may write both" relationship behind the six/four
  * gap. If you re-measure: `grep -rl "connect(new StdioServerTransport())" --include=server.ts` over
- * `packages/mcp-connectors` is the ten; intersecting that with a `createZodToolRegistrar` grep is
- * the six.
+ * the pre-move `packages/mcp-connectors` is the ten; intersecting that with a
+ * `createZodToolRegistrar` grep is the six.
  *
  * The axis spans both styles either way, which is why `mcpVar` is a PARAMETER here — `wiring()`
  * binds `mcp` for hand-rolled and `server` for rest-kit — and why test/derive/frame.test.ts proves
@@ -589,9 +567,8 @@ function isConnect(node: AstNode, mcpVar: string, transportVar: string): boolean
  * wrong-recognizer gap. All or nothing is what keeps the histogram honest.
  *
  * Requires all five frame elements:
- * 1. An import from /mcp-tool-kit.ts (monorepo) OR "@nimbus-dev/sdk/connector-kit"
- *    (standalone) — the two names the same registrar primitives arrive under, per
- *    src/emit/server/index.ts's `imports()`.
+ * 1. An import from "@nimbus-dev/sdk/connector-kit" — the standalone target's single-file
+ *    frame; the servers target's two files are server/bootstrap.ts's to read.
  * 2. const mcp = new McpServer({ name: "nimbus-<name>", ... })
  * 3. const reg = createZodToolRegistrar(...) — OR the two-const SPLIT of it
  *    (`splitRegistrarConsts`), tried only once the nested form is absent
@@ -607,10 +584,9 @@ function isConnect(node: AstNode, mcpVar: string, transportVar: string): boolean
  * recognized changes meaning.
  *
  * A sixth, optional element decides which of the two styles this is, one signal per target:
- * present -> "rest-kit", claimed alongside the other five; absent -> "hand-rolled". On the
- * monorepo target the signal is a second import, from /rest-tool-kit.ts (imports() emits BOTH
- * the mcp-tool-kit.ts import, for wiring(), and this one, for the tool registrar factory). On
- * the standalone target there is no second import — makeRestToolRegistrar is one more name
+ * present -> "rest-kit", claimed alongside the other five; absent -> "hand-rolled". A
+ * rest-tool-kit.ts import is still claimed when present (the servers target's tools.ts writes
+ * one), but on the standalone target there is no second import — makeRestToolRegistrar is one more name
  * inside the SAME "@nimbus-dev/sdk/connector-kit" clause found in (1) — so the signal there is
  * that name's presence among the import's own specifiers. Frame recognition says nothing about
  * whether the TOOLS inside are understood — that is `deriveSpec`'s job, dispatching on `style`
@@ -626,9 +602,8 @@ export function recognizeFrame(
   const readOnly = recognizeReadOnlyFrame(statements, claims);
   if (readOnly !== undefined) return readOnly;
 
-  // (1) Find the tool-kit import (REQUIRED): monorepo's mcp-tool-kit.ts, or standalone's
-  // "@nimbus-dev/sdk/connector-kit".
-  const toolKitImport = statements.find((s) => hasMcpToolKitImport(s) || isStandaloneKitImport(s));
+  // (1) Find the tool-kit import (REQUIRED): standalone's "@nimbus-dev/sdk/connector-kit".
+  const toolKitImport = statements.find(isStandaloneKitImport);
   if (!toolKitImport) return undefined;
 
   // (2) Find McpServer const with variable name and connector name (REQUIRED).
@@ -661,15 +636,11 @@ export function recognizeFrame(
       : statements.find((s) => isConnect(s, mcpVar, transportVar));
   if (!connectNode) return undefined;
 
-  // (6) The rest-kit discriminator (OPTIONAL) — see the docstring above for the two signals.
-  // The standalone one is read off `toolKitImport` itself (gated on it actually being the
-  // standalone kit import, so `importNames` is never asked to parse the monorepo's
-  // mcp-tool-kit.ts clause, which never carries this name anyway); no separate claim is needed
-  // for it, since that import is already claimed as `toolKitImport` below.
+  // (6) The rest-kit discriminator (OPTIONAL) — see the docstring above. It is read off
+  // `toolKitImport` itself; no separate claim is needed for it, since that import is already
+  // claimed as `toolKitImport` below.
   const restToolKitImport = statements.find(hasRestToolKitImport);
-  const standaloneKitNames = isStandaloneKitImport(toolKitImport)
-    ? importNames(toolKitImport)
-    : undefined;
+  const standaloneKitNames = importNames(toolKitImport);
   const hasStandaloneRestRegistrar =
     standaloneKitNames?.some((n) => n.imported === "makeRestToolRegistrar") === true;
   const style: FrameStyle =
@@ -716,12 +687,12 @@ export function recognizeFrame(
  *   breaking element 5 is reported on element 5.
  * - `frame:readonly-callback-not-inline` had already been dead for longer: upstream commit
  *   `b3a6f159` refactored the ten connectors it named into the three-statement shape
- *   `namedReadOnlyEntry` now reads, and the bucket has been absent from `bun run reach --verbose`'s
- *   histogram ever since — the two functions behind it (`isNamedReadOnlyCallback` and
- *   `withTopLevelIfBodies`, which spliced top-level `if` BODIES in to find a call those ten do not
- *   put there) were dead against the whole corpus, and that diagnostic never once printed. Its ten
- *   were reported as `frame:no-mcp-server`, which is the correct fault for the shape: it has no
- *   top-level `McpServer` const at all.
+ *   `namedReadOnlyEntry` now reads, and the bucket was absent from the since-retired
+ *   `reach --verbose`'s histogram from then on — the two functions behind it
+ *   (`isNamedReadOnlyCallback` and `withTopLevelIfBodies`, which spliced top-level `if` BODIES in
+ *   to find a call those ten do not put there) were dead against the whole corpus, and that
+ *   diagnostic never once printed. Its ten were reported as `frame:no-mcp-server`, which is the
+ *   correct fault for the shape: it has no top-level `McpServer` const at all.
  *
  * There is deliberately no read-only-specific branch left. A read-only module this recognizer
  * refuses falls through to the elements below and is faulted on one of them, which is what those
@@ -733,15 +704,13 @@ export function recognizeFrame(
  * specifically because doing so would require modeling that call, which is `deriveSpec`'s job
  * downstream of frame recognition, not frame recognition's.
  *
- * Element 1 is widened to the SAME two signals `recognizeFrame` accepts, not just the monorepo
- * one: this function used to check only `hasMcpToolKitImport`, so a standalone module (whose
- * frame element 1 is `isStandaloneKitImport`, never the monorepo import) that failed on a LATER
- * element was told "no kit import" — a label that sends the user to add an import already on line
- * 1. No corpus connector is standalone (see `isStandaloneKitImport`'s own docstring), so `reach`'s
- * histogram could not have caught this; it only surfaces once a standalone module is derived.
+ * Element 1 is the SAME signal `recognizeFrame` accepts, `isStandaloneKitImport`: this function
+ * once checked a different import than the recognizer did, so a module that failed on a LATER
+ * element was told "no kit import" — a label that sends the user to add an import already on
+ * line 1.
  */
 export function frameFailureKind(statements: readonly AstNode[]): string {
-  const toolKitImport = statements.find((s) => hasMcpToolKitImport(s) || isStandaloneKitImport(s));
+  const toolKitImport = statements.find(isStandaloneKitImport);
   if (toolKitImport === undefined) return "frame:no-kit-import";
 
   const mcpInfo = statements.map(getMcpServerInfo).find((info) => info !== undefined);

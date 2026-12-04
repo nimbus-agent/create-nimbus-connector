@@ -33,7 +33,7 @@
  *    time. `UNDATED_DEBT` below lists every file still carrying one, with its count.
  * 3. **The debt can only shrink.** An entry whose count drops fails until the number is lowered,
  *    so a file cannot be cleaned up quietly and leave a stale allowance behind — the same reason
- *    `fixtures/expectations.json` lists gaps rather than hiding them.
+ *    the byte-identity expectations file (retired) listed gaps rather than hiding them.
  *
  * ## Why an allowlist rather than dating all of them
  *
@@ -60,12 +60,10 @@ const repoRoot = join(import.meta.dir, "..");
 const UNDATED_DEBT: Readonly<Record<string, number>> = {
   ".github/workflows/sonar.yml": 1,
   "scripts/_lib/changelog-gate.ts": 1,
-  "scripts/_lib/golden-diff.ts": 1,
   "scripts/_lib/mcp-frames.ts": 1,
   "scripts/_lib/preflight.ts": 2,
   "src/derive/index.ts": 1,
   "src/emit/manifest.ts": 1,
-  "src/golden/biome-version.ts": 1,
   "src/openapi/operation.ts": 2,
   "src/openapi/schema.ts": 2,
   "src/openapi/spec.ts": 4,
@@ -213,7 +211,8 @@ describe("measurements written into source comments", () => {
   it("keeps the debt list honest, so a cleaned-up file cannot leave a stale allowance", () => {
     // The direction an allowlist normally rots in. Without this, a file whose measurements were
     // all dated keeps its entry forever, and the list stops describing the repository — which is
-    // the failure `fixtures/expectations.json` avoids by listing gaps rather than permissions.
+    // the failure the retired byte-identity expectations file avoided by listing gaps rather
+    // than permissions.
     const found = surveyed();
     const stale = Object.entries(UNDATED_DEBT)
       .filter(([path, allowed]) => (found.get(path) ?? 0) < allowed)

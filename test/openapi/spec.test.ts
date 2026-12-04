@@ -227,10 +227,13 @@ describe("the servers array, where four absences are four different refusals", (
  */
 const INJECTION = "`+String(Date.now())+`";
 
-/** The emitted `src/server.ts` for an assembled spec. `generate` is pure — no formatter needed. */
+/**
+ * The emitted `src/tools.ts` for an assembled spec — on the servers target, the module the fetch
+ * helper's URL template lands in. `generate` is pure — no formatter needed.
+ */
 function emittedServer(spec: Record<string, unknown>): string {
-  const file = generate(parseSpec(spec)).find((f) => f.path.join("/") === "src/server.ts");
-  if (file === undefined) throw new Error("no src/server.ts was generated");
+  const file = generate(parseSpec(spec)).find((f) => f.path.join("/") === "src/tools.ts");
+  if (file === undefined) throw new Error("no src/tools.ts was generated");
   return file.content;
 }
 
@@ -593,6 +596,142 @@ describe("the notes, which are the only record of what the generated tool does n
 });
 
 /* ------------------------------------------------------------------------------------------ *
+ * The write-safety placeholders
+ * ------------------------------------------------------------------------------------------ */
+
+const CREATE_WIDGET = onePath("/widgets", "post", {
+  operationId: "createWidget",
+  summary: "Create.",
+  requestBody: {
+    content: {
+      "application/json": {
+        schema: {
+          type: "object",
+          required: ["display-name"],
+          properties: { "display-name": { type: "string" }, archived: { type: "boolean" } },
+        },
+      },
+    },
+  },
+});
+
+type Raw = Record<string, unknown>;
+
+/** The printed spec with every write-safety placeholder replaced by a valid value. */
+function fillWriteSafety(spec: Raw, tool: Raw = {}): Raw {
+  const tools = (spec.tools as Raw[]).map((t) => {
+    const { preState: _drop, ...rest } = t;
+    return {
+      ...rest,
+      effect: "write",
+      mutates: "widget.create",
+      recoverable: true,
+      scopeTarget: { kind: "widget", arg: "displayName" },
+      ...tool,
+    };
+  });
+  return { ...spec, writeScope: { kinds: ["widget"] }, tools };
+}
+
+describe("write-safety placeholders", () => {
+  const printed = () => mustAssemble(CREATE_WIDGET).spec as Raw;
+  const messageOf = (spec: Raw): string => {
+    try {
+      parseSpec(spec);
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err);
+    }
+    return "";
+  };
+
+  it("puts all four tool fields and a writeScope on a non-GET operation", () => {
+    const spec = printed();
+    const tool = (spec.tools as Raw[])[0]!;
+    for (const field of ["mutates", "recoverable", "scopeTarget", "preState"]) {
+      expect(String(JSON.stringify(tool[field]))).toContain("TODO:");
+    }
+    expect(JSON.stringify(spec.writeScope)).toContain("TODO:");
+  });
+
+  it("leaves a GET-only spec with no write-safety field at all", () => {
+    const spec = mustAssemble(LIST_WIDGETS).spec as Raw;
+    expect(spec).not.toHaveProperty("writeScope");
+    const tool = (spec.tools as Raw[])[0]!;
+    for (const field of ["mutates", "recoverable", "scopeTarget", "preState"]) {
+      expect(tool).not.toHaveProperty(field);
+    }
+  });
+
+  it("cannot be generated as printed — a user cannot ship a placeholder", () => {
+    expect(() => parseSpec(printed())).toThrow(/Invalid connector spec/);
+  });
+
+  it("still cannot be generated once the author has set an effect", () => {
+    const withEffect = {
+      ...printed(),
+      tools: (printed().tools as Raw[]).map((t) => ({ ...t, effect: "write" })),
+    };
+    const message = messageOf(withEffect);
+    for (const field of ["mutates", "recoverable", "scopeTarget.kind", "writeScope.kinds[0]"]) {
+      expect(message).toContain(field);
+    }
+  });
+
+  // One placeholder left in at a time, everything else valid: each must be refused on its own,
+  // so a schema loosened for one field cannot hide behind the others still failing.
+  const REPLACED_EXCEPT: [string, (spec: Raw) => Raw, RegExp][] = [
+    ["mutates", (s) => fillWriteSafety(s, { mutates: (s.tools as Raw[])[0]!.mutates }), /mutates/],
+    [
+      "recoverable",
+      (s) => fillWriteSafety(s, { recoverable: (s.tools as Raw[])[0]!.recoverable }),
+      /recoverable/,
+    ],
+    [
+      "scopeTarget.kind",
+      (s) =>
+        fillWriteSafety(s, {
+          scopeTarget: { ...((s.tools as Raw[])[0]!.scopeTarget as Raw), arg: "displayName" },
+        }),
+      /scopeTarget\.kind/,
+    ],
+    [
+      "scopeTarget.arg",
+      (s) =>
+        fillWriteSafety(s, {
+          scopeTarget: { ...((s.tools as Raw[])[0]!.scopeTarget as Raw), kind: "widget" },
+        }),
+      /scopeTarget\.arg/,
+    ],
+    [
+      "preState.path",
+      (s) => fillWriteSafety(s, { recoverable: false, preState: (s.tools as Raw[])[0]!.preState }),
+      /preState\.path/,
+    ],
+  ];
+  it.each(REPLACED_EXCEPT)("refuses a spec whose only placeholder is %s", (_field, build, re) => {
+    expect(messageOf(build(printed()))).toMatch(re);
+  });
+
+  it("refuses a spec whose only placeholder is the writeScope kind", () => {
+    const spec = { ...fillWriteSafety(printed()), writeScope: printed().writeScope };
+    expect(messageOf(spec)).toMatch(/writeScope\.kinds/);
+  });
+
+  it("parses and validates once every placeholder is replaced", () => {
+    expect(() => validateSpec(parseSpec(fillWriteSafety(printed())))).not.toThrow();
+  });
+
+  it("notes the placeholders on stderr and in the tool's description", () => {
+    const assembled = mustAssemble(CREATE_WIDGET);
+    expect(assembled.notes.join(" ")).toContain(
+      '"mutates", "recoverable", "scopeTarget", "preState"',
+    );
+    const tool = (assembled.spec.tools as Raw[])[0]!;
+    expect(String(tool.description)).toContain('"writeScope"');
+  });
+});
+
+/* ------------------------------------------------------------------------------------------ *
  * The contract
  * ------------------------------------------------------------------------------------------ */
 
@@ -638,7 +777,9 @@ describe("the assembled spec is a spec", () => {
         },
       }),
     );
-    const parsed = parseSpec(spec);
+    // The printed spec is refused (see "write-safety placeholders" below); what must hold here is
+    // that nothing ELSE about a write is wrong, so the placeholders are replaced first.
+    const parsed = parseSpec(fillWriteSafety(spec));
     validateSpec(parsed);
     expect(parsed.tools[0]?.method).toBe("POST");
     expect(parsed.tools[0]?.body).toEqual({ displayName: "display-name", archived: "archived" });

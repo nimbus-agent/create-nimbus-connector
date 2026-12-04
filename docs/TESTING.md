@@ -26,24 +26,24 @@ matrix that is wrong is worse than no matrix, because it will be trusted.
 ## The six shapes
 
 Every connector this generator emits is one of three **styles** (`hand-rolled`, `rest-kit`,
-`read-only-kit`) crossed with one of two **targets** (`monorepo`, `standalone`). Those six
+`read-only-kit`) crossed with one of two **targets** (`servers`, `standalone`). Those six
 combinations take genuinely different code paths through `src/emit/server/index.ts`, and they
 are not equally checked.
 
 | Shape | What **compiles** it | What only **substring-asserts** it | What **byte-compares** it | What is left to a gate outside `bun test` |
 | --- | --- | --- | --- | --- |
-| `hand-rolled` × monorepo | nothing in `bun test` | `test/emit/server/tools-hand.test.ts`, `body.test.ts`, `fetch-helper.test.ts`, `env.test.ts`, `test/emit/generate.test.ts` | `test/derive/round-trip.test.ts` — emit → derive → re-emit, against itself | `diff:golden` (`newrelic`, `datadog`, `grafana`, `sentry` against the real connectors); `acceptance` (the monorepo's own `tsc`/`biome`). **Neither runs in CI.** |
+| `hand-rolled` × servers | write tools only: `emitted-typecheck.test.ts`'s *servers-target write tools typecheck against the consent registrar*, against stand-ins written here; nothing else | `test/emit/server/tools-hand.test.ts`, `body.test.ts`, `fetch-helper.test.ts`, `env.test.ts`, `test/emit/generate.test.ts` | `test/golden/snapshots.test.ts` against `fixtures/snapshots-servers/zzwrite/` and `.../zzwriteonly/`; `test/derive/round-trip.test.ts` — emit → derive → re-emit, against itself | `acceptance` (every fixture, under the target's own `tsc`, `biome` and tests). **Does not run in CI.** |
 | `hand-rolled` × standalone | nothing in `bun test` | `test/emit/generate.test.ts`; `emitted-typecheck.test.ts`'s *read helper emission is conditional on a call site* block, which is substring-only by its own admission | `test/golden/snapshots.test.ts` against `fixtures/snapshots/zzwrite/` and `.../zzwriteonly/` | `standalone-acceptance` (`zzstandalonehand`, `zzwrite`, `zzwriteonly` — the package's own `tsc` and `lint`); `runtime:acceptance`. Both run in `acceptance.yml`, **not** the merge gate. |
-| `rest-kit` × monorepo | nothing in `bun test` | `test/emit/server/tools-rest.test.ts`, `fetch-helper.test.ts`, `env.test.ts`, `test/emit/generate.test.ts`, `test/cli-main.test.ts` (the real binary on `zzstandalone`, via `Bun.spawnSync`) | `test/derive/round-trip.test.ts` — `discord`, `zzstandalone` and `zzwriterest` (the rest-kit write path) fully, `google-meet` all files but `README.md` | `diff:golden` (`discord`, `google-meet`). **Does not run in CI.** |
+| `rest-kit` × servers | write tools only, as above (`zzwriterest` and the three rest-kit write shapes no fixture has) | `test/emit/server/tools-rest.test.ts`, `fetch-helper.test.ts`, `env.test.ts`, `test/emit/generate.test.ts`, `test/cli-main.test.ts` (the real binary on `zzstandalone`, via `Bun.spawnSync`) | `test/golden/snapshots.test.ts` against `fixtures/snapshots-servers/zzwriterest/`; `test/derive/round-trip.test.ts` — `discord`, `zzstandalone` and `zzwriterest` (the rest-kit write path) fully, `google-meet` all files but `README.md` | `acceptance`. **Does not run in CI.** |
 | `rest-kit` × standalone | nothing in `bun test` | `test/emit/generate.test.ts`, `test/cli-main.test.ts` (`--standalone`, real binary) | `test/golden/snapshots.test.ts` against `fixtures/snapshots/zzwriterest/` | `standalone-acceptance` (`zzstandalone`, `zzwriterest`); `runtime:acceptance`. `acceptance.yml`, not the merge gate. |
-| `read-only-kit` × monorepo | **`test/emit/emitted-typecheck.test.ts`** — real `tsc --noEmit`, four cases: search-only, stub filter, bespoke `fieldsOf` extractor, conditional query parameter. Each spreads `NIMBUS_COMPILER_OPTIONS` and then overrides `types` and `lib`, a local-only deviation the file names; only the wiring row below uses the constant unmodified | `test/emit/server/read-only-kit.test.ts`, `search.test.ts`, `env.test.ts`, `test/emit/search-filter.test.ts` | `test/derive/round-trip.test.ts` — `mercury`, `netlify`, `zendesk`, `dependencytrack`, `bitrise`, `codemagic`, `intercom`, `lever`, `zzreadonly`, `zzsearch`, `zzsearchstub`, `zzextract` | `diff:golden` (`mercury`, `zendesk`, `bitrise`, `codemagic`, `dependencytrack`, `netlify`, `intercom`, `lever`). **Does not run in CI.** |
-| `read-only-kit` × standalone | **nothing, anywhere.** `test/emit/emitted-typecheck.test.ts` runs a real `biome check src/` under the emitted `biome.json` — a **lint**, not a typecheck | `test/emit/server/read-only-kit.test.ts`, `search.test.ts`, `test/emit/search-filter.test.ts` | **nothing.** No read-only-kit fixture declares a write tool, so none has a snapshot; `round-trip` runs at the monorepo target | `standalone-acceptance` (`zzsearch`, `zzsearchstub`, `zzextract`). `acceptance.yml`, not the merge gate. |
+| `read-only-kit` × servers | **`test/emit/emitted-typecheck.test.ts`** — real `tsc --noEmit` over the read-only-kit cases it names (search-only, stub filter, bespoke `fieldsOf` extractor, conditional query parameter, conditional-endpoint guard ladder) and the write-tool case. Each spreads `NIMBUS_COMPILER_OPTIONS` and then overrides `types` and `lib`, a local-only deviation the file names; only the wiring row below uses the constant unmodified | `test/emit/server/read-only-kit.test.ts`, `search.test.ts`, `env.test.ts`, `test/emit/search-filter.test.ts` | `test/derive/round-trip.test.ts` — `mercury`, `netlify`, `zendesk`, `dependencytrack`, `bitrise`, `codemagic`, `intercom`, `lever`, `zzreadonly`, `zzsearch`, `zzsearchstub`, `zzextract` | `acceptance`. **Does not run in CI.** |
+| `read-only-kit` × standalone | **nothing, anywhere.** `test/emit/emitted-typecheck.test.ts` runs a real `biome check src/` under the emitted `biome.json` — a **lint**, not a typecheck | `test/emit/server/read-only-kit.test.ts`, `search.test.ts`, `test/emit/search-filter.test.ts` | **nothing.** No read-only-kit fixture declares a write tool, so none has a snapshot; `round-trip` runs at the servers target | `standalone-acceptance` (`zzsearch`, `zzsearchstub`, `zzextract`). `acceptance.yml`, not the merge gate. |
 
 **The *substring-asserts* column is target-agnostic where it names a fragment renderer.**
 `env.test.ts`, `fetch-helper.test.ts`, `body.test.ts`, `tools-hand.test.ts` and
-`tools-rest.test.ts` contain neither the string "monorepo" nor "standalone": each calls a
+`tools-rest.test.ts` contain neither the string "servers" nor "standalone": each calls a
 fragment renderer directly, and those fragments are spliced into both targets. They are listed
-against the monorepo rows for brevity, and cover the standalone row of the same style equally.
+against the servers rows for brevity, and cover the standalone row of the same style equally.
 
 One emitted artifact is not a style × target cell and belongs beside them:
 
@@ -73,19 +73,21 @@ and it exists because that list had been kept by hand and had drifted three time
   a type that does not fit. That blindness is the reason `emitted-typecheck.test.ts` exists at
   all; its header names the two defects that survived a whole branch behind it.
 - **Byte-compares** covers two different things, and the difference matters. Against
-  `fixtures/snapshots/` it is a comparison with checked-in ground truth. In
+  `fixtures/snapshots/` and `fixtures/snapshots-servers/` it is a comparison with checked-in
+  ground truth. In
   `test/derive/round-trip.test.ts` it is a comparison of the emitter's output with the
   deriver's re-emission of it — self-consistency, which is strong (it fails on any emitted
   construct the deriver cannot recover) but says nothing about whether the bytes are *right*.
-  Only `diff:golden` compares against a real hand-written connector.
+  Nothing compares output with a real hand-written connector any more: the retired `diff:golden`
+  did, against a layout the target no longer has.
 - **Outside `bun test`** is where the compiles for the other five combinations live. Of the
-  gates named in that column, `diff:golden` and `acceptance` need something CI does not have;
+  gates named in that column, `acceptance` needs something CI does not have;
   `standalone-acceptance` and `runtime:acceptance` run in CI but not in the merge gate.
 
 ### Why the compile column cannot simply be filled in
 
 `packageImportHead` in `src/emit/server/index.ts` returns `[]` for exactly one of the six
-combinations: `read-only-kit` × monorepo. There, `runReadOnlyMcpConnector` in the monorepo's
+combinations: `read-only-kit` × servers. There, `runReadOnlyMcpConnector` in the target's
 `shared/` owns the `McpServer` and the stdio transport, so the emitted file's every import
 resolves against small stand-ins written in this repository, and `tsc` can reach the checks
 that matter.
@@ -104,6 +106,9 @@ dependencies — which is what `standalone-acceptance` does, and why the fixture
 ## What `emitted-typecheck.test.ts` compiles, measured
 
 The file's name promises more than it delivers, and the shortfall was measured, not assumed.
+**These two probes predate the servers re-target** (they were taken against the old single-file
+layout), and the servers write-tool cases now compile some hand-rolled and rest-kit output, so the
+first probe's result may differ today; re-run it before relying on it.
 
 **The probe.** Emit `const zzProbeUnusedLocal: number = 1;` from the non-`read-only-kit`
 branch of `wiring()` in `src/emit/server/index.ts` — a guaranteed `TS6133` under
@@ -123,7 +128,7 @@ derivable therefore passes the entire suite, and one does:
 `emitted-typecheck.test.ts` in full, including the real `biome check`, **and it passes the
 entire `bun test` suite with zero failures.** An exported const is read by definition, so no
 unused-variable rule fires; Biome has no type information; no snapshot covers that shape; and
-`round-trip` runs at the monorepo target. `test/derive/frame-standalone.test.ts` parses that
+`round-trip` runs at the servers target. `test/derive/frame-standalone.test.ts` parses that
 exact file and recognizes its frame, which is not a byte comparison and does not care.
 
 That is the concrete meaning of the last row of the matrix: **a type error in every
@@ -143,9 +148,8 @@ explains each at length. Three things it cannot express, each of which has misle
 modules the run loaded. A module nothing imports is not at 0% — it is absent, and the per-file
 floor has nothing to compare. This is why most harnesses in `scripts/` split into a thin driver
 plus a `scripts/_lib/` module: logic left inline behind an `import.meta.main` guard is logic no
-floor is measuring. It is a convention, not an invariant — `reach.ts`, `acceptance.ts` and
-`wiring-conformance.ts` each keep some exported logic in the driver, all three of them harnesses
-that need a Nimbus checkout. `snapshot-update.ts` and `runtime-acceptance.ts` did too until
+floor is measuring. It is a convention, not an invariant — `wiring-conformance.ts`
+keeps some exported logic in the driver, a harness that needs a Nimbus checkout. `snapshot-update.ts` and `runtime-acceptance.ts` did too until
 2026-10-03, when the first gained `scripts/_lib/snapshot-update.ts` and the second's scenarios
 and the checks that judge them moved to `scripts/_lib/runtime-scenarios.ts` — whose tests found
 two of those checks passing on traffic they exist to reject. `scripts/_lib/build-spec-doc.ts`
@@ -220,39 +224,37 @@ A skipped run deliberately does **not** print the sentence a fully-verified run 
 `describe.skipIf(!process.env["NIMBUS_TEST_HARNESS"])`, and that variable is set **nowhere in
 Nimbus**. So in the monorepo every such test is collected and skipped, on every CI run. "The
 generated connector passes its tests" is not an acceptance bar and never has been. The real bar
-for a generated package is `tsc --noEmit` + `biome check` + a byte-diff — which is exactly what
-`acceptance` and `standalone-acceptance` run.
+for a generated package is `tsc --noEmit` + `biome check` + the target's own checks — which is
+exactly what `acceptance` and `standalone-acceptance` run.
 
 The `skipIf` is not what happens **in this repository**, and the difference is worth stating
-because the two are easy to conflate. The three checked-in copies — `fixtures/snapshots/zzwrite/`,
-`.../zzwriteonly/` and `.../zzwriterest/` — are never collected at all: `bunfig.toml`'s
+because the two are easy to conflate. The checked-in copies — under `fixtures/snapshots/` and
+`fixtures/snapshots-servers/`, one per write fixture in each — are never collected at all: `bunfig.toml`'s
 `pathIgnorePatterns = ["fixtures/**"]` keeps them out of discovery, because they import
 `@nimbus-dev/sdk/testing`, which is not a dependency here. Discovered, they would **fail** with
 "Cannot find module" rather than skip. That exclusion is the one described under *What the
 coverage gate structurally cannot see* above.
 
-The file is still emitted byte-for-byte because the real connectors carry it, and
-`fixtures/expectations.json` counts it among the files a locked fixture must reproduce.
+The file is still emitted because the real connectors carry it.
 
-### `reach` measures the language, not any connector
+### The byte gates are retired, and what that costs
 
-`bun run reach` derives a spec from each real connector and buckets it into a tier —
-`blocked`, `emits`, `server-identical`, `all-identical`. That measures **how much of the corpus
-the spec language reaches**. It proves nothing about any individual generated connector that
-`diff:golden` does not already prove, and quoting a reach tier as evidence that a connector
-regenerates correctly is quoting the wrong number. `bun run reach --baseline` is the useful
-form: it fails when a connector *loses* a tier against `fixtures/reach-baseline.json`, keyed on
-the git tree of `packages/mcp-connectors` so a corpus that did not change cannot be refused.
-Like `diff:golden` it needs the AGPL monorepo.
+`diff:golden` (generated bytes against a real connector), `reach` / `reach --baseline` (how far the
+deriver gets on each real connector, against `fixtures/reach-baseline.json`) and the
+`fixtures/expectations.json` that listed which files must match are deleted. They read the pre-move
+`packages/mcp-connectors` tree, which no longer exists, and a byte match with it said nothing about
+whether a connector survives where it now lives. The cost is real and worth stating: **nothing in
+this repository now tells you how far the deriver gets on a live nimbus-mcp-servers connector.**
+`--from-connector` was measured once by hand, against nimbus-mcp-servers at `413f9b7`: **0 of 100**
+live connectors derive without a blocker (the bootstrap form stops 64, consent forms 10, a missing
+`tools.ts` 9). That is a one-off measurement, not a gate.
 
-### `fixtures/expectations.json` can be edited to hide a mismatch
+### The target's `audit:tool-names` skips shapes silently
 
-It records, per fixture, **which** files must match — not how many, because a count reports
-PASS when a change newly matches one file while breaking another. The harness fails in **both
-directions**, so an unexpected improvement fails too, which is what keeps the documented gaps
-from going stale. A fixture that cannot match a file omits it from the list, so the gap is on
-screen on every run. Editing it to absorb a regression is the one edit that turns this gate
-into decoration.
+nimbus-mcp-servers has its own `audit:tool-names`, which a green `check` includes. It prints no list
+of what it checked and skips one-line `<ID>_TOOL_NAMES` lists — 18 of the 29 fixtures — so its PASS
+cannot show that a generated connector was checked at all. `bun run acceptance` therefore checks each
+generated connector's names constant against the tools it registers, itself.
 
 ## CI's permanent ceiling
 
@@ -268,25 +270,21 @@ a required check: both install from npm, and a registry outage must not red-X a 
 that changed nothing related. It is also path-filtered to `src/`, `scripts/`, `fixtures/`,
 `package.json`, `bun.lock` and its own file, plus a daily schedule.
 
-**Four gates need a checkout of the AGPL-3.0-only Nimbus monorepo and can never run in CI:**
+**Two gates need a checkout of an AGPL-3.0-only repository and can never run in CI:**
 
 | Gate | The question only it answers |
 | --- | --- |
-| `diff:golden` | Do the emitted bytes match a real hand-written connector? |
-| `reach --baseline` | Has any connector in the corpus lost a tier? |
 | `wiring:conformance` | Does the emitted Gateway skeleton still match Nimbus's real `Syncable`? |
-| `acceptance` | Does a generated package survive the monorepo's `tsc`, `biome` and README audit? |
+| `acceptance` | Does every fixture, generated into a copy of a nimbus-mcp-servers checkout, pass that repository's own `check`? |
 
-This is not fixable, and it is not a backlog item. This repository is MIT and the monorepo is
-AGPL-3.0-only; the golden harness reads the monorepo **at runtime** from a path passed on the
-command line precisely so that nothing is vendored. See [LICENSING.md](./LICENSING.md).
+This is not fixable, and it is not a backlog item. This repository is MIT and both repositories are
+AGPL-3.0-only; the gates read the checkout **at runtime** from a path passed on the command line
+precisely so that nothing is vendored. See [LICENSING.md](./LICENSING.md).
 
-**Since 2026-08-27 that checkout also has to predate the connectors' move out of the monorepo.**
-All four recognise a Nimbus root by `packages/mcp-connectors/shared/mcp-tool-kit.ts`, which
-Nimbus deleted that day, so they refuse a current checkout by name rather than reading a tree
-they were not written for. [CLAUDE.md](../CLAUDE.md)'s *`--nimbus-root` means a pre-move
-checkout* says which checkout to use; [ROADMAP § Known limitations](./ROADMAP.md#known-limitations)
-says what re-targeting them would take.
+A checkout is recognised by a marker, and anything else is refused by name rather than read as a
+tree the gate was not written for: `shared/connector-server.ts` plus `connectors/` for
+`--servers-root`, and `packages/gateway/src/connectors` plus `packages/gateway/package.json` for
+`--nimbus-root`. [CLAUDE.md](../CLAUDE.md)'s *Which checkout a root flag means* has the detail.
 
 The tempting fix is refused explicitly, in [CLAUDE.md](../CLAUDE.md)'s *The gates, and which
 ones can lie*: **do not add a CI job that skips when the root is absent; a silently-skipping
@@ -294,32 +292,31 @@ gate is the failure mode this repo keeps removing.** A job that is green because
 is worse than a job that is absent, because the absent one is visible.
 
 So what CI proves is: this repository typechecks and lints, its unit and substring assertions
-hold, the per-file coverage floor holds, `read-only-kit` × monorepo and the Gateway wiring pair
-compile, and the standalone byte snapshots are unchanged. On a path-filtered run it also proves
+hold, the per-file coverage floor holds, `read-only-kit` × servers, servers-target write tools and
+the Gateway wiring pair compile, and the standalone byte snapshots are unchanged. On a path-filtered run it also proves
 the three standalone shapes typecheck, lint, build and serve MCP against the published SDK.
 What only a local run proves is everything in the table above.
 
 ### `bun run preflight`
 
-`bun run preflight --nimbus-root <path>` is the local runner. It executes all eight gates in
-order — the four CI-runnable ones first because they are cheapest, the four monorepo ones last,
-with `acceptance` last of those on a hard constraint (it generates `zzscratch` into
-`packages/mcp-connectors/` and removes it again, and `reach --baseline` refuses to compare
-against a dirty tree).
+`bun run preflight --nimbus-root <path> --servers-root <path>` is the local runner. It executes all
+six gates in order — the four CI-runnable ones first because they are cheapest, the two that need a
+checkout last, with `acceptance` last of those because it is by far the slowest (the target's whole
+`check` over a copy of the checkout).
 
-Without `--nimbus-root` it reports those four as **`SKIP`, by name**, keeps them in the report
-rather than dropping them, and withholds the sentence a complete run prints. `fullyVerified` in
+Without a root it reports the gate that needs it as **`SKIP`, by name**, keeps it in the report
+rather than dropping it, and withholds the sentence a complete run prints. `fullyVerified` in
 `scripts/_lib/preflight.ts` is true only when **every** gate passed — computing it as "nothing
 failed" would let a skip read as a pass, which is the one bug an aggregator over these gates
-must not have. It deliberately does not sniff for a sibling `Nimbus/` checkout, so
-"preflight is fully verified" means one thing on every machine.
+must not have. It deliberately does not sniff for a sibling checkout, so "preflight is fully
+verified" means one thing on every machine.
 
 ## Two gaps worth naming
 
 Recorded here rather than implied, because both are places where a green run means less than it
 looks like it does. They are also entered in
-[ROADMAP § Known limitations](./ROADMAP.md#known-limitations), under *What the byte gates do not
-reach*, alongside a third — that `read-only-kit` × standalone is byte-compared nowhere, which is
+[ROADMAP § Known limitations](./ROADMAP.md#known-limitations), under *What the byte gates did not
+reach* (history), alongside a third — that `read-only-kit` × standalone is byte-compared nowhere, which is
 the last row of the matrix above stated as a limitation. That is the standing list; this is the
 measurement behind it.
 
@@ -329,17 +326,15 @@ Every fixture transcribed from a real Nimbus connector — `newrelic`, `datadog`
 `sentry`, `mercury`, `zendesk`, `bitrise`, `codemagic`, `dependencytrack`, `discord`,
 `google-meet`, `netlify`, `intercom`, `lever` — is read-only: not one has a tool with `effect: "write"` or a non-`GET`
 `method`. This is a gate, not a claim with a date on it —
-`test/fixture-write-tools.test.ts` derives the list from `expectations.json`'s non-`zz` keys and
+`test/fixture-write-tools.test.ts` derives the list from the non-`zz` fixtures and
 fails the moment a real-connector fixture stops being read-only.
 
-The consequence: **`diff:golden` has zero purchase on the Stage C emitter paths.** `method`,
-`effect`, `body`, `hitlRequired` and the `<local>Send` write helper are exercised only by the
-synthetic `zzwrite`, `zzwriteonly` and `zzwriterest` fixtures, which byte-match nothing — no
-`packages/mcp-connectors/zz*` directory exists, so `compareFixture` reports every generated
-file MISSING and their `fixtures/expectations.json` entries are empty lists. That is a pass
-that compared against nothing, by design. What holds those paths in place instead is
-`test/golden/snapshots.test.ts` against `fixtures/snapshots/`, `test/derive/round-trip.test.ts`,
-and `standalone-acceptance` / `runtime:acceptance`. All real, none ground truth.
+The consequence, while `diff:golden` existed, was that it had zero purchase on the Stage C emitter
+paths: `method`, `effect`, `body`, `hitlRequired` and the `<local>Send` write helper are exercised
+only by the synthetic `zzwrite`, `zzwriteonly` and `zzwriterest` fixtures, which byte-matched
+nothing. What holds those paths in place is `test/golden/snapshots.test.ts` against
+`fixtures/snapshots/` and `fixtures/snapshots-servers/`, `test/derive/round-trip.test.ts`, the servers-target write-tool typecheck,
+`acceptance` and `standalone-acceptance` / `runtime:acceptance`. All real, none ground truth.
 
 ### `read-only-kit` + `client-credentials` has no fixture
 
@@ -349,7 +344,7 @@ exchange above the `runReadOnlyMcpConnector` call. No fixture declares that pair
 `zzwrite` is `hand-rolled` + `client-credentials`, and every `read-only-kit` fixture uses
 `bearer`, `basic` or plain headers.
 
-So it is a real, documented emitter path that `diff:golden` never exercises. The one place it
+So it is a real, documented emitter path that no real-connector fixture exercises. The one place it
 is checked is the standalone KIT-import ordering case in `test/emit/emitted-typecheck.test.ts`,
 whose inline `zzfindinga` spec is `read-only-kit` + `client-credentials` with
 `credentialsIn: "basic"` — and per the matrix above, that case is a `biome check`, not a

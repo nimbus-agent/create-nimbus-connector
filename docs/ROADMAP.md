@@ -1,12 +1,13 @@
 # create-nimbus-connector — Roadmap
 
 `create-nimbus-connector` is the **MIT-licensed generator** for Nimbus MCP connectors. You
-describe a connector as a small JSON spec; it emits a package that is byte-identical to what a
-Nimbus author would have written by hand.
+describe a connector as a small JSON spec; it emits a package in the layout the live
+`nimbus-mcp-servers` repository uses (or, with `--standalone`, a self-contained one), and the
+target's own checks accept it.
 
 **North star:** make writing a Nimbus connector a *specification* task rather than a copying
 task — for first-party and third-party authors alike, in any language Nimbus supports, with
-the generated result provably indistinguishable from a hand-written one.
+the generated result held to the target repository's own checks.
 
 The gateway's product sequencing lives in the
 [Nimbus roadmap](https://github.com/nimbus-agent/Nimbus/blob/main/docs/roadmap.md); the
@@ -19,12 +20,14 @@ document owns everything generator-shaped.
 > ordering, not dates. Tasks are `[ ]` not started, `[~]` in progress, `[x]` done.
 >
 > **Measured results are deliberately not repeated here.** Fixture counts and pass rates move
-> with the corpus, and a roadmap that restates them goes stale silently. `bun run diff:golden`
-> is the live answer; [known limitations](#known-limitations) records the durable gaps.
+> with the corpus, and a roadmap that restates them goes stale silently. `bun run acceptance
+> --servers-root <path>` and the test suite are the live answer; [known limitations](#known-limitations)
+> records the durable gaps.
 >
 > **The rule is about undated numbers, not about numbers.** [The measured ceiling](#the-measured-ceiling)
-> states the corpus regeneration counts, with the date and the `packages/mcp-connectors` tree they
-> were measured against; it is the only place in this *document* that does. A handful of source
+> states the corpus regeneration counts as history, with the date and the pre-move
+> `packages/mcp-connectors` tree they were measured against; it is the only place in this *document*
+> that does. A handful of source
 > comments carry a measurement too, because the measurement is the rationale for the choice above
 > it and deleting it would leave a decision with no stated reason. **A measurement should state its
 > date, its tree, and the command that re-measures it** — a number carrying those can be checked;
@@ -45,17 +48,18 @@ document owns everything generator-shaped.
 
 ## Pillars
 
-### 1. Fidelity — the output is indistinguishable from hand-written
+### 1. Fidelity — the output is what the target accepts
 
-The generator earns trust by reproducing real connectors byte-for-byte, diffed against a real
-Nimbus checkout — today one from before the connectors moved out of it (see
-[Known limitations](#known-limitations), *What the byte gates do not reach*). Where a diff is
-irreducible it becomes one of two things: a spec field the template must expose, or a documented
-limitation that stays on screen. It never becomes an edited expectation file.
+The generator earns trust by producing packages the target repository accepts: `bun run acceptance`
+generates every fixture into a copy of a nimbus-mcp-servers checkout and runs that repository's own
+`check` over the result, and the CLI prints exactly the edits the checkout still needs. Where a
+fixture cannot pass, the difference becomes one of two things: a spec field the template must expose,
+or a documented limitation that stays on screen. It never becomes a weakened check.
 
-This is also the pillar that constrains the others. `newrelic`, `datadog`, `grafana` and
-`sentry` are locked at 6/6 files, and every new emitter path must be gated on a field those
-four never set.
+*History.* This pillar used to be byte reproduction: output diffed against a real Nimbus checkout,
+with `newrelic`, `datadog`, `grafana` and `sentry` locked at 6/6 files and every new emitter path
+gated on a field those four never set. That bar read the pre-move `packages/mcp-connectors` tree and
+was retired when the generator was re-targeted ([Stage H](#stage-h--re-target-nimbus-mcp-servers-x)).
 
 ### 2. Coverage — the spec language reaches the whole corpus
 
@@ -118,7 +122,7 @@ conditions attached.
 
 ## Stages
 
-### Stage A — monorepo-internal generation `[x]`
+### Stage A — monorepo-internal generation `[x]` (the pre-move layout)
 
 The generator, the six-file tree, `--dry-run`, and the golden-fixture diff harness.
 
@@ -196,7 +200,12 @@ them on one row.
 
       See [Known limitations](#known-limitations) for the separate question of byte-matching,
       which only `dependencytrack` currently achieves.
-- [~] **Multi-file connectors.** **16** connectors carry `src/tools.ts` (e.g. `elasticsearch`,
+- [~] **Multi-file connectors.** *History (superseded 2026-12-03): this bullet describes the
+      single-file servers layout and the shim reader that went with it. The servers target now
+      emits `src/server.ts` as a bootstrap plus `src/tools.ts`, the deriver reads that pair
+      (`src/derive/server/bootstrap.ts`), and the shim reader (`second-file.ts`,
+      `applySecondFile`, `collapseSecondFileBlockers`) was removed. The text below is kept as the
+      record of what was measured then.* **16** connectors carry `src/tools.ts` (e.g. `elasticsearch`,
       `storybook`) and `server.ts` imports it in 15 of them; the generator assumes one source
       file. Carrying the file and being *blocked by* it are different questions, and the answer
       is now the sharper of the two: the ones that are pure shims report as
@@ -212,8 +221,8 @@ them on one row.
       is exactly the pair, and the label collapses it into the one thing the pair shares. The
       `frame:` prefix names the ceiling, not the stage that detected it.
 
-      **Measured, and the answer closes the bullet.** `src/derive/server/second-file.ts` splices
-      the registrar body out of `src/tools.ts` and the totality rule walks that file's remaining
+      **Measured, and the answer closed the bullet at the time.** The since-removed
+      `second-file.ts` spliced the registrar body out of `src/tools.ts` and the totality rule walks that file's remaining
       module-scope statements, so these connectors now report what is actually behind the frame.
       All eleven splice with zero refusals, and behind the frame are `zod` and `mcp-tool-kit.ts`
       value imports, hoisted helpers (`isRecord`, `strField`, `asArray`) and unrecognized
@@ -229,7 +238,7 @@ them on one row.
 
       **A real shim can still block, just under a different bucket.** `recognizeEnv`,
       `recognizeFetchHelper` and `claimSearchImports` all read `frame.verifyStatements`, which is
-      `src/server.ts`'s alone — `applySecondFile` hands `src/tools.ts`'s own statements back
+      `src/server.ts`'s alone — `applySecondFile` (since removed) handed `src/tools.ts`'s own statements back
       separately, as `ForeignStatements`, walked against their own claim set. A shim whose fetch
       helper or env accessor is written in `tools.ts` rather than `server.ts` is therefore not
       unblocked by this change: its blocker moves from the collapsed `frame:tools-in-second-file`
@@ -253,7 +262,7 @@ them on one row.
       gap. **The headline count did not move.**
 
       **The design predicted `codemagic` would go `blocked` → `server-identical`, taking the
-      headline 6/94 → 7/94. It did not.** Measured 2026-08-09 against `packages/mcp-connectors`
+      headline 6/94 → 7/94. It did not.** Measured 2026-08-09 against the pre-move `packages/mcp-connectors`
       tree `67c7390a`: `bun run reach` still reports **6/94**, and `codemagic` is still `blocked`
       on `call:reg`. The prediction is recorded rather than deleted — it was written down in
       advance so that it could be wrong in public, and what it got wrong is the useful part.
@@ -265,7 +274,7 @@ them on one row.
       off the *front* of a handler block — so the emitted bytes differ by those two lines, and the
       deriver refuses the rung run outright rather than reading a shorter ladder. Nothing else
       about the connector's `src/server.ts` is unreached:
-      `bun run diff:golden` reports it identical apart from those two lines, both ladders, the
+      the since-retired `bun run diff:golden` reported it identical apart from those two lines, both ladders, the
       search tool, the `x-auth-token` accessor and the `CODEMAGIC_API` fetch helper included. The
       isolation is exact rather than inferred — moving that one statement in a *generated* (MIT)
       `codemagic` reproduces the real connector's blocker report label-for-label and line-for-line
@@ -280,8 +289,8 @@ them on one row.
       **And it is worth no tier at all — closing it would not have made the prediction come
       true.** A tier is decided by *derivation from the real connector*, and derivation halts at
       `call:reg` and the two search-tool imports long before any byte is compared. Measured
-      2026-08-10 against `packages/mcp-connectors` tree `67c7390a`:
-      `bun run reach --verbose codemagic` reports the same three blockers on this
+      2026-08-10 against the pre-move `packages/mcp-connectors` tree `67c7390a`:
+      `bun run reach --verbose codemagic` (since retired) reported the same three blockers on this
       branch and on `main` — `call:reg`, `import-from:../../shared/mcp-search-tool.ts`,
       `import-from:./search-filter.ts` — so reading the guard ladder changed `codemagic`'s
       blocker report not at all. The placement rule is a **byte-diff** gap sitting downstream of
@@ -315,8 +324,9 @@ them on one row.
 
       **`fixtures/intercom.spec.json` and `fixtures/lever.spec.json` reproduce those connectors'
       `src/server.ts` byte-for-byte**, which is what the constructs bought;
-      `fixtures/zzauth.spec.json` is the synthetic that exercises the combinations no real fixture
-      does. **The headline `server-identical` count did not move**, against a written prediction
+      `fixtures/zzauth.spec.json`, `zzauthbasic.spec.json` and `zzauthextra.spec.json` are the
+      synthetics that exercise the shapes no real fixture does (one fixture until 2026-12-03,
+      when an uncalled accessor became a validation error). **The headline `server-identical` count did not move**, against a written prediction
       that it would go 6/94 → 8/94 — [The measured ceiling](#the-measured-ceiling) records the
       prediction, the measurement and why a one-bucket blocker report was the wrong evidence to
       predict from. Marked `[x]` on the constructs, which are complete; the raising half of this
@@ -348,14 +358,15 @@ them on one row.
       way, and closing it means a spec construct for a subprocess call plus an emitter path for
       it — not a recognizer.
 - [~] Raise the measured regeneration coverage of the 94-connector corpus, and publish the
-      number with its method. **The publishing half is closed; the raising half is not, and
+      number with its method. **Retired with Stage H:** the harness below no longer exists, so this
+      bullet is a historical record, not an open task. **The publishing half is closed; the raising half is not, and
       this bullet stays `[~]` for that reason rather than being marked done.** The method is no
-      longer a hand count: `bun run reach --nimbus-root <path>` derives a spec from every real
-      connector's `src/server.ts` and `nimbus.extension.json`, runs it through the same
-      `parseSpec` → `validateSpec` → `generate()` pipeline the CLI uses, and reports a tier
-      histogram plus the connectors blocking each tier. `bun run reach:baseline` records a
+      longer a hand count: the since-retired `bun run reach --nimbus-root <path>` derived a spec from every real
+      connector's `src/server.ts` and `nimbus.extension.json`, ran it through the same
+      `parseSpec` → `validateSpec` → `generate()` pipeline the CLI uses, and reported a tier
+      histogram plus the connectors blocking each tier. The since-retired `bun run reach:baseline` recorded a
       per-connector snapshot in `fixtures/reach-baseline.json`; `bun run reach --baseline`
-      fails when a connector regresses a tier against it. The number itself, with its date, its
+      failed when a connector regressed a tier against it. The number itself, with its date, its
       corpus tree and a named cause for every connector under it, is
       [The measured ceiling](#the-measured-ceiling).
 
@@ -411,9 +422,64 @@ these four is a change to this repository's own emitter.
 blocks, what each would cost, and — since every one of them rests on another repository's state
 — the commit and date each was checked against.
 
+### Stage H — re-target nimbus-mcp-servers `[x]`
+
+**Shipped 2026-12-04, as a breaking change.** Nimbus deleted `packages/mcp-connectors/` on 2026-08-27
+and its connectors live in [`nimbus-mcp-servers`](https://github.com/nimbus-agent/nimbus-mcp-servers)
+as `connectors/<id>/`. The generator's default target followed.
+
+- [x] **The default target is `servers`.** It writes `connectors/<id>/`: a `src/server.ts` bootstrap
+      (`createConnectorServer`, or `runReadOnlyMcpConnector` for `read-only-kit`), a `src/tools.ts`
+      (`register<Title>Tools`, `<ID>_TOOL_NAMES`), `../../../shared/*` imports, a tsconfig extending
+      `../../tsconfig.base.json`, and `private: true`. `--standalone` is unchanged.
+- [x] **Write safety is declared in the spec.** `writeScope.kinds` on the connector; `mutates`,
+      `recoverable` (no default), `scopeTarget { kind, arg }` and, only when not recoverable,
+      `preState { path }` on each write tool. Write tools register through
+      `createWriteToolRegistrar` (rest-kit: `makeRestWriteToolRegistrar`). `--from-openapi` writes
+      `TODO:` placeholders that fail validation until filled in. A `scopeTarget.arg` must be required,
+      or optional with a string default.
+- [x] **Inside a checkout the CLI finds the root, writes there and registers the export.** The root is
+      found by walking up from `--out-dir` or the current directory; the root `package.json`
+      `exports` key is added and the dependency ranges are read from it (a missing range prints a
+      note and uses pinned defaults). It **prints every edit the checkout still needs** as exact
+      replace/with text — the connector count, the `docs/standalone-launcher.md` counts, and for a
+      write connector the `WRITES` entry and import — and never makes them. `--force` governs
+      replacement; an unreadable root `package.json` refuses the run.
+- [x] **`--gateway-wiring` and `wiring:conformance` recognise a Nimbus checkout by the gateway
+      marker** (`packages/gateway/src/connectors` plus `packages/gateway/package.json`), not the
+      deleted `packages/mcp-connectors/shared/mcp-tool-kit.ts`.
+- [x] **`--from-connector` reads `server.ts` and `tools.ts` and the write-safety fields.** Its bar is
+      this generator's own output; a live connector written in forms the generator never emits gets
+      a blocker report. Measured against nimbus-mcp-servers at `413f9b7`: **0 of 100** live
+      connectors derive without a blocker, most failing on the bootstrap (64), then consent forms (10)
+      and a missing `tools.ts` (9).
+- [x] **Validation.** `validate` refuses an env accessor nothing calls, and an import is emitted as
+      `import type` when every imported name is a type.
+- [x] **Gates.** The byte gates are retired — `diff:golden`, `reach`, `reach:baseline`,
+      `fixtures/expectations.json` and `fixtures/reach-baseline.json` are deleted. New:
+      `bun run acceptance --servers-root <checkout>` copies the checkout, generates every fixture into
+      it with the CLI from the copy's cwd, applies exactly the printed edits (refusing any other edit
+      or shape), runs the target's own `check` steps one by one with `--frozen-lockfile`, runs its
+      own `<ID>_TOOL_NAMES` check, and verifies the source checkout was untouched.
+      `bun run preflight` takes `--nimbus-root` and `--servers-root`; each root gate SKIPs by name
+      without its root.
+
+**What an existing user must change.** The default output path and layout moved, so a command that
+used to write `packages/mcp-connectors/<name>/` now writes `connectors/<name>/`, and a spec with a
+write tool no longer parses until it carries `writeScope` and each tool's `mutates`,
+`recoverable` and `scopeTarget` (and `preState` when not recoverable). A pre-move Nimbus checkout is
+no longer a valid root for anything. The [changelog](../CHANGELOG.md) has the full list.
+
+**Known limits of the re-target** are under [Known limitations](#known-limitations), *What the
+re-target did not close*.
+
 ---
 
 ## Measuring reach
+
+> **History.** The harnesses this section mentions (`reach`, `diff:golden`) are retired; see
+> [Stage H](#stage-h--re-target-nimbus-mcp-servers-x). The hand-measured extractor method below is the
+> part that outlives them.
 
 Stage E asks for the corpus reach to be published **with its method**, because the number is
 easy to get wrong and was — three times, each wrong in a way the next pass exposed.
@@ -453,12 +519,12 @@ re-implementations of `tagText`. Both silently move files to the wrong side.
 
 The counts this method produces are in [Stage E](#stage-e--the-corpus-tail-). They describe
 *behaviour*, not bytes — byte-matching is a stricter question, answered in
-[Known limitations](#known-limitations) and, live, by `diff:golden`.
+[Known limitations](#known-limitations) and, while it existed, by `diff:golden`.
 
 This section is about the search-extractor question specifically, hand-measured before the
 harness existed. The whole-corpus regeneration question — how many of the 94 connectors this
-generator can derive a spec for, and how far each gets — is now measured mechanically, the same
-way it is *derived* mechanically: `bun run reach --nimbus-root <path>`. It is the same kind of
+generator can derive a spec for, and how far each gets — was measured mechanically, the same
+way it is *derived* mechanically, by the since-retired `bun run reach --nimbus-root <path>`. It is the same kind of
 question, asked with the same discipline the three wrong counts above forced on this file — read
 what the code actually does, not what its name suggests — pointed at a script instead of a
 person, so the count cannot go stale from being restated by hand.
@@ -472,29 +538,32 @@ about whether that recognizer can express what the connector's tools do.
 
 ## Known limitations
 
-Measured, not guessed, and each one visible on every harness run rather than hidden in an
-expectation file. They are listed here so nobody rediscovers them the hard way.
+Measured, not guessed, and each one kept on screen rather than hidden. They are listed here so
+nobody rediscovers them the hard way. Entries about the retired byte gates are kept as history and
+say so.
 
 ### The measured ceiling
 
-**Re-measured 2026-08-14 against `packages/mcp-connectors` tree `23c90b92` (Nimbus commit
-`a8f76942`).** This is the one place in this repository where the corpus *regeneration* counts
+> **History — nothing re-measures this.** The `reach` harness that took these numbers read the
+> pre-move `packages/mcp-connectors` tree and is retired ([Stage H](#stage-h--re-target-nimbus-mcp-servers-x)).
+> They describe the corpus as it stood on 2026-08-14, not nimbus-mcp-servers, and no tool in this
+> repository reports how far the deriver gets on a live connector today (it was measured once by hand:
+> 0 of 100 derive without a blocker, at `413f9b7`).
+
+**Re-measured 2026-08-14 against the pre-move `packages/mcp-connectors` tree `23c90b92` (Nimbus
+commit `a8f76942`).** This is the one place in this repository where the corpus *regeneration* counts
 are written down, and it carries the date and the corpus tree so a reader can tell when it was
 true. (Source comments carry measurements of their own, inventoried by
-`test/measurement-hygiene.test.ts` — see *How to read this* at the top of this document.) Re-measure
-with `bun run reach --verbose --nimbus-root <path>`; the per-connector tiers for this same tree
-are in `fixtures/reach-baseline.json`, which is regenerated by `bun run reach:baseline` and
-never hand-edited. **That `<path>` has to be a Nimbus checkout from before 2026-08-27**, the day
-the corpus left the monorepo — the harness cannot read the repository it moved to, so until it is
-re-targeted it can only re-measure a tree the corpus has already left. *What the byte gates do not
-reach*, under [Known limitations](#known-limitations) below, has why.
+`test/measurement-hygiene.test.ts` — see *How to read this* at the top of this document.) It was
+re-measured with `bun run reach --verbose --nimbus-root <path>` against a Nimbus checkout from before
+2026-08-27, the day the corpus left the monorepo, with the per-connector tiers in
+`fixtures/reach-baseline.json`; both are deleted.
 
 The tree moved from `67c7390a` on its own — the corpus is not this repository's to hold still, and
-it has now moved under two consecutive re-baselines (`94fd3623` → `67c7390a` → `23c90b92`). Both
-times, re-baselining across it changed **one line**, the tree stamp: every per-connector tier is
-identical on both trees, and `reach --baseline` reports *"No connector lost a tier"* against the
-new one. That is what makes this re-baseline a record rather than a reset. **Never re-baseline to
-make a regression pass** — the rule `fixtures/expectations.json` carries applies here unchanged.
+it moved under two consecutive re-baselines (`94fd3623` → `67c7390a` → `23c90b92`). Both
+times, re-baselining across it changed **one line**, the tree stamp: every per-connector tier was
+identical on both trees, and `reach --baseline` reported *"No connector lost a tier"* against the
+new one. That is what makes this re-baseline a record rather than a reset.
 The tier map is also what makes the auth-expressiveness result below attributable: the tiers on
 `23c90b92` were confirmed identical to the recorded ones *before* that branch landed, so nothing in
 the paragraphs that follow is the tree move in disguise.
@@ -554,12 +623,12 @@ tree stamp above it.
   tied to bearer, one-var `basic`).** The prediction named `intercom` and `lever` as landing —
   both carried `function:authHeader` as their *sole* bucket, verified live — with `readwise` a
   stated maybe, not banked. Measured 2026-08-14 against tree `23c90b92` with
-  `bun run reach --verbose --nimbus-root <path>`: still **6/94**, and all three are still
+  the since-retired `bun run reach --verbose --nimbus-root <path>`: still **6/94**, and all three are still
   `blocked`. The construct itself closed exactly as designed — `function:authHeader` fell from
   **15** connectors to **7**, and `intercom`, `lever` and `readwise` are no longer in that bucket —
   and the emitter reaches the shape for real: `fixtures/intercom.spec.json` and
   `fixtures/lever.spec.json` reproduce those connectors' `src/server.ts` **byte-for-byte** under
-  `diff:golden` (5/7 each; the gaps are the hand-written `README.md` and `src/search-filter.ts`).
+  the since-retired `diff:golden` (5/7 each; the gaps are the hand-written `README.md` and `src/search-filter.ts`).
   **What the prediction got wrong was reading a one-bucket report as a complete list of what stood
   in the way.** All three block on their own `src/search-filter.ts` — `function:fieldsOf`, the
   `../../shared/search-filter.ts` import, an exported filter const and one or two bespoke field
@@ -580,7 +649,8 @@ Four groups are worth naming precisely, because each is a *different* kind of ga
   The other eleven — `athena`, `bigquery`, `cloud-logging`, `cloudwatch`, `dataprofile`,
   `elasticsearch`, `great-expectations`, `localdb`, `sagemaker`, `storybook`, `vertex-ai` — put
   their tools in `src/tools.ts`, and `frame:tools-in-second-file` was the only thing anyone could
-  say about them. The deriver now reads that file (`src/derive/server/second-file.ts`), **all
+  say about them. The deriver then read that file (through `second-file.ts`, since removed with
+  the single-file layout; the servers-target pair is now read by `src/derive/server/bootstrap.ts`), **all
   eleven splice successfully with zero refusals**, and what they were hiding is this:
 
   | Bucket | Connectors |
@@ -606,7 +676,7 @@ Four groups are worth naming precisely, because each is a *different* kind of ga
   grep -rE '^const [A-Za-z_$][A-Za-z0-9_$]*Schema\s*=\s*z\.object\(' */src/*.ts
   ```
 
-  run from `packages/mcp-connectors`, and scoped to `src/*.ts` rather than `src/server.ts`
+  run from the pre-move `packages/mcp-connectors`, and scoped to `src/*.ts` rather than `src/server.ts`
   because the deriver now reads both files.
 
   This paragraph previously said **20** connectors and **109** declarations, taken on tree
@@ -689,7 +759,7 @@ cost of closing each is named; none is proposed.**
   body)` (`argocd`, `mlflow`, `snyk`); **16** route reads *and* writes through a single helper
   taking `init?: RequestInit` and supply the verb there. Cost: **a change to what the emitter
   writes** — a second hand-rolled helper shape, chosen per connector, which means a spec field
-  to choose it and a second emitter path gated on a field the four byte-locked fixtures never
+  to choose it and a second emitter path gated on a field the four then byte-locked fixtures never
   set.
 - **The token exchange.** Three connectors run a client-credentials grant (`powerbi`, `ramp`,
   `wiz`) and no two share a shape. **`expires_in` appears nowhere in any connector's source**,
@@ -718,7 +788,7 @@ cost of closing each is named; none is proposed.**
   **`src/derive/` may share the spec language's parser; it may never import the emitter's
   renderer.** Sharing a parser removes the only failure direction nothing can see — a private
   copy that under-parses leaves an arg in the default body set and emits a spurious explicit
-  `body` that is byte-identical, invisible to `diff:golden`, to the round trip and to every
+  `body` that is byte-identical, invisible to the since-retired `diff:golden`, to the round trip and to every
   other gate, while one that over-parses throws. Comparing *rendered* text against observed
   source is the opposite: it would let a renderer bug agree with itself and disappear.
 - **The property *shorthand* spelling is not pinned the way the key spelling now is.** The key
@@ -830,10 +900,10 @@ alone.
 
   **No gate in the merge gate catches it.** `test/emit/emitted-typecheck.test.ts`'s own header
   (`:71`) records that hand-rolled and rest-kit `src/server.ts` are compiled nowhere in
-  `bun test` at either target; the read-only-kit × monorepo cases that *are* compiled there do
-  not include this shape. `diff:golden` is a byte comparison against real connectors, and no
-  real connector writes it. Pre-existing and unrelated to the conditional-endpoint work, which
-  neither introduced nor closed it. The cheap close is a read-only-kit × monorepo case in
+  `bun test` at either target; the read-only-kit × servers cases that *are* compiled there do
+  not include this shape. The since-retired `diff:golden` was a byte comparison against real
+  connectors, and no real connector writes it. Pre-existing and unrelated to the conditional-endpoint work, which
+  neither introduced nor closed it. The cheap close is a read-only-kit × servers case in
   `emitted-typecheck.test.ts` — that path IS compiled — which would turn this from an
   uncaught defect into a failing test naming the arg.
 - **A `pathWhen` ladder cannot be combined with a hoisted argument the guards do not read.**
@@ -860,7 +930,7 @@ alone.
   would claim a module that re-emits with the wrong body in every guard. So the refusal is
   deliberate and it under-claims into `blocked`, never into a wrong spec: a write ladder shows up
   by name in the blocker histogram rather than deriving successfully and re-emitting differently.
-  No corpus connector carries the shape — measured 2026-08-10 against `packages/mcp-connectors`
+  No corpus connector carries the shape — measured 2026-08-10 against the pre-move `packages/mcp-connectors`
   tree `67c7390a`, none declares a `<local>Send` write helper at all (see *The write helper*,
   above) — so this costs no reach today; it is recorded because
   the emitter can write something the deriver will not read, which is the asymmetry every other
@@ -1006,29 +1076,40 @@ alone.
 
 **Absences.**
 
-- **A connector with no `test/sandbox.test.ts`.** 15 of the 94 lack one; the generator always
-  emits it, so the harness reports `MISSING` rather than `DIFF`.
+- **A connector with no `test/sandbox.test.ts`.** 15 of the 94 pre-move connectors lacked one; the
+  generator always emits it (the retired `diff:golden` reported `MISSING` rather than `DIFF`).
 
-**What the byte gates do not reach.**
+**What the byte gates did not reach (history), and what the re-target did not close.**
 
 Gaps in *verification* rather than in the generator, recorded here because each is a place where
-the fixture list implies coverage that does not exist — and "the write path is byte-verified" is
-the specific belief that is not true. [TESTING.md](./TESTING.md) carries the per-shape matrix and
-the probes behind these; what belongs here is that they are known, and why none is closable from
-this side.
+the fixture list implies coverage that does not exist. [TESTING.md](./TESTING.md) carries the
+per-shape matrix and the probes behind these.
 
-- **No real-connector fixture declares a write tool, so `diff:golden` has zero purchase on the
-  Stage C emitter paths.** Verified at HEAD by reading every `fixtures/*.spec.json`: not one of
-  the fixtures transcribed from a real Nimbus connector declares a tool with `effect: "write"`
-  or a non-`GET` `method`. `method`, `effect`, `body`, `hitlRequired` and the `<local>Send` write
-  helper are exercised only by the synthetic `zz*` fixtures, which byte-match nothing — no
-  `packages/mcp-connectors/zz*` directory exists, so their `fixtures/expectations.json` entries
-  are empty lists and every generated file reports MISSING. That is a pass that compared against
-  nothing, by design. Holding those paths in place instead: `fixtures/snapshots/`,
-  `test/derive/round-trip.test.ts`, and `standalone-acceptance` / `runtime:acceptance` — all
-  real, none ground truth. **No corpus connector closes this**, and *The write helper* above is
-  why: no corpus connector declares `<local>Send` at all, so there is nothing to transcribe a
-  fixture from.
+- **[x] The corpus left the monorepo, and every gate here read the layout it left behind.** Closed
+  by [Stage H](#stage-h--re-target-nimbus-mcp-servers-x). On 2026-08-27 Nimbus deleted
+  `packages/mcp-connectors/` (commit `2118cdd4`, #1347) and its connectors moved to
+  [`nimbus-mcp-servers`](https://github.com/nimbus-agent/nimbus-mcp-servers); this repository did not
+  follow until Stage H, so for three months the default target emitted the deleted layout and every
+  root-taking gate refused a current checkout by name. Read 2026-10-03 at `nimbus-mcp-servers`
+  `3d0c7818`, the layout that had to be followed was `connectors/<name>/` importing
+  `../../../shared/*`, **85 of the 94** with a `src/tools.ts` beside `src/server.ts`, every
+  `package.json` `"private": true` — where all 94 in the pre-move tree declared `"private": false`.
+  Stage H followed it by emitting that layout and replacing the byte gates, not by changing a path.
+- **[x] The byte gates themselves.** `diff:golden` and `reach --baseline` compared output with a
+  tree that no longer exists, and `fixtures/expectations.json` / `fixtures/reach-baseline.json` were
+  the two expected values that could be edited to hide a mismatch. All four are deleted; `acceptance`
+  asks the target instead. The cost, stated: **nothing now measures how far the deriver gets on a live
+  connector** (see *`--from-connector` reads this generator's own output* below).
+- **No real-connector fixture declares a write tool.** Verified by `test/fixture-write-tools.test.ts`
+  over every non-`zz` fixture: not one transcribed from a real Nimbus connector declares a tool with
+  `effect: "write"` or a non-`GET` `method`. `method`, `effect`, `body`, `hitlRequired` and the
+  `<local>Send` write helper are exercised only by the synthetic `zz*` fixtures. While `diff:golden`
+  existed it had zero purchase on those paths (the `zz*` entries in `expectations.json` were empty
+  lists, a pass that compared against nothing). Holding them in place now: `fixtures/snapshots/` and
+  `fixtures/snapshots-servers/`, `test/derive/round-trip.test.ts`, the servers write-tool typecheck, `acceptance` and
+  `standalone-acceptance` / `runtime:acceptance` — all real, none ground truth. **No corpus connector
+  closes this**: no pre-move corpus connector declared `<local>Send` at all (see *The write helper*
+  above), so there is nothing to transcribe a fixture from.
 - **`read-only-kit` + `client-credentials` is documented and has no fixture.** The
   [SPEC-RULES § OAuth](./SPEC-RULES.md#oauth-client-credentials) section documents the pairing; every
   `read-only-kit` fixture uses `bearer`, `basic` or plain headers, and the one fixture declaring
@@ -1039,50 +1120,35 @@ this side.
   comparisons inside `bun test` miss it by construction: `listWriteFixtures`
   (`src/golden/snapshots.ts`) selects snapshot fixtures on `effect !== "read"` and no
   `read-only-kit` fixture has a write tool, while `test/derive/round-trip.test.ts` runs at the
-  monorepo target. Measured rather than reasoned — a plain `TS2322` emitted into that file passes
-  the entire suite with zero failures, including the real `biome check`, because an exported const
-  is read by definition and Biome has no type information. `standalone-acceptance` catches it, in
-  `acceptance.yml`, which is outside the merge gate.
-- **The corpus has left the monorepo, and every gate here still reads the layout it left
-  behind.** On 2026-08-27 Nimbus deleted `packages/mcp-connectors/` (commit `2118cdd4`, #1347),
-  and its connectors moved to
-  [`nimbus-mcp-servers`](https://github.com/nimbus-agent/nimbus-mcp-servers) — AGPL-3.0-only,
-  published as `@nimbus-dev/connectors`. This repository did not follow. The default `monorepo`
-  target still emits `packages/mcp-connectors/<name>/` importing `../../shared/*`, and everything
-  that takes a Nimbus root — the four gates that need a checkout, plain `reach`, and
-  `--gateway-wiring` — recognises one by `packages/mcp-connectors/shared/mcp-tool-kit.ts`, so it
-  refuses a current Nimbus checkout by name, and a `nimbus-mcp-servers` checkout too. They run
-  against a Nimbus checkout from before the move, and `reach --baseline` against exactly the tree
-  `fixtures/reach-baseline.json` records (`23c90b92`, Nimbus `a8f76942`). The refusal is the right
-  behaviour — a gate reading a tree it was not written for would report differences it cannot
-  explain — but it means the byte gates measure the corpus as it stood before the move, and
-  `reach --baseline` exactly as it stood on 2026-08-14, the tree
-  [The measured ceiling](#the-measured-ceiling) is stamped with — not as it stands.
-
-  **Following it is not a path change.** Read 2026-10-03 at `nimbus-mcp-servers` `3d0c7818`:
-  the connectors live at `connectors/<name>/` and import `../../../shared/*`, one level deeper
-  than what this generator emits; **85 of the 94** split their tools into a `src/tools.ts`
-  beside `src/server.ts`, a second source file this generator does not emit — including all
-  four byte-locked connectors, `newrelic`, `datadog`, `grafana` and `sentry`; and every
-  connector's `package.json` is `"private": true` with an `@nimbus-dev/sdk` range of `^1.19.0`,
-  where all 94 in the pre-move tree declare `"private": false` and `^1.8.1`. Re-measure the
-  split with `git ls-tree -r --name-only <commit> connectors | grep -c '/src/tools.ts$'` in a
-  `nimbus-mcp-servers` clone. Re-targeting therefore means a new root marker, a second emitted
-  source file and a new byte-locked baseline — a design decision, not a fix, and not made here.
-  Until it is, **never edit `fixtures/expectations.json`, or re-record
-  `fixtures/reach-baseline.json`, against the new layout to make a gate pass** — the rule both
-  files already carry.
+  servers target. Measured rather than reasoned (before the re-target) — a plain `TS2322` emitted
+  into that file passed the entire suite with zero failures, including the real `biome check`, because
+  an exported const is read by definition and Biome has no type information.
+  `standalone-acceptance` catches it, in `acceptance.yml`, which is outside the merge gate.
+- **The target's `audit:tool-names` silently skips one-line `<ID>_TOOL_NAMES` lists.** It prints no
+  list of what it checked and skips some shapes — 18 of the 29 fixtures — so its PASS alone cannot show
+  that a generated connector was checked. `bun run acceptance` checks each generated connector's names
+  constant against what it registers itself, which is why that check exists; it is a workaround in
+  this repository for a gap in another one.
+- **`--from-connector` reads this generator's own output, not live connectors.** It parses the
+  `server.ts` bootstrap, `tools.ts` and the write-safety fields in the forms the generator emits. A
+  live nimbus-mcp-servers connector written in other forms gets a blocker report. Measured once by
+  hand against nimbus-mcp-servers at `413f9b7`: **0 of 100** derive without a blocker; most fail on the
+  bootstrap (64), then on consent forms (10) and a missing `tools.ts` (9). Widening the bar means new
+  recognizers for the forms the live connectors use, each held to the case 1 / case 2 rule in
+  [GLOSSARY.md](./GLOSSARY.md#reach-and-derivation); it is not scheduled.
 
 **`--from-connector`'s report shape.**
 
 - **`--partial` prints less than the report it replaces.** `partialResult`
   (`src/derive/from-connector.ts`) keeps only each blocker's `kind`; `renderBlockers`, the exit-1
-  report `--partial` stands in for, prints the `kind` **and** the source line. `docs/USAGE.md`
-  calls the flag "a draft to work from," which is true of the one thing it reliably carries — the
-  `$partial` marker key `ConnectorSpecSchema`'s `z.strictObject` refuses by construction, so the
-  draft cannot reach `generate()` until a human deletes it — but the exit-0 draft is strictly less
-  informative than the exit-1 report it replaces. The mechanism is sound; the label overstates
-  what ships with it.
+  report `--partial` stands in for, prints the `kind`, the source line **and** the detail.
+  `docs/USAGE.md` calls the flag "a draft to work from," which is true of the one thing it reliably
+  carries — the `$partial` marker key `ConnectorSpecSchema`'s `z.strictObject` refuses by
+  construction, so the draft cannot reach `generate()` until a human deletes it — but the exit-0
+  draft is strictly less informative than the exit-1 report it replaces. The mechanism is sound;
+  the label overstates what ships with it. The one exception is a `--standalone` write connector,
+  whose draft carries the derived tools, `TODO:` placeholders in the write-safety fields and a note
+  naming each of them.
 - **`--partial` does not reach a missing-file blocker.** `deriveFromDirectory` checks
   `existsSync` on both inputs and returns before `options.partial` is ever read, so
   `--from-connector <dir-missing-src/server.ts> --partial` exits 1 with the same blocker report a
@@ -1216,7 +1282,7 @@ Recorded so they are not re-proposed. Each was measured before being rejected.
   legitimate 2000 would. Warning on response size would be defensible; warning on `maxLimit`
   would train authors to lower a number that is not the problem.
 - **Making the URL/body treatment of an unset optional boolean consistent.** Both halves are
-  right for their medium and one is byte-locked by the corpus. See
+  right for their medium and one matches the corpus. See
   [SPEC-RULES § Writes](./SPEC-RULES.md#writes-method-effect-and-body).
 - **Generating a working Gateway `sync()`.** The shape it would assume fits 6 of the 98 real
   `*-sync.ts` files, and producing it would mean reproducing AGPL source nearly verbatim in an
@@ -1238,7 +1304,7 @@ Recorded so they are not re-proposed. Each was measured before being rejected.
   Not one of those is a frame gap. **The frame was never the binding constraint**; it was the
   first thing the deriver happened to refuse on. Splitting the emitter would have moved all
   eleven from one blocker to several and changed no tier, at the cost of a second emitted file,
-  a spec field to select it, and an emitter path gated on a field the four byte-locked fixtures
+  a spec field to select it, and an emitter path gated on a field the four then byte-locked fixtures
   never set.
 
   Worth keeping for the method rather than the conclusion: the ROADMAP precedent said frame
@@ -1310,9 +1376,9 @@ Six alternatives, each measured while conditional query parameters were being de
 ## Non-goals
 
 - **Generating Gateway sync handlers.** They live in `packages/gateway/src/connectors/` and are
-  type-coupled to the monorepo. The generator prints a verified checklist of the sites to
+  type-coupled to the Nimbus repository. The generator prints a verified checklist of the sites to
   touch instead of guessing at code.
-- **Vendoring any Nimbus source.** This repo is MIT and the monorepo is AGPL-3.0-only. The
+- **Vendoring any Nimbus source.** This repo is MIT and Nimbus and nimbus-mcp-servers are AGPL-3.0-only. The
   harnesses read a checkout at runtime; that constraint is permanent.
 - **A Node/npm runtime path.** Bun-only by decision, for the CLI and its output alike. The sole
   exception is `npm publish --provenance` in CI, which is the only way to attach a sigstore

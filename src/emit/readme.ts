@@ -4,7 +4,7 @@ import type { GeneratedFile } from "../types.ts";
 import type { GenerateTarget } from "./index.ts";
 
 /**
- * `license` affects the standalone README only. The monorepo README's License section is
+ * `license` affects the standalone README only. The servers-target README's License section is
  * byte-locked against the real connectors and stays the literal "AGPL-3.0" those files
  * carry — note that is the section heading text, not the SPDX id in package.json.
  */
@@ -15,7 +15,7 @@ export function emitReadme(
 ): GeneratedFile {
   const t = spec.title;
   const content =
-    target === "standalone" ? standaloneReadme(spec, t, license) : monorepoReadme(spec, t);
+    target === "standalone" ? standaloneReadme(spec, t, license) : serversReadme(spec, t);
   return { path: ["README.md"], content };
 }
 
@@ -26,7 +26,7 @@ export function emitReadme(
  * outright) rather than as a server.ts comment, since no corpus connector carries one and
  * emitting one would forfeit byte-matching for exactly the connectors that need the caveat.
  *
- * Standalone-only: the monorepo README is one of the six files byte-diffed against the
+ * Standalone-only: the servers-target README is one of the six files byte-diffed against the
  * Nimbus corpus, and no corpus README carries this text (confirmed by grep across all 94).
  * Emitting it there would introduce a permanent mismatch for the next read-only-kit fixture
  * whose README is still generator boilerplate — the standalone README is authored outright
@@ -42,7 +42,7 @@ function readOnlyKitCaveat(spec: ConnectorSpec): string {
     : "";
 }
 
-function monorepoReadme(spec: ConnectorSpec, t: string): string {
+function serversReadme(spec: ConnectorSpec, t: string): string {
   return `# ${t} Connector
 
 ## What this is

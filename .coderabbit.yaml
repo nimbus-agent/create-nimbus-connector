@@ -21,13 +21,13 @@ reviews:
     - path: "src/**/*.ts"
       instructions: >-
         This is create-nimbus-connector — an MIT-licensed generator that emits Nimbus
-        MCP connector packages whose bytes must match hand-written connectors exactly.
-        Two rules dominate. (1) LICENSING: this repo is MIT and the Nimbus monorepo is
+        MCP connector packages in the nimbus-mcp-servers layout.
+        Two rules dominate. (1) LICENSING: this repo is MIT and Nimbus and nimbus-mcp-servers are
         AGPL-3.0-only — flag anything that looks like connector or shared/ source
         copied in from Nimbus, which is a licensing violation rather than a style
-        issue. (2) BYTE SAFETY: newrelic, datadog, grafana and sentry reproduce 6/6
-        files and must stay there, so flag any new emitter path NOT gated on a spec
-        field those four never set. Also flag: emitters that hand-align indentation
+        issue. (2) WRITE SAFETY: a write tool's mutates, recoverable, scopeTarget and
+        preState are declared in the spec and never defaulted or guessed, so flag any
+        emitter path that supplies one the spec did not. Also flag: emitters that hand-align indentation
         (output is unformatted and formatAll() runs real Biome — only line breaks are
         the emitter's business); a new module-scope name emitted into src/server.ts
         that was not added to RESERVED_IDENTIFIERS in src/validate.ts; any spec field
@@ -52,11 +52,5 @@ reviews:
         and any new in-process test that merely duplicates an existing subprocess test
         to raise a coverage number (see bunfig.toml, which explains why src/cli.ts and
         src/prompts.ts are excluded from the metric).
-    - path: "fixtures/expectations.json"
-      instructions: >-
-        This file lists, per fixture, which files are EXPECTED to match the real
-        connector. Removing a file from a list to make a failing diff disappear is
-        never acceptable — a genuine gap stays listed as a gap so it shows on every
-        run. Scrutinise any deletion here and ask what stopped matching.
 chat:
   auto_reply: true

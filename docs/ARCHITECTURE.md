@@ -18,16 +18,16 @@ JSON spec ──▶ parseSpec ──▶ validateSpec ──▶ generate ──�
 
 **`generate()` is pure.** Same spec in, same array out — no clock, no filesystem, no network.
 That is what lets every emitter be unit-tested by calling it directly, and what lets the
-golden harness diff its output without side effects.
+snapshot tests and the round trip compare its output without side effects.
 
 **Emitters return unformatted source.** Indentation is Biome's job. Emitters do control
 *line breaks*, because Biome preserves author breaks in several positions, and in those
-positions the break is part of the bytes being matched.
+positions the break is part of the emitted bytes.
 
 ### Why formatting is a real stage
 
-The generated connectors must match hand-written files byte-for-byte, and those files were
-formatted by Biome. Re-implementing Biome's output would be a losing game, so `src/format.ts`
+The generated connectors have to look like the hand-written ones in the target repository, and
+those files are formatted by Biome. Re-implementing Biome's output would be a losing game, so `src/format.ts`
 runs the actual `@biomejs/js-api` with `FORMATTER_CONFIG` (2-space, 100 columns, double
 quotes, trailing commas, semicolons, LF).
 
@@ -41,22 +41,35 @@ fails in acceptance.
 
 ## The two targets
 
-`GenerateTarget = "monorepo" | "standalone"` is the seam every emitter consults. It is
+`GenerateTarget = "servers" | "standalone"` is the seam every emitter consults. It is
 threaded as a parameter rather than read from global state, so a single process can emit both.
 
-|  | monorepo | standalone |
+|  | servers (default) | standalone |
 | --- | --- | --- |
-| Lives at | `packages/mcp-connectors/<name>/` | `<name>/` |
-| Kit imports | `../../shared/*.ts` | `@nimbus-dev/sdk/connector-kit` |
-| `tsconfig` | extends the workspace base | self-contained |
-| Scripts | typecheck, lint, test | plus `dev`, `build` |
+| Lives at | `connectors/<id>/` of a nimbus-mcp-servers checkout | `<name>/` |
+| Entry point | `src/server.ts` is only the bootstrap (`createConnectorServer`, or `runReadOnlyMcpConnector` for `read-only-kit`); `src/tools.ts` holds `register<Title>Tools` and `<ID>_TOOL_NAMES` | one `src/server.ts` |
+| Kit imports | `../../../shared/*.ts` | `@nimbus-dev/sdk/connector-kit` |
+| `tsconfig` | extends `../../tsconfig.base.json` | self-contained |
+| `package.json` | `private: true`, dependency ranges read from the root | plus `dev`, `build` scripts |
+| Write tools | register through `createWriteToolRegistrar` (rest-kit: `makeRestWriteToolRegistrar`) | unchanged |
 | Relative imports | may carry `.ts` | must not — `.js` specifier |
+
+Around the servers target sits `src/servers-root.ts` and `src/next-steps.ts`. The CLI finds the
+checkout by walking up from `--out-dir` (or the current directory) to a directory holding
+`shared/connector-server.ts` and `connectors/`, writes the connector there, adds the root
+`package.json` `exports` key by a line-oriented text edit that leaves every other byte alone, and
+reads the three dependency ranges from the root (a missing one prints a note and falls back to
+pinned defaults). Everything else the checkout pins about its connector set is **printed, never
+written**: `src/next-steps.ts` computes each edit as exact replace/with text from the spec and the
+checkout's files, because a generator that edited the counts would defeat the tests that exist to
+notice a connector silently disappearing. The servers harness described under the verification layers parses that same output back and
+applies exactly it.
 
 **Some helpers cannot cross the seam, and the emitter compensates by inlining.**
 `runReadOnlyMcpConnector` imports `@modelcontextprotocol/sdk` directly, so it cannot live in
 the dependency-free SDK; `searchToolInputSchema` builds a zod schema, same problem. For the
 standalone target both are emitted as local definitions, chosen so the *call site* is
-byte-identical across targets. Only the definitions differ.
+the same across targets. Only the definitions differ.
 
 ## Module boundaries
 
@@ -94,6 +107,8 @@ enough to need splitting:
 
 ```text
 server/index.ts         imports, wiring, glue, assembly
+server/bootstrap.ts     the servers target's src/server.ts and the register<Title>Tools wrapper
+server/consent.ts       the write-tool registrar and the write-safety declarations
 server/env.ts           credential accessors, the auth modes
 server/fetch-helper.ts  the read and write helpers
 server/args.ts          zod argument schemas
@@ -105,39 +120,42 @@ server/tools-rest.ts    rest-kit registrations
 server/search.ts        impl: "search" registrations
 ```
 
-`emit/index.ts` composes them into `GeneratedFile[]`. A seventh file joins the six-file tree
-only when the spec declares a search tool.
+`emit/index.ts` composes them into `GeneratedFile[]`. The servers target emits `src/server.ts`,
+`src/tools.ts`, `test/sandbox.test.ts`, `package.json`, `nimbus.extension.json`, `tsconfig.json` and
+`README.md`, plus `src/search-filter.ts` when the spec declares a search tool; standalone has one
+`src/server.ts` and gains a `biome.json`.
 
 ### `src/derive/` — the inverse of `src/emit/`
 
 `deriveSpec(files)` turns a connector's `src/server.ts`, `nimbus.extension.json` and (when
 present) `src/search-filter.ts` back into a spec, or into named blockers. It is what
-`--from-connector` and `bun run reach` both run; it ships, because `package.json`'s `files` is
+`--from-connector` runs; it ships, because `package.json`'s `files` is
 `["src", "schema", "README.md"]`.
 
 ```text
 ast.ts             the Babel boundary — parseModule, the AstNode type
 read.ts            THE ONLY module that reads a node's fields, through guarded accessors
 claims.ts          byte-range claims; coverage is containment
-blockers.ts        an unclaimed statement -> a histogram bucket
+blockers.ts        an unclaimed statement -> a blocker label
 manifest.ts        nimbus.extension.json -> spec fields
 search-filter.ts   src/search-filter.ts -> filter entries
 index.ts           deriveSpec(files) -> Derivation
 from-connector.ts  a connector DIRECTORY -> a spec, or a blocker report
-server/            mirrors src/emit/server/ — one recognizer per emitter module, plus
-                   frame.ts, hoists.ts, second-file.ts and conditional-path.ts, which
-                   have no emitter counterpart (second-file.ts recognizes the shim
-                   connector, whose tools live in a ./tools.ts the emitter never writes;
-                   conditional-path.ts inverts part of tools-hand.ts's guard ladder
-                   rather than mirroring a module of its own)
+server/            mirrors src/emit/server/ — one recognizer per emitter module
+                   (bootstrap.ts reads the servers target's src/server.ts and the
+                   register<Title>Tools wrapper in src/tools.ts), plus frame.ts,
+                   hoists.ts, conditional-path.ts and kit-imports.ts, which have no
+                   emitter counterpart (conditional-path.ts inverts part of
+                   tools-hand.ts's guard ladder rather than mirroring a module of its
+                   own; kit-imports.ts holds the shared-kit import names, which
+                   src/emit/server/index.ts picks, to the derived spec)
 ```
 
 Three properties hold it honest, and each exists because its absence produced a false pass:
 
 - **The totality rule.** Every top-level and function-body statement must be covered by a claim;
-  an unclaimed statement fails the connector. There is no ignore-the-rest path. The number this
-  produces is deliberately lower than a scrape's, because a scrape is silent about what it does
-  not recognize and silence reads as absence.
+  an unclaimed statement fails the connector. There is no ignore-the-rest path. A scrape would
+  be silent about what it does not recognize, and silence reads as absence.
 - **`AstNode` carries only `type`, `start`, `end`, `loc`**, so every other field read goes
   through `read.ts`. `bunx tsc --noEmit` is the enforcement: with an index signature,
   `node["computed"]` typechecks for any key and yields `undefined`, and a matcher that validates
@@ -170,7 +188,7 @@ and an index signature made eight wrong claims possible, while an OpenAPI docume
 that `OpenApiDocumentSchema` has already proved the shape of — **the schema is the guard**.
 
 The two differ in what a quiet mis-read costs, which is why the reader's rule is stricter. A
-deriver that under-reads re-emits different bytes and `diff:golden` catches it; a mapper that
+deriver that under-reads re-emits different bytes and the round trip catches it; a mapper that
 drops the one parameter it could not express produces a connector that compiles, passes every
 gate and sends the wrong request. So an operation maps completely or not at all, every refusal in
 a run is collected rather than only the first, and `assembleSpec` puts its own output through the
@@ -179,38 +197,36 @@ accepted by the pipeline that will consume it.
 
 ### `src/golden/` — fixture machinery
 
-Root resolution (`resolve.ts`, `resolve-root.ts`, `sdk-root.ts`), the expectations file
-(`expectations.ts`), snapshots (`snapshots.ts`), `run.ts`, the subprocess wrapper the
-harnesses share, and `biome-version.ts`, whose `checkBiomeVersion` compares this repo's
-resolved Biome against the monorepo's `@biomejs/biome` pin and returns a warning line rather
-than throwing — a byte-diff taken under a different formatter is not trustworthy evidence
-either way, and `diff:golden` and `reach` both print it above their results. Kept out of
-`scripts/` deliberately: these are the parts that decide something from their arguments alone,
-so they can be unit-tested, while `scripts/` holds what genuinely needs subprocesses.
+Root resolution (`resolve.ts`, `resolve-root.ts`, `sdk-root.ts`), snapshots (`snapshots.ts`) and
+`run.ts`, the subprocess wrapper the harnesses share. `resolve.ts` finds a Nimbus checkout by
+`NIMBUS_GATEWAY_MARKER` (`packages/gateway/src/connectors`, from `src/servers-root.ts`, which
+`--gateway-wiring` shares so the flag and `wiring:conformance` agree by construction). Kept out of
+`scripts/` deliberately: these are the parts that decide something from their arguments alone, so
+they can be unit-tested, while `scripts/` holds what genuinely needs subprocesses.
 
 ## The verification layers
 
-Four harnesses, each answering a question the others cannot. They are layered, and the
-ordering is by how much of the world they need. **`bun run preflight --nimbus-root <path>` is
-the runner over all of them** — `scripts/_lib/preflight.ts` holds the gate sequence as data and
-the decision of whether a run may call itself fully verified; `scripts/preflight.ts` is the
-driver that spawns. Which emitted shape each layer actually covers, and which of them can pass
-while proving nothing, is [TESTING.md](./TESTING.md).
+Five checks, each answering a question the others cannot. They are layered, and the ordering is
+by how much of the world they need. **`bun run preflight --nimbus-root <path> --servers-root <path>`
+is the runner over the gates** — `scripts/_lib/preflight.ts` holds the gate sequence as data and the
+decision of whether a run may call itself fully verified; `scripts/preflight.ts` is the driver that
+spawns. Which emitted shape each layer actually covers, and which of them can pass while proving
+nothing, is [TESTING.md](./TESTING.md).
 
 1. **`bun test`** — emitters called directly. Includes `emitted-typecheck.test.ts`, which
    compiles emitted output with the real TypeScript compiler; substring assertions cannot see
-   an unbalanced brace or an unused import. It also holds the **snapshot** comparison below,
-   which is the only byte-level ground truth in the repo that needs no external checkout.
-   `preflight` runs **`bun test --coverage`** as a separate gate beside this one rather than in
-   place of it: Bun evaluates `bunfig.toml`'s per-file floors only on a run carrying the flag, so
-   the two fail for different reasons and a single entry covering both would conflate them.
-2. **`diff:golden`** — generate from a fixture spec, diff against the real connector in a
-   Nimbus checkout. This is the acceptance test for the *template*: where the diff is
-   irreducible, that is either a spec field the template must expose or an honest limitation
-   to document. Needs the monorepo, so it cannot run in CI.
-3. **`acceptance`** — write a generated connector into a real Nimbus checkout and run the
-   monorepo's own `tsc`, `biome` and `audit:package-readmes` over it. Proves it survives
-   where it will actually live.
+   an unbalanced brace or an unused import. It also holds the **round trip** (emit, derive,
+   re-emit) and the **snapshot** comparison below, which is the only byte-level ground truth in
+   the repo that needs no external checkout. `preflight` runs **`bun test --coverage`** as a
+   separate gate beside this one rather than in place of it: Bun evaluates `bunfig.toml`'s per-file
+   floors only on a run carrying the flag, so the two fail for different reasons and a single entry
+   covering both would conflate them.
+2. **`wiring:conformance`** — the emitted Gateway skeleton against Nimbus's real sync interface.
+   Needs a Nimbus checkout, so it cannot run in CI.
+3. **`acceptance`** — generate every fixture into a copy of a nimbus-mcp-servers checkout and run
+   that repository's own `check` (its `tsc --noEmit` and `biome check` among the steps) over the result. Proves the output survives where it will actually
+   live, and that the CLI's printed edits are exactly the ones the checkout needs. Needs the
+   checkout, so it cannot run in CI.
 4. **`standalone-acceptance`** — generate into a temp dir, install a real SDK, then typecheck,
    lint, build, and **drive the server over stdio** — from source and again from the bundled
    `dist/server.js`, because a bundler can strip an import in a way that leaves every
@@ -220,30 +236,26 @@ while proving nothing, is [TESTING.md](./TESTING.md).
 server and asserting on the requests they actually make — the only check that observes runtime
 behaviour rather than inferring it from text.
 
-`reach` sits alongside `diff:golden`, reading the same Nimbus checkout to answer a different
-question: not whether one fixture's bytes match, but how many of the 94 real connectors this
-generator can derive a spec for and regenerate at all. It derives a spec from each connector's
-`src/server.ts` and `nimbus.extension.json`, runs it through `parseSpec`, `validateSpec` and
-`generate()`, and buckets the result into a tier — `blocked`, `emits`, `server-identical`, or
-`all-identical` — without ever writing the derived spec to disk. `bun run reach:baseline`
-records the per-connector tiers in `fixtures/reach-baseline.json`, keyed on `connectorsTree`:
-the git tree object of `packages/mcp-connectors`, the only path the harness reads. Keying on
-HEAD was deliberately refused — two commits can carry a byte-identical `packages/mcp-connectors`
-(a change elsewhere in the monorepo, a merge, a revert), and refusing on a commit SHA that moved
-while the tree did not made `--baseline` refuse a corpus that had not actually changed.
-`bun run reach --baseline` refuses to compare across a moved or dirty checkout and otherwise
-fails when a connector has regressed a tier. Like `diff:golden` and `wiring:conformance`, it
-needs the AGPL monorepo and so cannot run in CI.
+**Retired.** Two byte gates used to sit beside these. `diff:golden` byte-diffed a fixture's output
+against the real connector in a Nimbus checkout; `reach` derived a spec from each of the 94 real
+connectors and bucketed the result into tiers, with a baseline (`fixtures/reach-baseline.json`) and
+a hand-maintained expectations file (`fixtures/expectations.json`). Both read the pre-move
+`packages/mcp-connectors` tree, which Nimbus deleted on 2026-08-27, and the target's layout moved
+with it, so a byte match with that tree stopped being evidence a connector works. They are deleted
+together with their fixtures files; [ROADMAP](./ROADMAP.md) Stage H and the changelog record why.
 
-### 1a. `fixtures/snapshots/` — checked-in ground truth for the shapes no real connector has
+### 1a. `fixtures/snapshots/` and `fixtures/snapshots-servers/` — checked-in ground truth for the shapes no real connector has
 
-`fixtures/snapshots/<fixture>/` holds a complete generated **standalone** package, checked in
-file by file, and `test/golden/snapshots.test.ts` regenerates it and byte-compares the tree.
-It exists because `diff:golden`'s ground truth is the corpus, and the corpus does not contain
-every shape this generator emits: no real connector fixture declares a write tool, so `method`,
-`effect`, `body` and the `<local>Send` helper have no hand-written file to be diffed against.
-A snapshot is the substitute — weaker than a real connector, because it only proves the bytes
-did not *change*, but it is a byte comparison and it runs in CI.
+`fixtures/snapshots/<fixture>/` holds a complete generated **standalone** package, and
+`fixtures/snapshots-servers/<fixture>/` the same fixture generated for the default **servers**
+target — its `src/server.ts` bootstrap and the `src/tools.ts` holding every write registrar. Both
+are checked in file by file, and `test/golden/snapshots.test.ts` regenerates each and byte-compares
+the tree (`SNAPSHOT_TARGETS` in `src/golden/snapshots.ts` names the two directories).
+It exists because the shapes this generator emits are not all in any one real connector: the
+real-connector fixtures declare no write tool, so `method`, `effect`, `body` and the `<local>Send`
+helper have no hand-written file to be compared with. A snapshot is the substitute — weaker than a
+real connector, because it only proves the bytes did not *change*, but it is a byte comparison and
+it runs in CI.
 
 **Which fixtures get one is derived, never listed.** `listWriteFixtures` (`src/golden/snapshots.ts`)
 selects every fixture with at least one non-`read`-effect tool, and both the test and the update
@@ -256,54 +268,51 @@ against nothing.
 bun run snapshot:update            # regenerate every snapshot tree
 ```
 
-Run it after any change that legitimately moves standalone write output, and **read the diff it
+Run it after any change that legitimately moves write-fixture output for either target, and **read the diff it
 produces before committing it** — this is the one gate in the repo whose expected value is
-rewritten by a command, which is exactly the shape `fixtures/expectations.json` warns about.
+rewritten by a command, a snapshot regenerated to absorb an unintended emitter change turns the check into decoration.
 
-### 2. The golden-fixture harness, in detail
+### 2. Root resolution
 
-```bash
-bun run diff:golden                                        # all fixtures
-bun run diff:golden sentry --nimbus-root /path/to/Nimbus
-bun run diff:golden sentry datadog --nimbus-root /path/to/Nimbus
-```
+`wiring:conformance` resolves the Nimbus root by precedence: the `--nimbus-root` flag, then
+`$NIMBUS_ROOT`, then a sibling directory named `Nimbus` or `nimbus`. A resolved path must contain
+`packages/gateway/src/connectors` and `packages/gateway/package.json` or resolution fails loudly,
+rather than producing a wall of missing-file errors. An explicit flag or env value is an assertion,
+not a hint: a typo must fail rather than fall through to a sibling, because falling through would
+make a bogus root resolve to a real checkout and report PASS for something that was not asked for.
+`acceptance` takes `--servers-root` and, unlike the CLI, does not search for it.
 
-Resolution order for the Nimbus root: the `--nimbus-root` flag, then `$NIMBUS_ROOT`, then a
-sibling directory named `Nimbus` or `nimbus`. A resolved path must contain the marker file
-`packages/mcp-connectors/shared/mcp-tool-kit.ts` or resolution fails loudly, rather than
-producing a wall of missing-file errors.
-
-Nimbus deleted that file, with the rest of `packages/mcp-connectors/`, on 2026-08-27 (commit
-`2118cdd4`), when its connectors moved to `nimbus-mcp-servers`. So every harness that resolves a
-root — and `--gateway-wiring`, which checks the same marker — refuses a current Nimbus checkout
-by name, and runs only against one from before the move. That is the right failure: it stops a
-gate from reading a tree it was not written for. What re-targeting would take is in
-[ROADMAP § Known limitations](./ROADMAP.md#known-limitations), under *What the byte gates do not
-reach*.
-
-`fixtures/expectations.json` records, per fixture, **which** files are expected to match — not
-how many. That distinction is load-bearing: for a partial fixture at 3 of 6, a count alone
-reports PASS when a change newly matches `README.md` while breaking `package.json`. The harness
-fails when reality diverges **in either direction**, so an unexpected *improvement* also fails
-— otherwise the expectations file and the documented gaps go stale silently.
-
-### 3. The monorepo acceptance harness
+### 3. The nimbus-mcp-servers acceptance harness
 
 ```bash
-bun run acceptance /path/to/Nimbus
+bun run acceptance --servers-root /path/to/nimbus-mcp-servers
 ```
 
-Generates a throwaway `zzscratch` connector into `packages/mcp-connectors/zzscratch/`, runs the
-monorepo's own `tsc --noEmit`, `biome check` and `bun run audit:package-readmes` against it,
-then deletes it in a `finally` so it is removed even if a check throws. It finishes by asserting
-`git status --short packages/mcp-connectors/` is empty in the target checkout, so a bug can
-never leave someone else's working tree dirty.
+"Proven to work" is the bar, not "looks like the corpus". The gate:
+
+1. copies the checkout to a temp directory, without `node_modules` or `.git`, so the author's tree is
+   never written, and checks afterwards that the source's `git status` did not move;
+2. generates every fixture into the copy through the real CLI binary, from the copy's cwd and with
+   no `--out-dir`, so root discovery, the default `connectors/<id>/` path and the `exports` edit run
+   exactly as they do for an author (a fixture whose id is taken is generated as `<id>-gen`);
+3. applies exactly the target-side edits the CLI printed — parsed back out of its output; a step
+   printed as manual fails the gate — and then refuses the run unless the copy differs from the
+   source only by the generated connectors, their `exports` keys and those printed edits;
+4. runs `bun install --frozen-lockfile`, then each step of the copy's own `check` script one by
+   one, read from its `package.json`, so a failure is reported by the step's name with its last 40
+   lines;
+5. checks each generated connector's `<ID>_TOOL_NAMES` against what it registers, itself, because
+   the target's `audit:tool-names` prints no list of what it checked and silently skips one-line
+   names lists (18 of 29 fixtures), so its PASS alone cannot show a generated connector was checked.
+
+Every decision that needs no subprocess lives in `scripts/_lib/acceptance-plan.ts`, where the tests
+and the per-file coverage floor reach it.
 
 ### 4. The standalone acceptance harness, and its two modes
 
 There is no live ground truth for standalone connectors — no standalone Nimbus connector exists
 yet — so this harness substitutes an end-to-end run: generate into a temp directory outside the
-monorepo, resolve `@nimbus-dev/sdk`, `bun install`, `bunx tsc --noEmit`, run the generated
+any checkout, resolve `@nimbus-dev/sdk`, `bun install`, `bunx tsc --noEmit`, run the generated
 package's **own** `typecheck` and `lint` scripts (which resolve `tsc` and `biome` through its
 own `node_modules`, and re-check the emitted formatting and import order against the emitted
 `biome.json`), assert no `../../` import escapes `src/`, drive the server over real MCP stdio
@@ -357,7 +366,7 @@ That is not hypothetical: the stand-in once shipped with `upserted`/`deleted` wh
 
 This script reads the real interface and checks two things — that the emitted skeleton supplies
 every member `Syncable` **requires**, and that the stand-in agrees with the real field names. It
-reads Nimbus and writes nothing to it. Like `diff:golden` it needs a checkout and so cannot run
+reads Nimbus and writes nothing to it. Like `acceptance` it needs a checkout and so cannot run
 in CI; run it before merging a wiring change.
 
 Both halves of that sentence are load-bearing, and each was wrong once:
@@ -378,7 +387,7 @@ Both halves of that sentence are load-bearing, and each was wrong once:
 
 ### 5. The runtime acceptance harness
 
-Every other check is static — string assertions, `tsc`, `biome`, a byte-diff, and `tools/list`,
+Every other check is static — string assertions, `tsc`, `biome`, a snapshot comparison, and `tools/list`,
 which proves a server starts and describes itself but never *invokes* a tool. Until this harness
 existed, no generated connector's `fetch` had ever run and every belief about runtime behaviour
 was inference from reading emitted text.
@@ -393,7 +402,7 @@ applied; that path args are percent-encoded and excluded from the default write 
 the status; and that `client-credentials` exchanges its token *before* the API call, sends the
 credentials where `credentialsIn` says, and **caches** — two tool calls producing one exchange.
 
-It needs only the SDK from npm and no Nimbus checkout, so unlike `diff:golden` and
+It needs only the SDK from npm and no checkout, so unlike `acceptance` and
 `wiring:conformance` it **does** run in CI, in `.github/workflows/acceptance.yml`, on pull
 requests touching `src/`, `scripts/`, `fixtures/`, `package.json` or `bun.lock`, and daily.
 
@@ -404,9 +413,9 @@ which is exactly what `--registry` mode is for.
 
 ## Why the fixtures are hand-written
 
-The repo is MIT and Nimbus is AGPL-3.0-only, so no connector source may be copied here. The
-fixtures are therefore hand-written specs, and the harness reads the real connectors from a
-path passed at runtime. This is a licensing constraint expressed as an architecture: it is
+The repo is MIT and Nimbus and nimbus-mcp-servers are AGPL-3.0-only, so no connector source may be
+copied here. The fixtures are therefore hand-written specs, and the gates that need a checkout read
+it from a path passed at runtime. This is a licensing constraint expressed as an architecture: it is
 also why `wiring-conformance.ts` exists, since the wiring test in `test/` compiles against a
 locally-written stand-in that proves internal consistency and nothing about whether the
 skeleton still matches Nimbus.

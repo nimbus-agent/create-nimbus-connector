@@ -83,7 +83,7 @@
  * reader looking for "what does this take from the document" should find the omission in the list
  * of omissions.
  */
-import { parseSpec } from "../spec.ts";
+import { parseSpec, WRITE_SAFETY_PLACEHOLDER, WRITE_SAFETY_TOOL_FIELDS } from "../spec.ts";
 import { RESERVED_IDENTIFIERS, validateSpec } from "../validate.ts";
 import type { Operation } from "./document.ts";
 import { mapOperation, type Refusal } from "./operation.ts";
@@ -598,6 +598,25 @@ function envEntry(credential: Credential, prefix: string): Record<string, unknow
  * ------------------------------------------------------------------------------------------ */
 
 /**
+ * The spec minus the write-safety placeholders: `writeScope`, and the four per-tool fields.
+ *
+ * What is removed is exactly what `mapOperation` added for a non-GET, which has no `effect`, so
+ * the remaining tools are reads — and a read tool carrying any of the four is refused. Only the
+ * assembly's backstop uses this; the spec that is printed keeps every placeholder.
+ */
+function withoutWriteSafety(spec: Record<string, unknown>): Record<string, unknown> {
+  const { writeScope: _scope, ...rest } = spec;
+  const tools = (spec.tools as Record<string, unknown>[]).map((t) =>
+    Object.fromEntries(
+      Object.entries(t).filter(
+        ([k]) => !(WRITE_SAFETY_TOOL_FIELDS as readonly string[]).includes(k),
+      ),
+    ),
+  );
+  return { ...rest, tools };
+}
+
+/**
  * The tool with its notes folded into its description, one per line.
  *
  * Rebuilt rather than mutated so that `name` and `description` sit in the same two positions
@@ -731,6 +750,7 @@ export function assembleSpec(doc: OpenApiDocument, ops: readonly Operation[]): A
   }
   if (c.refusals.length > 0) return { ok: false, refusals: c.refusals };
 
+  const hasWrites = tools.some((t) => "mutates" in t);
   const spec: Record<string, unknown> = {
     name,
     displayName: PLACEHOLDER.displayName(title),
@@ -743,10 +763,14 @@ export function assembleSpec(doc: OpenApiDocument, ops: readonly Operation[]): A
     env: [envEntry(credential, name.toUpperCase().replaceAll("-", "_"))],
     fetchHelper: { local, base: server.base, headers: ENV_LOCAL },
     tools,
+    ...(hasWrites ? { writeScope: { kinds: [WRITE_SAFETY_PLACEHOLDER.writeScopeKind] } } : {}),
   };
 
   try {
-    validateSpec(parseSpec(spec));
+    // The printed spec is a DRAFT, and its write-safety placeholders are refused by parseSpec on
+    // purpose (see WRITE_SAFETY_PLACEHOLDER). Everything else in it must still be valid, so the
+    // backstop checks the spec with exactly those fields removed.
+    validateSpec(parseSpec(withoutWriteSafety(spec)));
   } catch (err) {
     refuse(c, "spec-rejected", err instanceof Error ? err.message : String(err));
     return { ok: false, refusals: c.refusals };

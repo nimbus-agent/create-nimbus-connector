@@ -16,7 +16,7 @@ import type { GeneratedFile } from "../types.ts";
 export const BIOME_VERSION = "2.5.15";
 
 /**
- * Standalone target only. A monorepo-target connector inherits the workspace root's
+ * Standalone target only. A servers-target connector inherits the workspace root's
  * biome.json; a standalone package has no root, so without this file `biome check src/`
  * falls back to Biome's tab-indent defaults and reports a whole-file format diff against
  * the two-space output the generator just produced.
@@ -36,7 +36,7 @@ export function emitBiomeJson(): GeneratedFile {
     // prints it and exits 0. An unused emitted local therefore already fails the generated
     // package's `typecheck` (its tsconfig sets noUnusedLocals) while silently passing its
     // `lint`. Raising it to "error" makes the two gates agree, and matches the Nimbus
-    // monorepo root, which sets this same rule to "error" for connectors it hosts.
+    // nimbus-mcp-servers root, which sets this same rule to "error" for connectors it hosts.
     linter: {
       enabled: true,
       rules: { recommended: true, correctness: { noUnusedVariables: "error" } },

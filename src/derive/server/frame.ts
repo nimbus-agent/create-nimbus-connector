@@ -44,4 +44,17 @@ export type Frame = {
   readonly toolStatements: readonly AstNode[];
   /** What the totality rule walks. */
   readonly verifyStatements: readonly AstNode[];
+  /**
+   * The servers target's consent registrar, when the module builds one: its scope kinds, which are
+   * the spec's `writeScope.kinds`. Unset for a module with none, and always for standalone, whose
+   * write tools register through `reg` (src/emit/server/consent.ts).
+   */
+  readonly writeScope?: { readonly kinds: readonly string[] };
+  /**
+   * Servers target only: whether the module builds the plain registrar — a `reg` const, or on
+   * read-only-kit a `reg` parameter rather than `_reg`. The emitter builds it exactly when a tool
+   * other than a consent write is left to use it (`needsReadRegistrar`), so the assembly holds it
+   * against the tools it recognized. Unset on standalone, which always builds one.
+   */
+  readonly readRegistrar?: boolean;
 };

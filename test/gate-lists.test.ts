@@ -39,8 +39,8 @@
  * file exists to catch, one level up.
  *
  * **A subset is expressed, not accommodated.** Two of the eight legitimately describe only the
- * gates that need the monorepo: `docs/RELEASING.md`'s *Before you merge a release PR*, and
- * `.github/workflows/ci.yml`'s trailing comment, whose whole subject is the four gates CI cannot
+ * gates that need a checkout: `docs/RELEASING.md`'s *Before you merge a release PR*, and
+ * `.github/workflows/ci.yml`'s trailing comment, whose whole subject is the two gates CI cannot
  * run. Rather than weaken the rule for them, they declare `scope: "needs-root"` — and a
  * subset-scoped document must name **nothing outside its scope**, so the declaration cannot be
  * used to excuse a full list that lost a gate. Both name zero gates outside it today.
@@ -84,7 +84,7 @@
  * present a sequence. See `gatesMissingFromBlocks` for the per-document measurement.
  *
  * What remains open, deliberately: the partial-list hole above (`docs/RELEASING.md` is canonical
- * at four gates while `docs/ROADMAP.md` is not canonical at five, so no count threshold separates
+ * at two gates while `docs/ROADMAP.md` is not canonical at five, so no count threshold separates
  * them), and a gate named in the right document under the wrong heading.
  *
  * For YAML only comment lines count: a workflow's `run:` steps are it doing its job rather than
@@ -109,8 +109,8 @@ const repoRoot = fileURLToPath(new URL("..", import.meta.url));
  * editing this file.
  */
 const EVERY_GATE = GATES.map((g) => g.name);
-const NEEDS_ROOT = GATES.filter((g) => g.needsRoot).map((g) => g.name);
-const CI_RUNNABLE = GATES.filter((g) => !g.needsRoot).map((g) => g.name);
+const NEEDS_ROOT = GATES.filter((g) => g.root !== undefined).map((g) => g.name);
+const CI_RUNNABLE = GATES.filter((g) => g.root === undefined).map((g) => g.name);
 
 /** `"all"`, or one of the two halves a document may honestly restrict itself to. */
 type Scope = "all" | "needs-root" | "ci-runnable";
@@ -140,8 +140,9 @@ const CANONICAL: readonly { readonly path: string; readonly scope: Scope }[] = [
   { path: ".claude/commands/cnc-preflight.md", scope: "all" },
   { path: "docs/ARCHITECTURE.md", scope: "all" },
   { path: "docs/TESTING.md", scope: "all" },
-  // Scoped to the monorepo gates on purpose. RELEASING's *Before you merge a release PR* lists
-  // "the four it adds to CI's three"; ci.yml's trailing comment lists the four it deliberately
+  // Scoped to the two root-needing gates on purpose (`wiring:conformance` needs Nimbus,
+  // `acceptance` a nimbus-mcp-servers checkout). RELEASING's *Before you merge a release PR* lists
+  // "the two it adds to CI's four"; ci.yml's trailing comment lists the two it deliberately
   // does not run. Neither names a gate outside that half, which is what makes the scope honest
   // rather than an excuse — and the assertion below is what keeps it that way.
   { path: "docs/RELEASING.md", scope: "needs-root" },
@@ -300,14 +301,33 @@ function commandBlockLinesOf(prose: string): string {
  * half; under this rule it correctly SKIPS. Measured on 2026-08-07 over the seven Markdown
  * canonical documents: CLAUDE.md, CONTRIBUTING.md, pull_request_template.md and docs/TESTING.md
  * name none in a block and skip; docs/ARCHITECTURE.md names three and skips; cnc-preflight.md
- * names all eight and is satisfied; docs/RELEASING.md names its four needs-root gates and is
+ * names all six and is satisfied; docs/RELEASING.md names its two needs-root gates and is
  * satisfied at that scope. Delete the coverage gate from cnc-preflight's block and its blocks
  * still name a complete needs-root half, so the rule still fires — and reports it.
  */
 function gatesMissingFromBlocks(prose: string, scope: Scope): string[] {
   const named = gatesNamedIn(commandBlockLinesOf(prose));
-  if (!presentsAGateList(named)) return [];
+  if (!blocksAreAGateList(named, scope)) return [];
   return gatesInScope(scope).filter((gate) => !named.has(gate));
+}
+
+/**
+ * Whether a document's fenced blocks are themselves a gate list, given the scope it declares.
+ *
+ * Two triggers, because the root-needing half shrank to two gates when the byte gates were retired
+ * and a half that small is no longer evidence of anything: a changelog entry, the licensing page
+ * and a design doc all name `wiring:conformance` and `acceptance` together.
+ *
+ *   - A document that declared a subset scope has already said its blocks list that subset, so
+ *     naming ANY in-scope gate in a block brings the rest of the scope under the rule. Deleting
+ *     `acceptance` from `docs/RELEASING.md`'s block while the other survives still fires.
+ *   - A document at scope `all` is a gate list when its blocks name a MAJORITY of the gates.
+ *     `docs/ARCHITECTURE.md` explains two of the six in its blocks and is skipped, which is the
+ *     reason this is a majority rather than "two or more" (the count rule that was refuted).
+ */
+function blocksAreAGateList(named: ReadonlySet<string>, scope: Scope): boolean {
+  if (scope !== "all") return gatesInScope(scope).some((g) => named.has(g));
+  return named.size * 2 > EVERY_GATE.length;
 }
 
 /**
@@ -350,7 +370,7 @@ function trackedProseFiles(): string[] {
  *
  * Named for the claim it gates rather than for the count that decides it: the question is not "how
  * many gates does this mention" but "is this a gate list", and text that walks a reader through
- * every gate needing the monorepo, or every gate CI can run, is one. Both halves come from
+ * every gate needing a checkout, or every gate CI can run, is one. Both halves come from
  * `GATES`, so a gate that changes sides changes what qualifies.
  *
  * Takes the named set rather than the prose, because it is applied to two different slices of a
@@ -358,7 +378,37 @@ function trackedProseFiles(): string[] {
  * `gatesMissingFromBlocks`. One threshold, two subjects.
  */
 function presentsAGateList(named: ReadonlySet<string>): boolean {
-  return NEEDS_ROOT.every((g) => named.has(g)) || CI_RUNNABLE.every((g) => named.has(g));
+  return DISTINCTIVE_HALVES.some((half) => half.every((g) => named.has(g)));
+}
+
+/**
+ * The halves whose complete naming alone is evidence of a gate list. A half needs at least three
+ * gates to count: the root-needing half is two now (`wiring:conformance`, `acceptance`), and a
+ * changelog line or design doc that mentions both is not thereby a gate list. That half is
+ * recognised by `presentsInProse` instead, which also requires the `--nimbus-root` flag the
+ * gates take: naming both gates AND telling the reader how to point them at a checkout.
+ */
+const MIN_DISTINCTIVE_HALF = 3;
+const DISTINCTIVE_HALVES: readonly (readonly string[])[] = [NEEDS_ROOT, CI_RUNNABLE].filter(
+  (half) => half.length >= MIN_DISTINCTIVE_HALF,
+);
+
+const NEEDS_ROOT_FLAG = /--nimbus-root/;
+
+/**
+ * Whether a whole document presents a gate list: a distinctive half, or every root-needing gate
+ * written as a `bun run <gate>` command in a document that also shows the `--nimbus-root` flag.
+ *
+ * The command form matters. Prose that merely says "acceptance" (a quoted word) or discusses
+ * `wiring:conformance` credits the gate name without telling a reader to run it, and
+ * docs/LICENSING.md does exactly that.
+ */
+function presentsInProse(prose: string): boolean {
+  if (presentsAGateList(gatesNamedIn(prose))) return true;
+  const asCommands = NEEDS_ROOT.every((g) =>
+    new RegExp(`bun run ${g}(?![A-Za-z0-9_:-])`).test(prose),
+  );
+  return asCommands && NEEDS_ROOT_FLAG.test(prose);
 }
 
 describe("the canonical gate lists", () => {
@@ -375,7 +425,8 @@ describe("the canonical gate lists", () => {
   it("keeps a subset-scoped list an honest subset rather than a full list with a hole", () => {
     // Without this, the fix for a canonical list that lost a gate would be to relabel the document
     // as a subset — turning the scope field from a description into an escape hatch, which is the
-    // `fixtures/expectations.json` failure mode in another costume.
+    // `expectations.json` failure mode (a since-deleted file that could be edited to hide a
+    // mismatch) in another costume.
     const leaked = CANONICAL.filter((c) => c.scope !== "all").flatMap(({ path, scope }) => {
       const named = gatesNamedIn(proseOf(path));
       const inScope = new Set(gatesInScope(scope));
@@ -417,9 +468,7 @@ describe("the canonical gate lists", () => {
     // The assertion that makes the hardcoded set above safe, and the one that fails if the matcher
     // stops matching or the enumeration stops enumerating: both collapse `present` to fewer
     // entries than `CANONICAL` has.
-    const present = trackedProseFiles().filter((path) =>
-      presentsAGateList(gatesNamedIn(proseOf(path))),
-    );
+    const present = trackedProseFiles().filter((path) => presentsInProse(proseOf(path)));
     expect(present.sort()).toEqual(CANONICAL.map((c) => c.path).sort());
   });
 });
@@ -467,15 +516,15 @@ describe("the rule cannot pass vacuously", () => {
     // that stopped matching — a changed fence spelling, an off-by-one on the toggle — would make
     // it a no-op over the whole repository while still reporting green. Counts the documents the
     // rule actually FIRES on, which is the input it has no other way to lose.
-    const firing = CANONICAL.filter(({ path }) =>
-      presentsAGateList(gatesNamedIn(commandBlockLinesOf(proseOf(path)))),
+    const firing = CANONICAL.filter(({ path, scope }) =>
+      blocksAreAGateList(gatesNamedIn(commandBlockLinesOf(proseOf(path))), scope),
     ).map((c) => c.path);
     expect(firing.sort()).toEqual([".claude/commands/cnc-preflight.md", "docs/RELEASING.md"]);
   });
 
   it("reads real text from every canonical list, including the YAML comment block", () => {
     // Counts what was READ, not what was listed. A comment extractor that returned "" would leave
-    // ci.yml graded against nothing; the assertions above would report it as missing four gates,
+    // ci.yml graded against nothing; the assertions above would report it as missing two gates,
     // but only after someone worked out why.
     const empty = CANONICAL.filter((c) => proseOf(c.path).trim().length === 0).map((c) => c.path);
     expect(empty).toEqual([]);
@@ -491,11 +540,10 @@ describe("the rule cannot pass vacuously", () => {
  * mention, which would let a document satisfy a gate it never names.
  */
 const MATCHER_CASES: readonly { readonly text: string; readonly names: readonly string[] }[] = [
-  // The distinction that was actually missing. A document may discuss `reach` at length — most of
-  // them do — without naming the gate form, and that is precisely how it stayed off four lists.
-  { text: "bun run reach --nimbus-root C:/gitrep/Nimbus", names: [] },
-  { text: "`reach` measures the spec language's coverage of the corpus", names: [] },
-  { text: "bun run reach --baseline --nimbus-root <path>", names: ["reach --baseline"] },
+  // The two retired byte gates are no longer gates, so a document that still mentions them
+  // (prose is rewritten separately) must not credit anything.
+  { text: "bun run diff:golden --nimbus-root <path>", names: [] },
+  { text: "bun run reach --baseline --nimbus-root <path>", names: [] },
 
   // Task 4's hyphen trap, one level over: `--coverage` followed by `-` is a different flag.
   { text: "bun test --coverage", names: ["bun test --coverage"] },
@@ -512,7 +560,6 @@ const MATCHER_CASES: readonly { readonly text: string; readonly names: readonly 
 
   { text: "bunx tsc --noEmit", names: ["tsc --noEmit"] },
   { text: "bunx biome check src/ test/ scripts/", names: ["biome check"] },
-  { text: "bun run diff:golden --nimbus-root <path>", names: ["diff:golden"] },
   { text: "bun run wiring:conformance --nimbus-root <path>", names: ["wiring:conformance"] },
 
   // A whole checklist line, since that is the shape the documents are actually made of.
@@ -587,7 +634,7 @@ describe("the command-block rule, on a document that is wrong", () => {
     // The disclosed hole, run for EVERY gate rather than one, so no single choice of victim is
     // load-bearing — and paired with the whole-document matcher on the same string, which is what
     // makes "the block rule does work the document rule does not" an assertion rather than a hope.
-    // Removing any one gate leaves the other half complete, so the rule still fires every time.
+    // Removing any one gate leaves a majority named, so the rule still fires every time.
     const undetected = EVERY_GATE.filter((demoted) => {
       const doc = fullBlock
         .split("\n")
@@ -602,11 +649,11 @@ describe("the command-block rule, on a document that is wrong", () => {
   });
 
   it("says nothing about a block that names a partial half", () => {
-    // `docs/ARCHITECTURE.md` in miniature, and the case that makes the trigger a HALF rather than
-    // a count. Its blocks name three of the four monorepo gates because it is explaining those
-    // gates, not listing the sequence; a count-based rule would demand it list all eight, which is
-    // how the naive form of this rule was refuted before.
-    const partial = ["```sh", "bun run diff:golden", "bun run reach --baseline", "```"].join("\n");
+    // `docs/ARCHITECTURE.md` in miniature, and the case that makes the trigger a MAJORITY rather
+    // than "two or more". Its blocks name two of the six gates because it is explaining those
+    // gates, not listing the sequence; a low count threshold would demand it list all six, which
+    // is how the naive form of this rule was refuted before.
+    const partial = ["```sh", "bun run wiring:conformance", "bun run acceptance", "```"].join("\n");
     expect(gatesMissingFromBlocks(partial, "all")).toEqual([]);
   });
 
@@ -635,7 +682,7 @@ describe("the command-block rule, on a document that is wrong", () => {
  * The trigger is the claim itself: a document only comes under this rule if it says so, and
  * what is graded is the document's gate TABLE, not the whole file. Both claimants present
  * their sequence as a Markdown table, and reading the whole document instead is wrong in a
- * way that first showed up as a false failure here: `CLAUDE.md` discusses `diff:golden` in
+ * way that first showed up as a false failure here: `CLAUDE.md` discusses `acceptance` in
  * the licensing section, pages above its table, and a whole-document scan called that a
  * mis-ordered list. Keying on the table is the same structural move `gatesMissingABox` and
  * `gatesMissingFromBlocks` already make — the shape carries the claim, and no heading text

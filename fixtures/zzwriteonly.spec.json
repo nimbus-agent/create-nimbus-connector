@@ -12,12 +12,16 @@
     { "vars": ["ZZWRITEONLY_TOKEN"], "local": "headers", "bindings": ["t"], "auth": "bearer" }
   ],
   "fetchHelper": { "local": "zzGet", "base": "https://api.zzwriteonly.test", "headers": "headers" },
+  "writeScope": { "kinds": ["item"] },
   "tools": [
     {
       "name": "zzwriteonly_item_create",
       "description": "Create an item.",
       "method": "POST",
       "effect": "write",
+      "mutates": "item.create",
+      "recoverable": true,
+      "scopeTarget": { "kind": "item", "arg": "title" },
       "args": {
         "title": { "type": "string", "min": 1 },
         "draft": { "type": "boolean", "optional": true }

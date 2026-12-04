@@ -24,6 +24,7 @@
     "base": "https://api.zzwrite.test",
     "headers": "authHeaders"
   },
+  "writeScope": { "kinds": ["item"] },
   "tools": [
     { "name": "zzwrite_item_list", "description": "List items.", "path": "/v1/items" },
     {
@@ -31,6 +32,9 @@
       "description": "Create an item.",
       "method": "POST",
       "effect": "write",
+      "mutates": "item.create",
+      "recoverable": true,
+      "scopeTarget": { "kind": "item", "arg": "scope" },
       "args": {
         "title": { "type": "string", "min": 1 },
         "scope": { "type": "string", "optional": true, "default": "all" },
@@ -44,6 +48,10 @@
       "description": "Delete an item by id.",
       "method": "DELETE",
       "effect": "delete",
+      "mutates": "item.delete",
+      "recoverable": false,
+      "scopeTarget": { "kind": "item", "arg": "itemId" },
+      "preState": { "path": "/v1/items/${arg.itemId|enc}" },
       "args": { "itemId": { "type": "string", "min": 1 } },
       "path": "/v1/items/${arg.itemId|enc}"
     }

@@ -39,7 +39,7 @@ export function emitTsconfig(target: GenerateTarget): GeneratedFile {
           exclude: ["node_modules", "dist"],
         }
       : {
-          extends: "../../../tsconfig.base.json",
+          extends: "../../tsconfig.base.json",
           compilerOptions: { types: ["bun"] },
           include: ["src/**/*"],
           exclude: ["node_modules", "dist"],

@@ -113,6 +113,17 @@ describe("planSnapshotUpdate", () => {
   });
 });
 
+describe("planSnapshotUpdate for the servers target", () => {
+  it("generates the servers layout — a bootstrap and a tools.ts — not the standalone one", () => {
+    const plan = planSnapshotUpdate(FIXTURE, fixturesDir, tmp.make("cnc-snap-servers-"), "servers");
+    const paths = plan.files.map((f) => displayPath(f.path));
+    expect(paths).toContain("src/server.ts");
+    expect(paths).toContain("src/tools.ts");
+    // biome.json is standalone-only: a servers connector inherits the checkout root's.
+    expect(paths).not.toContain("biome.json");
+  });
+});
+
 describe("applySnapshotUpdate", () => {
   it("leaves the tree exactly matching what the generator emits, stale files deleted", async () => {
     const snapshotsDir = tmp.make("cnc-snap-apply-");
@@ -142,12 +153,12 @@ describe("snapshotSummary", () => {
         { unexpected: [], changed: [], missing: ["d"] },
         { unexpected: ["e"], changed: ["f", "g"], missing: ["h", "i"] },
       ]),
-    ).toBe("3 write fixture(s): 3 added, 3 changed, 3 removed.");
+    ).toBe("3 snapshot tree(s): 3 added, 3 changed, 3 removed.");
   });
 
   it("keeps the three counts apart rather than summing them together", () => {
     expect(snapshotSummary([{ unexpected: ["a"], changed: [], missing: ["b", "c", "d"] }])).toBe(
-      "1 write fixture(s): 1 added, 0 changed, 3 removed.",
+      "1 snapshot tree(s): 1 added, 0 changed, 3 removed.",
     );
   });
 });

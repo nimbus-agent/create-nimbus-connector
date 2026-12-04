@@ -15,7 +15,7 @@ the same line as the choice. That is the reasoning behind the rule, not decorati
 only as good as the measurement under it. These are measurements of the corpus's *shape*, which is
 what [GOVERNANCE.md](./GOVERNANCE.md) asks to be recorded beside the choice; they are not the live
 regeneration counts, which belong only to
-[ROADMAP § The measured ceiling](./ROADMAP.md#the-measured-ceiling) and to `bun run diff:golden`.
+[ROADMAP § The measured ceiling](./ROADMAP.md#the-measured-ceiling), a historical measurement.
 
 ## Scope
 
@@ -203,7 +203,49 @@ limitations](./ROADMAP.md#known-limitations) for the uncaught defect this leaves
 
 **An unset optional boolean renders `false` in the URL but is omitted from a JSON body.** This looks like an inconsistency and is deliberate, so it is pinned by tests rather than left to be "fixed" later. It is reachable only when a spec gives an explicit `body` mapping re-including an arg the path already references. A query string carries text and the corpus decided what that text is — `newrelic` emits `p.only_open === true ? "true" : "false"`, and changing it drops a byte-exact fixture. A JSON body carries types, and every API distinguishes a `false` the caller asserted from a key the caller never sent; emitting `false` for an unset optional would fabricate an assertion the author never made, and would be wrong exactly where the server's own default is `true`.
 
-**rest-kit gets writes almost free.** Its registrar (`makeRestToolRegistrar`) already accepts an optional `buildInit` returning `{ method, body }`. Hand-rolled has no such seam — a second helper (`<fetchHelper.local>Send`) is emitted alongside the read helper, and only when the spec contains a non-GET tool, so a read-only spec never reaches that code path. Prefer **rest-kit** for a new write connector; hand-rolled write support exists for connectors whose auth shape rest-kit does not fit.
+**rest-kit gets writes almost free.** Its registrar (`makeRestToolRegistrar`) already accepts an optional `buildInit` returning `{ method, body }` — on the standalone target; on the servers target a write registers through the consent registrar instead (see *Write safety* below). Hand-rolled has no such seam — a second helper (`<fetchHelper.local>Send`) is emitted alongside the read helper, and only when the spec contains a non-GET tool, so a read-only spec never reaches that code path. Prefer **rest-kit** for a new write connector; hand-rolled write support exists for connectors whose auth shape rest-kit does not fit.
+
+## Write safety: `writeScope`, `mutates`, `recoverable`, `scopeTarget` and `preState`
+
+Every write a Nimbus connector registers goes through a consent registrar, which needs to know what is being mutated, whether it can be undone, and which scope it touches. A tool with `effect` `"write"` or `"delete"` therefore declares all of that, and a read tool declares none of it.
+
+```jsonc
+{
+  "writeScope": { "kinds": ["item"] },
+  "tools": [
+    {
+      "name": "acme_item_delete",
+      "description": "Delete an item by id.",
+      "method": "DELETE",
+      "effect": "delete",
+      "mutates": "item.delete",
+      "recoverable": false,
+      "scopeTarget": { "kind": "item", "arg": "itemId" },
+      "preState": { "path": "/v1/items/${arg.itemId|enc}" },
+      "args": { "itemId": { "type": "string", "min": 1 } },
+      "path": "/v1/items/${arg.itemId|enc}"
+    }
+  ]
+}
+```
+
+- **`writeScope.kinds`** is declared once, on the connector: a non-empty list of lowercase words (`item`, `calendar_event`), no repeats.
+- **`mutates`** is a dotted lowercase id of at least two segments (`item.create`, `calendar_event.reschedule`): `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`.
+- **`recoverable`** says whether the mutation can be undone. `false` requires `preState`, because an unrecoverable write must say how its prior state is read; `true` refuses `preState`, because a field nothing reads is accepted and then discarded.
+- **`scopeTarget`** names a `kind` from `writeScope.kinds` and an `arg` that the tool declares with `type: "string"`.
+- **`preState.path`** is a GET path in the `path` template language and must begin with `/`; its `${arg.X}` references are checked against the tool's declared args, as `path`'s are.
+
+What rejects a spec: a write or delete tool missing `mutates`, `recoverable` or `scopeTarget`; any write tool on a connector with no `writeScope`; a `writeScope` on a connector with no write tool; any of the four tool fields on a read tool; `recoverable` and `preState` disagreeing; a `scopeTarget` whose kind or arg does not resolve. Each message names the field.
+
+**Which tools count is `effect`, not `method`.** A `POST` with `effect: "read"` (a GraphQL query) is a read tool and declares none of this.
+
+**How the fields are emitted (servers target).** Every write tool registers through the consent registrar, whatever `style` registers the read tools: `registerWriteTool`, built inside `register<Title>Tools` by `createWriteToolRegistrar(server, { connector, scopeEnv, scopeKinds })` from `shared/consent-kit.ts`. On `hand-rolled` and `rest-kit` a connector with a write tool types its parameter `server: ConsentServer & { tool: (...args: never) => unknown }` and passes it uncast, as the target's own connectors do; a read-only connector keeps the structural `{ tool }` type. On `read-only-kit` the server arrives as `runReadOnlyMcpConnector`'s second callback argument, typed `unknown`, and is passed `server as ConsentServer`. `scopeEnv` is derived: `NIMBUS_MCP_<ID>_WRITE_SCOPE`, the id upper-cased with `-` turned to `_`. The tool's config is the call's second argument — `{ mutates, recoverable, scopeTargetOf: (args) => ({ kind, value: args.<arg> }) }`, with the arg's default filled in when it has one — and `preState` becomes `capturePreState`, a GET of `preState.path` returning `{ before: <response> }`: through the read helper on `hand-rolled` and `read-only-kit` (which forces the read helper even on a connector with no GET tool), and through the rest fetch on `rest-kit`, throwing `<label> <status>: <body>` on a non-2xx, with the body cut at 300 characters as `mcpJsonResultIfOk` cuts it, so a failed read stops the write. A `rest-kit` write tool registers through `register<Title>WriteTool`, which `makeRestWriteToolRegistrar` from `shared/rest-tool-kit.ts` builds over `registerWriteTool`: the same path and init callbacks as the read factory, with the config second, handed through to the consent registrar unchanged. A connector whose every tool is a write builds no plain registrar, and a `rest-kit` one no read factory.
+
+**Standalone output does not use the consent registrar.** `@nimbus-dev/sdk/connector-kit` exports no equivalent, so a standalone write tool registers through the plain registrar as before, and the write-safety fields are validated but not emitted there.
+
+**`--from-connector` reads them back from `src/tools.ts`, in exactly the forms above.** `writeScope.kinds` comes from the registrar's `scopeKinds`; `connector` and `scopeEnv` are derived from the id, so they are checked, not recovered. Each tool's config yields `mutates`, `recoverable`, `scopeTarget` (from `scopeTargetOf`) and `preState.path` (from the path `capturePreState` reads). The tools registered through `registerWriteTool` are the write tools, so the manifest's `hitlRequired` is attributed to them alone. An arg's default can be recovered from the config, the one place a stub's scope arg is ever read. Any element in another form is a blocker, not a guess: a cast where the style passes the server uncast or none where it casts (`frame:write-registrar`), a reordered, extra or quoted config member or a `scopeTargetOf`/`capturePreState` body the emitter does not write (the registration stays unclaimed), a missing or reordered consent import (`frame:consent-import`), and a registrar that the tools contradict (`consent:read-registrar-mismatch`, `consent:write-registrar-mismatch`, and on rest-kit `rest-write-factory-mismatch`), and a shared-kit import whose names are not the ones the derived tools call for (`kit-import-mismatch`: the registrar primitives, `requireProcessEnv` and the two rest factories each follow from the tools). One rest-kit refusal is older than these fields and still applies: a defaulted arg that only the request body reads is inlined into the init callback, where its default is not recovered, so a tool with one blocks — a write tool included.
+
+**`--from-openapi` leaves these fields as `TODO:` placeholders, and that is deliberate.** A document cannot say what a request mutates, so the printed spec carries a placeholder for each field on every non-GET operation, and `writeScope.kinds` carries one. No placeholder is valid: `mutates` fails its pattern, `recoverable` is not a boolean, `scopeTarget.kind` is not in `writeScope.kinds`, `scopeTarget.arg` is not a declared arg, and the `writeScope` kind fails the kind pattern. A draft spec therefore cannot be generated until the author has replaced every one of them, which is the property that stops a placeholder shipping.
 
 ## Styles: `rest-kit`, `hand-rolled`, `read-only-kit`
 
@@ -274,6 +316,15 @@ is `fetchHelper.inlineHeaders`; it has no equivalent for a scheme word, which is
 exhaustive: a rest-kit connector already must declare exactly one `auth: "bearer"` single-var
 entry, and under that shape no other optional env field survives to be dropped.
 
+**Every accessor must have a caller.** On `hand-rolled` and `read-only-kit`, an env entry whose
+`local` is named by nothing — not `fetchHelper.headers`, not a `${env.<local>}` in the fetch
+helper's `base` or `inlineHeaders`, not a `${env.<local>}` in a tool's `path`, `pathWhen` path or
+`preState.path` — is refused by `validateSpec`, naming the accessor. The emitter would declare a
+function nothing calls, and nimbus-mcp-servers' `bun run check` refuses that twice (Biome's
+`noUnusedVariables`, `tsc`'s TS6133).
+The fetch helper's references count only when a fetch helper is emitted: a spec whose tools
+are all stubs (or that has none) emits none, so its `headers` accessor calls nothing.
+
 ### `authScheme` — the scheme word in the `Authorization` value
 
 `auth: "bearer"` emits `` Authorization: `Bearer ${t}` ``. `authScheme` replaces the word:
@@ -285,7 +336,7 @@ entry, and under that shape no other optional env field survives to be dropped.
 emits `` Authorization: `Token ${t}` ``.
 
 **The separating space is the emitter's, not part of the value** — write `"Token"`, never
-`"Token "`. Measured 2026-08-14 over `packages/mcp-connectors` at tree `23c90b92`, re-run with
+`"Token "`. Measured 2026-08-14 over the pre-move `packages/mcp-connectors` at tree `23c90b92`, re-run with
 
 ```bash
 grep -rhoE 'Authorization: *`[A-Za-z][A-Za-z0-9-]* \$\{' --include=*.ts .
@@ -320,7 +371,7 @@ emitted value is exactly what this rule prevents. It also keeps the deriver tota
 
 Entries are emitted **between the `Authorization` entry and the trailing `Accept`**, in the order
 the spec writes them — the position all three corpus instances use. Measured 2026-08-14 over
-`packages/mcp-connectors` at tree `23c90b92`: `intercom`'s `"Intercom-Version": "2.11"`,
+the pre-move `packages/mcp-connectors` at tree `23c90b92`: `intercom`'s `"Intercom-Version": "2.11"`,
 `snowflake`'s `"Content-Type": "application/json"` and `zotero`'s `"Zotero-API-Version": "3"`, each
 sitting in exactly that slot. Values reach the emitter through `JSON.stringify` and are not a raw
 splice, so no guard beyond the key rule is needed on them.
@@ -382,7 +433,7 @@ passed as the **username**, with a literal `""` password:
 `encodeBasicAuthHeader(apiKey(), "")`.
 
 **There is no field choosing which half is empty, because the corpus never chooses.** Measured
-2026-08-14 over `packages/mcp-connectors` at tree `23c90b92`, re-run with
+2026-08-14 over the pre-move `packages/mcp-connectors` at tree `23c90b92`, re-run with
 `grep -rn "encodeBasicAuthHeader(" --include=*.ts .` from that directory and excluding `shared/`:
 five call sites, of which two supply an empty half — `greenhouse` and `lever`, both
 `encodeBasicAuthHeader(apiKey(), "")` — and **nothing writes `("", key)`**. The other three

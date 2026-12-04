@@ -150,15 +150,15 @@ describe("parseCliArgs", () => {
       expect(() => parseCliArgs(["acme", "--gateway-wiring"])).toThrow(/--gateway-wiring/);
     });
 
-    // Final fix wave, MINOR 2. The README calls this flag monorepo-target only, and every
+    // Final fix wave, MINOR 2. The README calls this flag servers-target only, and every
     // other conflict in this CLI already errors; this pairing was the one silently accepted.
     it("rejects --gateway-wiring with --standalone rather than accepting it silently", () => {
       expect(() => parseCliArgs(["acme", "--standalone", "--gateway-wiring", "C:/x"])).toThrow(
-        /monorepo target only/,
+        /servers target only/,
       );
       // Order-independent: the check runs after the whole argv is parsed.
       expect(() => parseCliArgs(["acme", "--gateway-wiring", "C:/x", "--standalone"])).toThrow(
-        /monorepo target only/,
+        /servers target only/,
       );
     });
 
@@ -178,8 +178,12 @@ describe("parseCliArgs", () => {
       );
     });
 
-    it("rejects --force without --gateway-wiring rather than ignoring it", () => {
-      expect(() => parseCliArgs(["acme", "--force"])).toThrow(/--gateway-wiring/);
+    it("is accepted on its own for the servers target, where it governs the export key", () => {
+      expect(parseCliArgs(["acme", "--force"]).force).toBe(true);
+    });
+
+    it("rejects --force with --standalone and no --gateway-wiring rather than ignoring it", () => {
+      expect(() => parseCliArgs(["acme", "--standalone", "--force"])).toThrow(/--gateway-wiring/);
     });
   });
 
@@ -503,7 +507,7 @@ describe("buildSpec (promptForSpec's spec-construction logic)", () => {
       headerName: "",
     });
     expect(spec.title).toBe("Google Meet");
-    expect(emitReadme(spec, "monorepo").content).toContain("# Google Meet Connector");
+    expect(emitReadme(spec, "servers").content).toContain("# Google Meet Connector");
     expect(registrarName(spec)).toBe("registerGoogleMeetTool");
   });
 

@@ -7,24 +7,19 @@ that makes this a live question — this MIT generator beside the AGPL-3.0-only 
 
 ## Deriving a spec is not vendoring
 
-`--from-connector <dir>` reads a connector directory — `src/server.ts` and
+`--from-connector <dir>` reads a connector directory — `src/server.ts`, `src/tools.ts` and
 `nimbus.extension.json` — and prints the `ConnectorSpec` JSON that would regenerate it. It is
-the authoring-aid framing of the same code `bun run reach` already runs over the whole corpus:
-`src/derive/` is, as [CLAUDE.md](../CLAUDE.md)'s layout note puts it, "the inverse of
-`src/emit/`", and `deriveFromDirectory` (`src/derive/from-connector.ts`) calls the identical
-`deriveSpec` (`src/derive/index.ts`) that `scripts/reach.ts` calls once per corpus connector.
-The two differ only in what they do with the answer: `reach` diffs it against a corpus baseline
-and reports a tier; `--from-connector` prints it.
-
-That difference is exactly why `reach` shipped first without this document having to exist. It
-could rely on a structural guarantee that `reach` still has and `--from-connector` cannot:
-**`reach` never writes a derived spec to disk** — `scripts/reach.ts`'s own header says so, and
-`scripts/_lib/reach.ts` holds no write path at all — so there was no code path through which
-corpus-derived content could reach this repository's tracked files. Printing *is* what
-`--from-connector` is for: a user who cannot see the derived spec
-cannot edit it or feed it back through `--spec`. So the "never touches disk" guarantee cannot be
-the answer here, and the guardrail has to live somewhere else — see
-[the one thing that stays forbidden](#the-one-thing-that-stays-forbidden), below.
+the authoring-aid framing of code this repository already had: `src/derive/` is, as
+[CLAUDE.md](../CLAUDE.md)'s layout note puts it, "the inverse of `src/emit/`", and
+`deriveFromDirectory` (`src/derive/from-connector.ts`) calls `deriveSpec` (`src/derive/index.ts`).
+A `reach` harness once ran that same `deriveSpec` over the whole pre-move corpus and has since been
+retired with the other byte gates. It never wrote a derived spec to disk, so there was no code path
+through which corpus-derived content could reach this repository's tracked files. Printing *is* what
+`--from-connector` is for: a user who cannot see the derived spec cannot edit it or feed it back
+through `--spec`. So the "never touches disk" guarantee cannot be the answer here, and the guardrail
+has to live somewhere else — see [the one thing that stays forbidden](#the-one-thing-that-stays-forbidden),
+below. (Its bar is this generator's own output, so against a live nimbus-mcp-servers connector it
+mostly prints a blocker report, not a spec; the licensing argument does not depend on that.)
 
 None of that makes running `--from-connector` against a real Nimbus connector vendoring. Three
 things are true of it, and none of them is true of copying source into this repository:
@@ -37,13 +32,12 @@ things are true of it, and none of them is true of copying source into this repo
   spec can even describe.
 - **It is produced on the user's own machine, from a checkout they already have.** Pointing
   `--from-connector` at a directory is a local file read and an in-process parse — nothing is
-  transmitted anywhere. That is the same posture `diff:golden` and `wiring:conformance` already
-  have reading a Nimbus checkout at `--nimbus-root`, just aimed at one connector instead of the
-  whole corpus.
+  transmitted anywhere. That is the same posture `wiring:conformance` and `acceptance` already
+  have reading a checkout at `--nimbus-root` and `--servers-root`, just aimed at one connector.
 - **Nothing AGPL-derived enters *this* repository.** The spec exists in the user's terminal and,
   if they redirect it, their own filesystem — outside `create-nimbus-connector`'s tracked tree.
   What a user does with a spec derived from their own checkout, in their own project, is exactly
-  as much this repository's concern as what they do with `diff:golden`'s output: none.
+  as much this repository's concern as what they do with `acceptance`'s output: none.
 
 ## The one thing that stays forbidden
 
@@ -58,16 +52,16 @@ to be. The [description-string carve-out](#the-description-string-carve-out) alr
 description text specifically; it says nothing about the rest, because the rest is ordinary
 connector structure recovered from AGPL source, not a string a byte-matching test needs verbatim.
 
-Second, and worse for what this project actually depends on: **it would make `diff:golden`
-compare the corpus against itself.** The harness's whole claim is that a spec an author wrote by
-hand, describing a connector in the abstract, regenerates that connector byte-for-byte — evidence
-that the *template* is faithful, independent of how the spec came to exist. A fixture derived
-from the same connector it is diffed against removes that independence: `deriveSpec` and
-`generate()` would only need to be inverses of each other — a property internal to this
-repository — to pass. `test/derive/round-trip.test.ts` already runs exactly that round trip, in
-memory, as a coverage measurement; running it again on disk, permanently, as an "acceptance
-test" would launder a tautology as verification. `diff:golden`'s four protected 6/6 fixtures stay
-meaningful only because none of the fourteen real-connector fixtures were produced this way.
+Second, and worse for what this project actually depends on: **it would make a fixture a
+tautology.** The claim a fixture carries is that a spec an author wrote by hand, describing a
+connector in the abstract, regenerates and round-trips — evidence that the *template* is faithful,
+independent of how the spec came to exist. A fixture derived from the connector it stands for removes
+that independence: `deriveSpec` and `generate()` would only need to be inverses of each other — a
+property internal to this repository — to pass. `test/derive/round-trip.test.ts` already runs
+exactly that round trip, in memory; running it again on disk, permanently, as an "acceptance test"
+would launder a tautology as verification. (The retired `diff:golden` made the same argument for
+its four 6/6 fixtures, which stayed meaningful only because none of the fourteen real-connector
+fixtures were produced this way; the snapshots and `acceptance` need the same independence.)
 
 ## What the user owns
 
@@ -77,10 +71,10 @@ connectors](../README.md#licensing-of-generated-connectors). Deriving the starti
 connector they have permission to read does not change that: the generator's output license is a
 function of the target and the flag, never of where the input spec came from.
 
-A **monorepo**-target connector generated from a derived spec is `AGPL-3.0-only`
-unconditionally, for the same reason any monorepo-target connector is — it lives inside the AGPL
-Nimbus repository and imports AGPL code through `../../shared/*`, regardless of how its spec was
-authored.
+A **servers**-target connector generated from a derived spec is `AGPL-3.0-only`
+unconditionally, for the same reason any servers-target connector is — it lives inside the AGPL
+nimbus-mcp-servers repository and imports AGPL code through `../../../shared/*`, regardless of how
+its spec was authored.
 
 ## The description-string carve-out
 

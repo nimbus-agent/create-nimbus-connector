@@ -343,7 +343,7 @@ export function recognizeSearchTool(
 // would let a non-search module have an unrelated import claimed.
 // ---------------------------------------------------------------------------
 
-const SEARCH_TOOL_IMPORT = "../../shared/mcp-search-tool.ts";
+const SEARCH_TOOL_IMPORT = "../../../shared/mcp-search-tool.ts";
 const LOCAL_FILTER_IMPORT = "./search-filter.ts";
 
 /** `import { matchesResult[, searchToolInputSchema] } from ".../mcp-search-tool.ts";` — plain names, no aliasing, no type, in that fixed order. */
@@ -395,7 +395,7 @@ function matchLocalFilterImport(node: AstNode, exportNames: readonly string[]): 
  * rule (`import-from:<source>`), the same way a mismatched src/search-filter.ts import is
  * reported by that file's own totality rule — no separate named blocker is needed for either.
  *
- * This models only the monorepo import shape; the standalone barrel form is
+ * This models only the servers-target import shape; the standalone barrel form is
  * `search-filter.ts`'s own `matchStandaloneImports`' job, so a standalone search connector's
  * server.ts always blocks here, unclaimed, before its filter file is ever read — a branch
  * exercised only by that function's own unit test, not by any fixture in this repository.

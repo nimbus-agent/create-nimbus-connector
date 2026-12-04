@@ -9,14 +9,14 @@ description: >
 
 # create-nimbus-connector — Pre-flight
 
-**`bun run preflight --nimbus-root <path>` runs all eight in order** and is the fastest way to
-answer "is this ready to push" — with `<path>` a Nimbus checkout from before 2026-08-27, as
-section 2 explains. It stops at the first failure, and — this is the part that matters —
-**without `--nimbus-root` it reports the four monorepo gates as `SKIP` by name and refuses to
-print its fully-verified sentence.** A skip is never dressed up as a pass.
+**`bun run preflight --nimbus-root <path> --servers-root <path>` runs all six in order** and is the
+fastest way to answer "is this ready to push" — with `--nimbus-root` a Nimbus checkout and
+`--servers-root` a nimbus-mcp-servers checkout. It stops at the first failure, and — this is the
+part that matters — **a gate whose root it was not given is reported as `SKIP` by name, and the run
+refuses to print its fully-verified sentence.** A skip is never dressed up as a pass.
 
-The gate list below is what it runs, and is still worth reading: four of the eight need a
-Nimbus checkout, and two of them answer different questions that are easy to conflate. Run an
+The gate list below is what it runs, and is still worth reading: two of the six need a checkout of
+another repository, and they answer different questions that are easy to conflate. Run an
 individual gate directly when you are iterating on the thing it checks.
 
 ## 1. The gates CI also runs
@@ -46,52 +46,29 @@ reads for no behaviour change and is out of scope for any change that is not abo
 
 ## 2. The gates CI cannot run
 
-These need a checkout of the AGPL Nimbus monorepo, which CI does not have and this MIT repo
-must not vendor. **They are local pre-merge gates. Do not add a CI job that skips when the
-root is absent** — a silently-skipping gate reads as coverage while asserting nothing.
-
-**The checkout has to be from before 2026-08-27.** That day Nimbus deleted
-`packages/mcp-connectors/` (commit `2118cdd4`) and the connectors moved to
-`nimbus-mcp-servers`; this repo has not been re-targeted. All four gates recognise a root by
-`packages/mcp-connectors/shared/mcp-tool-kit.ts`, so a current checkout — `C:/gitrep/Nimbus`
-on `main` included — is refused with "marker file missing", and a `nimbus-mcp-servers`
-checkout is refused the same way. Use a clone of Nimbus checked out at `a8f76942`, with
-`bun install` run in it: its `packages/mcp-connectors` tree is the one
-`fixtures/reach-baseline.json` records, and `reach --baseline` compares against no other.
-`<pre-move-nimbus>` below is that clone.
+These need a checkout of an AGPL repository, which CI does not have and this MIT repo must not
+vendor. **They are local pre-merge gates. Do not add a CI job that skips when the root is
+absent** — a silently-skipping gate reads as coverage while asserting nothing.
 
 ```bash
-bun run diff:golden --nimbus-root <pre-move-nimbus>
-bun run reach --baseline --nimbus-root <pre-move-nimbus>     # if src/ changed
-bun run acceptance <pre-move-nimbus>            # if emission changed
-bun run wiring:conformance --nimbus-root <pre-move-nimbus>   # if wiring changed
+bun run wiring:conformance --nimbus-root <nimbus>      # if the wiring skeleton changed
+bun run acceptance --servers-root <nimbus-mcp-servers> # if emission changed
 ```
 
-**`diff:golden` is the gate that matters most.** Read its output, do not just check the exit
-code:
+**`acceptance` is the gate that matters most.** It copies the checkout to a temp directory (never
+writing the one you pass, and verifying afterwards that its `git status` did not move), generates
+every fixture into the copy with the real CLI from the copy's cwd, applies exactly the edits the CLI
+printed (the connector count, the `docs/standalone-launcher.md` counts, the write-scope table) and
+refuses any other edit or shape, then runs `bun install --frozen-lockfile` and each step of the
+target's own `check` script one by one, reporting a failure by the step's name with its last 40
+lines. It also checks each generated connector's `<ID>_TOOL_NAMES` against what it registers
+itself, because the target's `audit:tool-names` silently skips one-line names lists (18 of 29
+fixtures), so its PASS alone cannot show a generated connector was checked. Read its output, do not
+just check the exit code. It is slow (minutes: the target's whole `check`).
 
-- `newrelic`, `datadog`, `grafana`, `sentry` must each report **`6/6`**. This is the
-  byte-safety invariant. If one moved, a new emitter path is not gated on a spec field those
-  four never set — fix the gate, do not update the fixture.
-- Every other fixture must match its declared expectation. A `0/6` on a `zz*` fixture is
-  correct: synthetic fixtures declare `[]` because no real connector should match them.
-- The run ends `All fixtures match their declared expectations.`
-
-**Never edit `fixtures/expectations.json` to make a diff disappear.** A file that genuinely
-cannot match is omitted from the list so the gap stays on screen.
-
-**`bun run reach --baseline` is the tier-regression gate**, and it answers a different question
-from `diff:golden`: not whether one fixture's bytes match, but how far the deriver gets on each
-of the 94 real connectors. It compares against `fixtures/reach-baseline.json` and exits 1 when a
-connector has dropped a tier.
-
-It exits 2 rather than comparing in three cases, and each refusal is the gate working rather
-than a flag to route around: a dirty `packages/mcp-connectors`, a `connectorsTree` that differs
-from the recorded one, and `--baseline` combined with connector names (a scoped run would read
-every *other* baselined connector as regressed). Re-record with `bun run reach:baseline
---nimbus-root <path>` — which always measures the full corpus — and only when the corpus itself
-moved. **Never edit `fixtures/reach-baseline.json` to make a regression pass**, the same rule
-`expectations.json` carries.
+**`wiring:conformance`** compares the emitted Gateway skeleton with Nimbus's real sync interface;
+a Nimbus checkout is recognised by `packages/gateway/src/connectors` plus
+`packages/gateway/package.json`.
 
 ## 3. The two standalone modes — do not confuse them
 
@@ -125,7 +102,7 @@ or path encoding changed.
   `describe.skipIf(!process.env["NIMBUS_TEST_HARNESS"])` and that variable is set nowhere in
   Nimbus — all 79 such tests skip on every run. It is emitted to match the corpus, not as
   evidence.
-- **Not** that the output "looked right". Diff it against a golden fixture and typecheck it.
+- **Not** that the output "looked right". Typecheck it, and run `acceptance` against a nimbus-mcp-servers checkout.
 
 ## Reporting
 

@@ -2,22 +2,22 @@ import { describe, expect, it } from "bun:test";
 import {
   DEFAULT_STANDALONE_LICENSE,
   defaultLicenseFor,
-  MONOREPO_LICENSE,
+  SERVERS_LICENSE,
   validateLicense,
 } from "../src/license.ts";
 
 describe("license defaults", () => {
-  it("keeps the monorepo target on AGPL-3.0-only", () => {
-    expect(MONOREPO_LICENSE).toBe("AGPL-3.0-only");
-    expect(defaultLicenseFor("monorepo")).toBe("AGPL-3.0-only");
+  it("keeps the servers target on AGPL-3.0-only", () => {
+    expect(SERVERS_LICENSE).toBe("AGPL-3.0-only");
+    expect(defaultLicenseFor("servers")).toBe("AGPL-3.0-only");
   });
 
-  it("defaults a standalone package to UNLICENSED, not the monorepo's copyleft stamp", () => {
+  it("defaults a standalone package to UNLICENSED, not the servers target's copyleft stamp", () => {
     // A standalone package is the user's own code, produced by an MIT tool and depending
     // only on the MIT SDK — nothing about it obliges copyleft.
     expect(DEFAULT_STANDALONE_LICENSE).toBe("UNLICENSED");
     expect(defaultLicenseFor("standalone")).toBe("UNLICENSED");
-    expect(defaultLicenseFor("standalone")).not.toBe(MONOREPO_LICENSE);
+    expect(defaultLicenseFor("standalone")).not.toBe(SERVERS_LICENSE);
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
@@ -13,7 +13,7 @@ const ROOT = join(import.meta.dir, "..");
  * the prose. Nothing failed, because nothing derived the numbers.
  *
  * An understated bound is the bad direction to drift in: the sentence is the load-bearing
- * argument for why `diff:golden` is not comparing the corpus against itself, and it is
+ * argument for why the byte-for-byte fixtures are not comparing the corpus against itself, and it is
  * weaker than the truth it is defending. So this derives both numbers from the fixtures
  * and asserts the documents quote them.
  */
@@ -23,10 +23,11 @@ type Spec = {
   readonly tools?: ReadonlyArray<{ readonly description?: string }>;
 };
 
-/** The real-connector fixtures: the non-`zz` keys, the same set the write-tool gate uses. */
+/** The real-connector fixtures: the non-`zz` `fixtures/*.spec.json`, the same set the write-tool gate uses. */
 function realConnectorFixtures(): string[] {
-  const raw = readFileSync(join(ROOT, "fixtures", "expectations.json"), "utf8");
-  return Object.keys(JSON.parse(raw) as Record<string, unknown>)
+  return readdirSync(join(ROOT, "fixtures"))
+    .filter((f) => f.endsWith(".spec.json"))
+    .map((f) => f.slice(0, -".spec.json".length))
     .filter((k) => !k.startsWith("zz"))
     .sort();
 }

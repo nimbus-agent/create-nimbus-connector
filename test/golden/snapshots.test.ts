@@ -9,7 +9,12 @@ import {
   formatterUnavailableReason,
   initFormatter,
 } from "../../src/format.ts";
-import { compareSnapshot, listWriteFixtures, loadSnapshot } from "../../src/golden/snapshots.ts";
+import {
+  compareSnapshot,
+  listWriteFixtures,
+  loadSnapshot,
+  SNAPSHOT_TARGETS,
+} from "../../src/golden/snapshots.ts";
 import { parseSpec } from "../../src/spec.ts";
 import { displayPath } from "../../src/types.ts";
 
@@ -82,7 +87,6 @@ describe("compareSnapshot", () => {
 });
 
 const fixturesDir = join(import.meta.dir, "..", "..", "fixtures");
-const snapshotsDir = join(fixturesDir, "snapshots");
 
 describe("generated write output vs. checked-in snapshots", () => {
   beforeAll(async () => {
@@ -99,49 +103,62 @@ describe("generated write output vs. checked-in snapshots", () => {
   const names = listWriteFixtures(fixturesDir);
 
   // The guard finding-1 exists for: `names` is derived (effect !== "read" on a fixture's
-  // tools), not hardcoded, so a broken predicate — wrong glob, renamed field, schema
-  // drift — would silently shrink `names` to fewer entries (or zero) while
-  // fixtures/snapshots/ still holds the checked-in directories for the fixtures that
-  // dropped out. Each of those would then never get an `it()` generated for it below,
-  // and the suite would report full green while comparing nothing for them — exactly
-  // the Stage A failure shape, just triggered by the selection predicate instead of the
-  // snapshot directory itself.
+  // tools), not hardcoded, so a broken predicate — wrong glob, renamed field, schema drift —
+  // would silently shrink `names` to fewer entries (or zero) while the snapshot directories still
+  // hold the checked-in trees for the fixtures that dropped out. Each of those would then never get
+  // an `it()` generated for it below, and the suite would report full green while comparing
+  // nothing for them — the Stage A failure shape, triggered by the selection predicate instead of
+  // the snapshot directory itself.
   //
-  // This equality is bidirectional and needs no hardcoded count: today both sides are
-  // empty (no write fixture exists yet — Task 8 adds zzwrite/zzwriterest) and it passes;
-  // once Task 8 lands both sides gain the same two entries and it still passes. It also
-  // catches the reverse mistake — a snapshot directory left behind for a fixture that no
-  // longer qualifies.
-  it("derives exactly the set of directories checked in under fixtures/snapshots/", () => {
-    const onDisk = existsSync(snapshotsDir)
-      ? readdirSync(snapshotsDir, { withFileTypes: true })
-          .filter((d) => d.isDirectory())
-          .map((d) => d.name)
-          .sort()
-      : [];
-    expect(names).toEqual(onDisk);
-  });
+  // The equality is bidirectional and needs no hardcoded count, so it also catches the reverse
+  // mistake — a snapshot directory left behind for a fixture that no longer qualifies. It runs once
+  // per target: fixtures/snapshots/ holds the standalone trees and fixtures/snapshots-servers/ the
+  // servers-target ones (SNAPSHOT_TARGETS), so a target whose trees were never recorded fails here
+  // rather than generating no case below.
+  for (const { target, dir } of SNAPSHOT_TARGETS) {
+    const snapshotsDir = join(fixturesDir, dir);
 
-  // Nothing to iterate yet — this task builds the machinery; Task 8 adds the write
-  // fixtures and their snapshots, at which point the loop below starts generating cases
-  // with no change needed here.
-  for (const name of names) {
-    it(`matches the checked-in snapshot for ${name}`, () => {
-      const spec = parseSpec(
-        JSON.parse(readFileSync(join(fixturesDir, `${name}.spec.json`), "utf8")),
-      );
-      const files = formatAll(generate(spec, { target: "standalone" }));
-      const actual = new Map(files.map((f) => [displayPath(f.path), f.content]));
-
-      // loadSnapshot throws if the directory is absent or empty — the non-emptiness
-      // assertion the brief calls for happens here, before compareSnapshot ever runs.
-      const expected = loadSnapshot(join(snapshotsDir, name));
-
-      expect(compareSnapshot(actual, expected)).toEqual({
-        missing: [],
-        unexpected: [],
-        changed: [],
-      });
+    it(`derives exactly the set of directories checked in under fixtures/${dir}/`, () => {
+      const onDisk = existsSync(snapshotsDir)
+        ? readdirSync(snapshotsDir, { withFileTypes: true })
+            .filter((d) => d.isDirectory())
+            .map((d) => d.name)
+            .sort()
+        : [];
+      expect(names).toEqual(onDisk);
     });
+
+    for (const name of names) {
+      it(`matches the checked-in ${target} snapshot for ${name}`, () => {
+        const spec = parseSpec(
+          JSON.parse(readFileSync(join(fixturesDir, `${name}.spec.json`), "utf8")),
+        );
+        const files = formatAll(generate(spec, { target }));
+        const actual = new Map(files.map((f) => [displayPath(f.path), f.content]));
+
+        // loadSnapshot throws if the directory is absent or empty — the non-emptiness
+        // assertion happens here, before compareSnapshot ever runs.
+        const expected = loadSnapshot(join(snapshotsDir, name));
+
+        expect(compareSnapshot(actual, expected)).toEqual({
+          missing: [],
+          unexpected: [],
+          changed: [],
+        });
+      });
+    }
   }
+
+  // The servers-target trees must hold what makes them worth having: the split tools.ts, where
+  // every write registrar lives. A servers snapshot that silently held standalone output would
+  // pass the comparison above while pinning none of the default target's bytes.
+  it("records tools.ts in every servers-target snapshot and in no standalone one", () => {
+    expect(SNAPSHOT_TARGETS.map((t) => t.target).sort()).toEqual(["servers", "standalone"]);
+    for (const { target, dir } of SNAPSHOT_TARGETS) {
+      for (const name of names) {
+        const tree = loadSnapshot(join(fixturesDir, dir, name));
+        expect(tree.has("src/tools.ts")).toBe(target === "servers");
+      }
+    }
+  });
 });

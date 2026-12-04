@@ -1,36 +1,23 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import { type AstNode, initParser, parseModule } from "../../src/derive/ast.ts";
-import { createClaimSet } from "../../src/derive/claims.ts";
 import { callArgs, calleeOf, expressionOf, isIdent, stringLit } from "../../src/derive/read.ts";
-import { recognizeFrame } from "../../src/derive/server/index.ts";
 import { recognizeSearchTool, regCallParts } from "../../src/derive/server/search.ts";
-import { generate } from "../../src/emit/index.ts";
-import { formatAll, initFormatter } from "../../src/format.ts";
-import { parseSpec } from "../../src/spec.ts";
-import { displayPath } from "../../src/types.ts";
+import { initFormatter } from "../../src/format.ts";
+import { emitServers, serversFrame } from "../support/servers-layout.ts";
 
 beforeAll(async () => {
   await initFormatter();
   await initParser();
 });
 
-/** The emitted src/server.ts for a spec, so the test input is bytes this repo produced. */
-function emittedServer(spec: unknown): string {
-  const files = formatAll(generate(parseSpec(spec)));
-  const f = files.find((x) => displayPath(x.path) === "src/server.ts");
-  if (f === undefined) throw new Error("no src/server.ts emitted");
-  return f.content;
-}
-
 /**
- * The `reg(...)` CallExpression named `toolName`, out of a spec's own emitted src/server.ts —
- * found through `recognizeFrame` (real production code) rather than a bespoke walker, so the
+ * The `reg(...)` CallExpression named `toolName`, out of a spec's own emitted src/tools.ts —
+ * found through the servers frame recognizers (real production code) rather than a bespoke walker, so the
  * statement this hands back is exactly what `deriveSpec` itself would scan.
  */
 function regCallFor(spec: unknown, toolName: string): AstNode {
-  const statements = parseModule(emittedServer(spec));
-  const frame = recognizeFrame(statements, createClaimSet());
-  if (frame === undefined) throw new Error("no frame recognized");
+  const files = emitServers(spec);
+  const frame = serversFrame(files.get("src/server.ts")!, files.get("src/tools.ts")!);
   for (const stmt of frame.toolStatements) {
     const call = expressionOf(stmt);
     if (call === undefined || !isIdent(calleeOf(call), "reg")) continue;

@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { parseSpec } from "../src/spec.ts";
 import { ZZ_WIDGETS_YAML } from "./support/openapi-doc.ts";
 import { tempDirs } from "./support/tmp.ts";
@@ -14,7 +14,7 @@ afterAll(tmp.cleanup);
  * End-to-end coverage for main() in src/cli.ts — specifically the two lines where
  * --standalone stops being a parsed boolean and becomes behaviour:
  *
- *   const target = opts.standalone ? "standalone" : "monorepo";
+ *   const target = opts.standalone ? "standalone" : "servers";
  *   const outDir = opts.outDir ?? (opts.standalone ? spec.name : join("packages", ...));
  *
  * Nothing else reaches them. test/cli.test.ts imports parseCliArgs and renderTree only,
@@ -80,9 +80,8 @@ function withTempDir<T>(fn: (dir: string) => T): T {
  */
 function makeFakeNimbusRoot(dir: string): string {
   const root = join(dir, "fake-nimbus-root");
-  const markerDir = join(root, "packages", "mcp-connectors", "shared");
-  mkdirSync(markerDir, { recursive: true });
-  writeFileSync(join(markerDir, "mcp-tool-kit.ts"), "// marker\n", "utf8");
+  mkdirSync(join(root, "packages", "gateway", "src", "connectors"), { recursive: true });
+  writeFileSync(join(root, "packages", "gateway", "package.json"), "{}\n", "utf8");
   return root;
 }
 
@@ -104,42 +103,39 @@ describe("bun src/cli.ts (the real binary)", () => {
     });
   });
 
-  it("without --standalone writes a monorepo package with relative shared imports", () => {
+  it("without --standalone writes a servers-target package with relative shared imports", () => {
     withTempDir((dir) => {
       const { exitCode, output } = runCli([], dir);
       expect(output).not.toContain("create-nimbus-connector:");
       expect(exitCode).toBe(0);
 
-      const server = join(dir, "packages", "mcp-connectors", CONNECTOR, "src", "server.ts");
+      const server = join(dir, "connectors", CONNECTOR, "src", "server.ts");
       expect(existsSync(server)).toBe(true);
       const src = readFileSync(server, "utf8");
-      expect(src).toContain('from "../../shared/');
+      expect(src).toContain('from "../../../shared/');
+      expect(existsSync(join(dirname(server), "tools.ts"))).toBe(true);
       expect(src).not.toContain("@nimbus-dev/sdk/connector-kit");
-      expect(existsSync(join(dir, "packages", "mcp-connectors", CONNECTOR, "biome.json"))).toBe(
-        false,
-      );
+      expect(existsSync(join(dir, "connectors", CONNECTOR, "biome.json"))).toBe(false);
     });
   });
 
-  it("defaults the out-dir to <name>/ for standalone and packages/mcp-connectors/<name>/ otherwise", () => {
+  it("defaults the out-dir to <name>/ for standalone and connectors/<name>/ otherwise", () => {
     withTempDir((dir) => {
       expect(runCli(["--standalone"], dir).exitCode).toBe(0);
-      // The standalone run must not have created the monorepo tree...
+      // The standalone run must not have created the servers tree...
       expect(existsSync(join(dir, CONNECTOR, "package.json"))).toBe(true);
       expect(existsSync(join(dir, "packages"))).toBe(false);
     });
 
     withTempDir((dir) => {
       expect(runCli([], dir).exitCode).toBe(0);
-      // ...and the monorepo run must not have created the standalone one.
-      expect(existsSync(join(dir, "packages", "mcp-connectors", CONNECTOR, "package.json"))).toBe(
-        true,
-      );
+      // ...and the servers run must not have created the standalone one.
+      expect(existsSync(join(dir, "connectors", CONNECTOR, "package.json"))).toBe(true);
       expect(existsSync(join(dir, CONNECTOR))).toBe(false);
     });
   });
 
-  it("stamps standalone output UNLICENSED by default, not the monorepo's AGPL", () => {
+  it("stamps standalone output UNLICENSED by default, not the servers target's AGPL", () => {
     withTempDir((dir) => {
       expect(runCli(["--standalone"], dir).exitCode).toBe(0);
       const pkg = JSON.parse(readFileSync(join(dir, CONNECTOR, "package.json"), "utf8"));
@@ -162,10 +158,10 @@ describe("bun src/cli.ts (the real binary)", () => {
     });
   });
 
-  it("leaves monorepo output on AGPL-3.0-only", () => {
+  it("leaves servers output on AGPL-3.0-only", () => {
     withTempDir((dir) => {
       expect(runCli([], dir).exitCode).toBe(0);
-      const base = join(dir, "packages", "mcp-connectors", CONNECTOR);
+      const base = join(dir, "connectors", CONNECTOR);
       expect(JSON.parse(readFileSync(join(base, "package.json"), "utf8")).license).toBe(
         "AGPL-3.0-only",
       );
@@ -213,9 +209,7 @@ describe("bun src/cli.ts (the real binary)", () => {
       expect(mapping).toContain("throw new Error(");
 
       // The normal connector package is still written — wiring is additive, not a replacement.
-      expect(existsSync(join(dir, "packages", "mcp-connectors", CONNECTOR, "package.json"))).toBe(
-        true,
-      );
+      expect(existsSync(join(dir, "connectors", CONNECTOR, "package.json"))).toBe(true);
 
       // The two lines to paste, plus the corrected second-file guidance (see wiring.ts's doc
       // comment: the original brief named gateway-syncable-ids.ts, which is wrong).
@@ -256,7 +250,7 @@ describe("bun src/cli.ts (the real binary)", () => {
       // Untouched — refusal happens before any write, including the connector package itself.
       expect(readFileSync(preexisting, "utf8")).toBe("// hand-authored, do not touch\n");
       expect(existsSync(join(connectorsDir, "zzstandalone-mapping.ts"))).toBe(false);
-      expect(existsSync(join(dir, "packages", "mcp-connectors", CONNECTOR))).toBe(false);
+      expect(existsSync(join(dir, "connectors", CONNECTOR))).toBe(false);
     });
   });
 
@@ -281,20 +275,24 @@ describe("bun src/cli.ts (the real binary)", () => {
       const nimbusRoot = makeFakeNimbusRoot(dir);
       const { exitCode, output } = runCli(["--standalone", "--gateway-wiring", nimbusRoot], dir);
       expect(exitCode).toBe(1);
-      expect(output).toContain("monorepo target only");
+      expect(output).toContain("servers target only");
       // The root itself now pre-exists (it has to, to pass the checkout test), so the
       // meaningful assertion is that no Gateway tree was scaffolded inside it.
-      expect(existsSync(join(nimbusRoot, "packages", "gateway"))).toBe(false);
+      expect(
+        existsSync(
+          join(nimbusRoot, "packages", "gateway", "src", "connectors", "zzstandalone-sync.ts"),
+        ),
+      ).toBe(false);
       expect(existsSync(join(dir, CONNECTOR))).toBe(false);
     });
   });
 
-  it("rejects --force without --gateway-wiring, writing nothing", () => {
+  it("rejects --force with --standalone and no --gateway-wiring, writing nothing", () => {
     withTempDir((dir) => {
-      const { exitCode, output } = runCli(["--force"], dir);
+      const { exitCode, output } = runCli(["--standalone", "--force"], dir);
       expect(exitCode).toBe(1);
       expect(output).toContain("--gateway-wiring");
-      expect(existsSync(join(dir, "packages"))).toBe(false);
+      expect(existsSync(join(dir, CONNECTOR))).toBe(false);
     });
   });
 
@@ -401,16 +399,358 @@ describe("CLI surface", () => {
       const { exitCode, output } = runCli(["--gateway-wiring", notNimbus], dir);
       expect(exitCode).toBe(1);
       expect(output).toContain("does not look like a Nimbus checkout");
+      expect(output).toContain(join("packages", "gateway", "src", "connectors"));
       expect(existsSync(join(notNimbus, "packages"))).toBe(false);
     });
   });
 });
 
+/** A hand-built nimbus-mcp-servers root: the two marker files and a root package.json. */
+function makeServersRoot(dir: string, exportsLines: readonly string[] = []): string {
+  const root = join(dir, "servers-root");
+  mkdirSync(join(root, "shared"), { recursive: true });
+  mkdirSync(join(root, "connectors"), { recursive: true });
+  writeFileSync(join(root, "shared", "connector-server.ts"), "// marker\n", "utf8");
+  const lines = [
+    '    ".": "./standalone/src/bin.ts"',
+    '    "./package.json": "./package.json"',
+    '    "./airflow": "./connectors/airflow/src/server.ts"',
+    '    "./zotero": "./connectors/zotero/src/server.ts"',
+    ...exportsLines,
+  ];
+  writeFileSync(
+    join(root, "package.json"),
+    `{\n  "name": "@nimbus-dev/connectors",\n  "dependencies": {\n` +
+      `    "@modelcontextprotocol/sdk": "7.7.7",\n    "@nimbus-dev/sdk": "^7.0.0",\n    "zod": "^7.1.0"\n  },\n` +
+      `  "exports": {\n${lines.join(",\n")}\n  }\n}\n`,
+    "utf8",
+  );
+  return root;
+}
+
+describe("writing into a nimbus-mcp-servers checkout", () => {
+  it("writes connectors/<name>/, registers the export, reads the ranges and names the count step", () => {
+    withTempDir((dir) => {
+      const root = makeServersRoot(dir);
+      const { exitCode, output } = runCli([], root);
+      expect(exitCode).toBe(0);
+      const pkg = JSON.parse(
+        readFileSync(join(root, "connectors", CONNECTOR, "package.json"), "utf8"),
+      );
+      expect(pkg.private).toBe(true);
+      expect(pkg.dependencies).toEqual({
+        "@modelcontextprotocol/sdk": "7.7.7",
+        "@nimbus-dev/sdk": "^7.0.0",
+        zod: "^7.1.0",
+      });
+      const rootPkg = readFileSync(join(root, "package.json"), "utf8");
+      expect(Object.keys(JSON.parse(rootPkg).exports)).toEqual([
+        ".",
+        "./package.json",
+        "./airflow",
+        "./zotero",
+        "./zzstandalone",
+      ]);
+      expect(rootPkg).toContain(`"./zzstandalone": "./connectors/zzstandalone/src/server.ts"`);
+      expect(output).toContain("scripts/connector-gates.test.ts");
+    });
+  });
+
+  it("applies the root edits when --out-dir points into the root", () => {
+    withTempDir((dir) => {
+      const root = makeServersRoot(dir);
+      const out = join(root, "connectors", CONNECTOR);
+      const { exitCode } = runCli(["--out-dir", out], dir);
+      expect(exitCode).toBe(0);
+      expect(existsSync(join(out, "package.json"))).toBe(true);
+      expect(readFileSync(join(root, "package.json"), "utf8")).toContain('"./zzstandalone"');
+    });
+  });
+
+  it("outside any root writes connectors/<name>/ under cwd, skips root edits and says so", () => {
+    withTempDir((dir) => {
+      const { exitCode, output } = runCli([], dir);
+      expect(exitCode).toBe(0);
+      expect(existsSync(join(dir, "connectors", CONNECTOR, "package.json"))).toBe(true);
+      expect(output).toContain("root edits skipped");
+      expect(output).toContain("default dependency ranges");
+      const pkg = JSON.parse(
+        readFileSync(join(dir, "connectors", CONNECTOR, "package.json"), "utf8"),
+      );
+      expect(pkg.dependencies["@nimbus-dev/sdk"]).not.toBe("^7.0.0");
+    });
+  });
+
+  it("prints each target-side edit exactly, and makes none of them", () => {
+    // The three files nimbus-mcp-servers pins the connector set in. The CLI computes each edit
+    // from the spec and these files and prints it; it never writes them (src/next-steps.ts).
+    withTempDir((dir) => {
+      const root = makeServersRoot(dir);
+      const files: Record<string, string> = {
+        "scripts/connector-gates.test.ts": "    expect(connectorDirs(ROOT)).toHaveLength(100);\n",
+        "docs/standalone-launcher.md":
+          "Today **all 100 are eligible** — 52 declare no mutating tools, and the other 48 have had\n",
+      };
+      for (const [rel, text] of Object.entries(files)) {
+        mkdirSync(dirname(join(root, rel)), { recursive: true });
+        writeFileSync(join(root, rel), text, "utf8");
+      }
+      const { exitCode, output } = runCli([], root);
+      expect(exitCode).toBe(0);
+      expect(output).toContain(
+        "next-step 1/3: scripts/connector-gates.test.ts — raise the connector-directory count by one\n" +
+          "--- replace\nexpect(connectorDirs(ROOT)).toHaveLength(100)\n" +
+          "--- with\nexpect(connectorDirs(ROOT)).toHaveLength(101)\n--- end",
+      );
+      expect(output).toContain("--- replace\nall 100 are eligible\n--- with\nall 101 are eligible");
+      expect(output).toContain("--- replace\n52 declare no mutating tools\n--- with\n53 declare");
+      expect(output).not.toContain("next-step-manual");
+      for (const [rel, text] of Object.entries(files)) {
+        expect(readFileSync(join(root, rel), "utf8")).toBe(text);
+      }
+    });
+  });
+
+  // A --force regeneration replaces a connector; it adds none. Following the add-a-connector steps
+  // after one would raise the counts with no new directory and insert a duplicate WRITES key, so
+  // they are withheld and one manual step says what a replacement may still need.
+  it("prints no count edits for a --force replacement, of the directory or of the export key", () => {
+    withTempDir((dir) => {
+      const root = makeServersRoot(dir);
+      const files: Record<string, string> = {
+        "scripts/connector-gates.test.ts": "    expect(connectorDirs(ROOT)).toHaveLength(100);\n",
+        "docs/standalone-launcher.md":
+          "Today **all 100 are eligible** — 52 declare no mutating tools, and the other 48 have had\n",
+      };
+      for (const [rel, text] of Object.entries(files)) {
+        mkdirSync(dirname(join(root, rel)), { recursive: true });
+        writeFileSync(join(root, rel), text, "utf8");
+      }
+      const first = runCli([], root);
+      expect(first.exitCode).toBe(0);
+      expect(first.output).toContain("next-step 1/3:");
+
+      // The directory and the export key both exist now.
+      for (const args of [["--force"], ["--force", "--dry-run"]]) {
+        const again = runCli(args, root);
+        expect(again.exitCode).toBe(0);
+        expect(again.output).not.toContain("next-step 1/");
+        expect(again.output).not.toContain("--- replace");
+        expect(again.output).toContain(
+          "next-step-manual: replacement: zzstandalone already existed",
+        );
+      }
+
+      // The export key alone: the directory is gone, but the key says the connector was there.
+      rmSync(join(root, "connectors", CONNECTOR), { recursive: true });
+      const keyOnly = runCli(["--force"], root);
+      expect(keyOnly.exitCode).toBe(0);
+      expect(keyOnly.output).toContain("next-step-manual: replacement:");
+      expect(keyOnly.output).not.toContain("--- replace");
+    });
+  });
+
+  // A root was found but --out-dir is not <root>/connectors/<name>: the export is not registered,
+  // and the user still needs the steps — exact ones while the directory is under connectors/.
+  it("prints next steps when --out-dir is not <root>/connectors/<name>", () => {
+    withTempDir((dir) => {
+      const root = makeServersRoot(dir);
+      mkdirSync(join(root, "scripts"), { recursive: true });
+      writeFileSync(
+        join(root, "scripts", "connector-gates.test.ts"),
+        "    expect(connectorDirs(ROOT)).toHaveLength(100);\n",
+        "utf8",
+      );
+
+      const under = runCli(["--out-dir", join(root, "connectors", "elsewhere")], dir);
+      expect(under.exitCode).toBe(0);
+      expect(under.output).toContain("was not registered");
+      expect(under.output).toContain('"./elsewhere": "./connectors/elsewhere/src/server.ts"');
+      expect(under.output).toContain("--- with\nexpect(connectorDirs(ROOT)).toHaveLength(101)");
+
+      const outside = runCli(["--out-dir", join(root, "not-connectors", CONNECTOR)], dir);
+      expect(outside.exitCode).toBe(0);
+      expect(outside.output).toContain("was not registered");
+      expect(outside.output).toContain("scripts/connector-gates.test.ts: raise");
+      expect(outside.output).not.toContain("--- replace");
+    });
+  });
+
+  it("prints the steps as manual when the checkout lacks the files they edit", () => {
+    withTempDir((dir) => {
+      const root = makeServersRoot(dir);
+      const { output } = runCli([], root);
+      expect(output).toContain("next-step-manual: scripts/connector-gates.test.ts");
+      expect(output).toContain("next-step-manual: docs/standalone-launcher.md");
+    });
+  });
+
+  it("outside any root, lists the edits generically", () => {
+    withTempDir((dir) => {
+      const { output } = runCli([], dir);
+      expect(output).toContain("scripts/connector-gates.test.ts: raise");
+      expect(output).toContain('"<n> declare no mutating tools"');
+    });
+  });
+
+  it("--dry-run writes nothing and prints the export line", () => {
+    withTempDir((dir) => {
+      const root = makeServersRoot(dir);
+      const before = readFileSync(join(root, "package.json"), "utf8");
+      const { exitCode, output } = runCli(["--dry-run"], root);
+      expect(exitCode).toBe(0);
+      expect(output).toContain(`"./zzstandalone": "./connectors/zzstandalone/src/server.ts"`);
+      expect(existsSync(join(root, "connectors", CONNECTOR))).toBe(false);
+      expect(readFileSync(join(root, "package.json"), "utf8")).toBe(before);
+    });
+  });
+
+  it("refuses an export key that already exists, writing nothing; --force replaces it", () => {
+    withTempDir((dir) => {
+      const root = makeServersRoot(dir, ['    "./zzstandalone": "./old.ts"']);
+      const refused = runCli([], root);
+      expect(refused.exitCode).toBe(1);
+      expect(refused.output).toContain('"./zzstandalone" already exists');
+      expect(existsSync(join(root, "connectors", CONNECTOR))).toBe(false);
+
+      expect(runCli(["--force"], root).exitCode).toBe(0);
+      const exports = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).exports;
+      expect(Object.keys(exports)).toHaveLength(5);
+      expect(exports["./zzstandalone"]).toBe("./connectors/zzstandalone/src/server.ts");
+    });
+  });
+
+  it("notes the pinned-range fallback when the root declares no ranges", () => {
+    withTempDir((dir) => {
+      const root = makeServersRoot(dir);
+      const pkgPath = join(root, "package.json");
+      writeFileSync(pkgPath, readFileSync(pkgPath, "utf8").replace('"zod"', '"zodx"'), "utf8");
+      const { exitCode, output } = runCli([], root);
+      expect(exitCode).toBe(0);
+      expect(output).toContain(pkgPath);
+      for (const k of ["@modelcontextprotocol/sdk", "@nimbus-dev/sdk", "zod"]) {
+        expect(output).toContain(k);
+      }
+      expect(output).toContain("pinned");
+    });
+  });
+
+  it("refuses a root with no readable package.json, writing nothing", () => {
+    withTempDir((dir) => {
+      const root = makeServersRoot(dir);
+      rmSync(join(root, "package.json"));
+      const { exitCode, output } = runCli([], root);
+      expect(exitCode).toBe(1);
+      expect(output).toContain("package.json could not be read");
+      expect(output).not.toContain("pinned");
+      expect(existsSync(join(root, "connectors", CONNECTOR))).toBe(false);
+    });
+  });
+
+  it("refuses a non-empty connector directory without --force, writing nothing", () => {
+    withTempDir((dir) => {
+      const root = makeServersRoot(dir);
+      const target = join(root, "connectors", CONNECTOR);
+      mkdirSync(target, { recursive: true });
+      writeFileSync(join(target, "mine.ts"), "// mine\n", "utf8");
+      const before = readFileSync(join(root, "package.json"), "utf8");
+      const { exitCode, output } = runCli([], root);
+      expect(exitCode).toBe(1);
+      expect(output).toContain(target);
+      expect(output).toContain("--force");
+      expect(readdirSync(target)).toEqual(["mine.ts"]);
+      expect(readFileSync(join(root, "package.json"), "utf8")).toBe(before);
+
+      expect(runCli(["--force"], root).exitCode).toBe(0);
+      expect(existsSync(join(target, "package.json"))).toBe(true);
+      expect(readFileSync(join(root, "package.json"), "utf8")).toContain('"./zzstandalone"');
+    });
+  });
+
+  it("refuses an out-dir that is a regular file, clearly", () => {
+    withTempDir((dir) => {
+      const root = makeServersRoot(dir);
+      const target = join(root, "connectors", CONNECTOR);
+      writeFileSync(target, "x", "utf8");
+      const { exitCode, output } = runCli(["--force"], root);
+      expect(exitCode).toBe(1);
+      expect(output).toContain("is not a directory");
+      expect(output).not.toContain("ENOTDIR");
+    });
+  });
+
+  it("--dry-run refuses a non-empty connector directory without --force, writing nothing", () => {
+    withTempDir((dir) => {
+      const root = makeServersRoot(dir);
+      const target = join(root, "connectors", CONNECTOR);
+      mkdirSync(target, { recursive: true });
+      writeFileSync(join(target, "mine.ts"), "// mine\n", "utf8");
+      const before = readFileSync(join(root, "package.json"), "utf8");
+      const { exitCode, output } = runCli(["--dry-run"], root);
+      expect(exitCode).toBe(1);
+      expect(output).toContain("--force");
+      expect(readdirSync(target)).toEqual(["mine.ts"]);
+      expect(readFileSync(join(root, "package.json"), "utf8")).toBe(before);
+    });
+  });
+
+  it("accepts an empty existing connector directory", () => {
+    withTempDir((dir) => {
+      const root = makeServersRoot(dir);
+      mkdirSync(join(root, "connectors", CONNECTOR), { recursive: true });
+      expect(runCli([], root).exitCode).toBe(0);
+    });
+  });
+
+  it("applies the non-empty rule with no checkout too, and --force overrides it", () => {
+    withTempDir((dir) => {
+      const target = join(dir, "connectors", CONNECTOR);
+      mkdirSync(target, { recursive: true });
+      writeFileSync(join(target, "mine.ts"), "// mine\n", "utf8");
+      const refused = runCli([], dir);
+      expect(refused.exitCode).toBe(1);
+      expect(refused.output).toContain("--force");
+      expect(runCli(["--force"], dir).exitCode).toBe(0);
+    });
+  });
+
+  it.skipIf(process.platform !== "win32" && process.platform !== "darwin")(
+    "registers the export when --out-dir differs from the root only by case",
+    () => {
+      withTempDir((dir) => {
+        const root = makeServersRoot(dir);
+        const out = join(root.toUpperCase(), "connectors", CONNECTOR);
+        const { exitCode } = runCli(["--out-dir", out], dir);
+        expect(exitCode).toBe(0);
+        expect(readFileSync(join(root, "package.json"), "utf8")).toContain('"./zzstandalone"');
+      });
+    },
+  );
+
+  it("--standalone inside a root registers nothing", () => {
+    withTempDir((dir) => {
+      const root = makeServersRoot(dir);
+      const before = readFileSync(join(root, "package.json"), "utf8");
+      expect(runCli(["--standalone"], root).exitCode).toBe(0);
+      expect(readFileSync(join(root, "package.json"), "utf8")).toBe(before);
+    });
+  });
+
+  it("--gateway-wiring refuses a directory without the gateway marker, naming it", () => {
+    withTempDir((dir) => {
+      const root = makeServersRoot(dir);
+      const { exitCode, output } = runCli(["--gateway-wiring", root], dir);
+      expect(exitCode).toBe(1);
+      expect(output).toContain(join("packages", "gateway", "src", "connectors"));
+    });
+  });
+});
+
 describe("--from-connector", () => {
-  it("prints the spec derived from a connector this CLI just generated (monorepo target)", () => {
+  it("prints the spec derived from a connector this CLI just generated (servers target)", () => {
     withTempDir((dir) => {
       expect(runCli([], dir).exitCode).toBe(0);
-      const connectorDir = join(dir, "packages", "mcp-connectors", CONNECTOR);
+      const connectorDir = join(dir, "connectors", CONNECTOR);
 
       const { exitCode, stdout, stderr } = runCliBare(["--from-connector", connectorDir], dir);
       expect(exitCode).toBe(0);
@@ -423,7 +763,7 @@ describe("--from-connector", () => {
   // I3 (final whole-branch review): src/derive/from-connector.ts recovers `target` and
   // src/cli.ts prints a stderr note when it is "standalone" — but nothing end-to-end reached
   // either the field or the branch that reads it. A prior fix-wave verification hardcoded
-  // `target = "monorepo"` AND deleted this note branch entirely, and the full suite (525 tests)
+  // `target = "servers"` AND deleted this note branch entirely, and the full suite (525 tests)
   // still passed. This is the test that closes that gap: it drives the real binary through both
   // halves of the round trip (generate --standalone, then --from-connector on the result) and
   // pins the on-screen signal a user relies on to know which --target to regenerate with.
@@ -439,6 +779,33 @@ describe("--from-connector", () => {
       expect(stderr).toContain(
         "note: read from a standalone package — generate with --standalone.",
       );
+    });
+  });
+
+  // Standalone output carries no write-safety fields, so a standalone write connector cannot be
+  // read back into a spec. The report printed to the user must name the fields to state — a bare
+  // label told them nothing — and --partial must draft them as TODOs rather than drop the tools.
+  it("names the write-safety fields a --standalone write connector lacks, and drafts them under --partial", () => {
+    withTempDir((dir) => {
+      const writeSpec = join(repoRoot, "fixtures", "zzwrite.spec.json");
+      const generated = runCliBare(["--spec", writeSpec, "--standalone"], dir);
+      expect(generated.exitCode).toBe(0);
+      const connectorDir = join(dir, "zzwrite");
+
+      const blocked = runCliBare(["--from-connector", connectorDir], dir);
+      expect(blocked.exitCode).toBe(1);
+      expect(blocked.stdout).toBe("");
+      expect(blocked.stderr).toContain("standalone-write-safety");
+      expect(blocked.stderr).toContain("writeScope.kinds");
+      expect(blocked.stderr).toContain("zzwrite_item_delete: mutates, recoverable, scopeTarget");
+
+      const drafted = runCliBare(["--from-connector", connectorDir, "--partial"], dir);
+      expect(drafted.exitCode).toBe(0);
+      const spec = JSON.parse(drafted.stdout);
+      expect(spec.$partial.blockers).toEqual(["standalone-write-safety"]);
+      expect(spec.tools.map((t: { name: string }) => t.name)).toContain("zzwrite_item_delete");
+      expect(drafted.stdout).toContain('"TODO: ');
+      expect(drafted.stderr).toContain("writeScope.kinds");
     });
   });
 
@@ -701,9 +1068,14 @@ describe("--from-openapi --op", () => {
       expect(exitCode).toBe(0);
       // A note leaking into stdout would break this parse, which is the point of asserting it
       // here rather than asserting stdout "starts with {".
-      const spec = parseSpec(JSON.parse(stdout));
-      expect(spec.tools.map((t) => t.name)).toEqual(["createWidget"]);
+      const printed = JSON.parse(stdout) as { tools: { name: string }[] };
+      expect(printed.tools.map((t) => t.name)).toEqual(["createWidget"]);
+      // createWidget is a POST, so the printed spec carries the write-safety placeholders and is
+      // REFUSED by parseSpec until they are replaced — which is the point of them, and why this
+      // cannot assert a clean parse the way it did before the placeholders existed.
+      expect(() => parseSpec(printed)).toThrow(/mutates/);
       expect(stderr).toContain("note: ");
+      expect(stderr).toContain('"mutates", "recoverable", "scopeTarget" and "preState"');
       expect(stderr).toContain("createWidget");
       expect(stderr).toContain('"effect"');
       expect(stdout).not.toContain("note: ");

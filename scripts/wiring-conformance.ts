@@ -1,11 +1,12 @@
 /**
  * Checks the emitted Gateway wiring skeleton against Nimbus's REAL sync interface.
  *
- * Why this exists as a separate, deliberately-run script rather than a test: like
- * `diff:golden`, it needs a checkout of the Nimbus monorepo, which is a separate
- * AGPL-3.0-only repository that CI does not have. A test that silently skipped when the
- * root is absent would be green in CI while asserting nothing — the exact failure mode this
- * project keeps removing — so it is a script you run before merging a wiring change.
+ * Why this exists as a separate, deliberately-run script rather than a test: like `acceptance`,
+ * which needs a nimbus-mcp-servers checkout, it needs a checkout of the Nimbus monorepo (the
+ * gateway and apps), which is a separate AGPL-3.0-only repository that CI does not have. A test
+ * that silently skipped when the root is absent would be green in CI while asserting nothing — the
+ * exact failure mode this project keeps removing — so it is a script you run before merging a
+ * wiring change.
  *
  * What it covers that `test/emit/emitted-typecheck.test.ts` cannot. That test compiles the
  * emitted pair against a stand-in written HERE, because this repo is MIT and Nimbus is

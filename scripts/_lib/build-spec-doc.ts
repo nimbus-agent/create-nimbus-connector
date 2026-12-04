@@ -398,6 +398,10 @@ const GLOSSES: Readonly<Record<string, string>> = {
   fetchHelper:
     "The fetch helper the tools issue their requests through: its name, its base URL and its headers.",
   tools: "The tools the connector registers. `parseSpec` fills it with `[]` when it is absent.",
+  writeScope:
+    "The scope kinds the connector's writes may target. Required exactly when a tool has a non-`read` `effect`. [SPEC-RULES § Write safety](./SPEC-RULES.md#write-safety-writescope-mutates-recoverable-scopetarget-and-prestate).",
+  "writeScope.kinds":
+    "The closed set of kind names, each a lowercase word (`item`, `calendar_event`), with no repeats. A tool's `scopeTarget.kind` must be one of them.",
 
   // filesystem
   "filesystem.read": "The manifest's `permissions.filesystem.read`.",
@@ -464,6 +468,19 @@ const GLOSSES: Readonly<Record<string, string>> = {
   "tools[].method": "The HTTP verb, and nothing more.",
   "tools[].effect":
     "The author's declaration of intent. The manifest's `hitlRequired` is the deduplicated set of non-`read` effects, and is deliberately not derived from `method`.",
+  "tools[].mutates":
+    "The mutation's id, dotted lowercase (`item.create`). Required on a write or delete tool, refused on a read tool.",
+  "tools[].recoverable":
+    "Whether the mutation can be undone from a captured before-state. `false` requires `preState`; `true` refuses it. Required on a write or delete tool.",
+  "tools[].scopeTarget":
+    "Which scope the write touches: a `writeScope` kind and the string argument that names it. Required on a write or delete tool.",
+  "tools[].scopeTarget.kind": "One of `writeScope.kinds`.",
+  "tools[].scopeTarget.arg":
+    'A declared argument of `type` `"string"` carrying the scope\'s identifier.',
+  "tools[].preState":
+    "How the prior state is read before the write runs. Required when `recoverable` is `false`, refused when it is `true`.",
+  "tools[].preState.path":
+    "A GET path in the same template language as `path`, beginning with `/`. Its `${arg.X}` references must name declared arguments.",
   "tools[].body":
     "Argument name → the field name the request body sends it as. Omitted sends every argument the URL does not already carry.",
   "tools[].rows":

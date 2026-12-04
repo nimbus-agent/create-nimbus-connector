@@ -2,11 +2,11 @@
 
 A generator for [**Nimbus**](https://github.com/nimbus-agent/Nimbus) MCP connector packages.
 
-Nimbus's 94 first-party connectors were built from one rigid shape — a `server.ts`, a `nimbus.extension.json` manifest, a `tsconfig.json`, a `package.json`, a boilerplate `README.md`, and a constant `test/sandbox.test.ts` — inside the Nimbus monorepo's `packages/mcp-connectors/`, until they moved to [`nimbus-mcp-servers`](https://github.com/nimbus-agent/nimbus-mcp-servers) on 2026-08-27. Adding the next one meant hand-copying those six files and editing the parts that vary.
+Nimbus's first-party connectors share one rigid shape — a `server.ts`, a `nimbus.extension.json` manifest, a `tsconfig.json`, a `package.json`, a boilerplate `README.md`, and a constant `test/sandbox.test.ts` — which lived in the Nimbus monorepo's `packages/mcp-connectors/` until 2026-08-27 and live in [`nimbus-mcp-servers`](https://github.com/nimbus-agent/nimbus-mcp-servers) since, as `connectors/<id>/` with a `src/server.ts` bootstrap beside a `src/tools.ts`. Adding the next one meant hand-copying those files and editing the parts that vary.
 
-This tool turns that shape into a generator: describe a connector as a small JSON spec, and it emits all six files — plus `src/search-filter.ts` when the spec declares a search tool, and a `biome.json` when the target is `--standalone` — run through the same Biome formatter the real connectors are formatted with.
+This tool turns that shape into a generator: describe a connector as a small JSON spec, and it emits the package — plus `src/search-filter.ts` when the spec declares a search tool, and a `biome.json` when the target is `--standalone` — run through the same Biome formatter the real connectors are formatted with. Run inside a nimbus-mcp-servers checkout, it writes into it and registers the package's `exports` key.
 
-The bar it is held to is **byte reproduction**: generate from a spec describing an existing connector, and diff the output against the real directory. `newrelic`, `datadog`, `grafana` and `sentry` come out byte-identical. How far that reaches across the rest of the corpus, and what stops it, is [*The measured ceiling*](./docs/ROADMAP.md#the-measured-ceiling) — the one place the regeneration counts are written down, carrying the date and the `packages/mcp-connectors` tree they were measured against.
+The bar it is held to is **"works where it lives"**, not byte reproduction. `bun run acceptance --servers-root <checkout>` generates every fixture into a copy of a nimbus-mcp-servers checkout and runs that repository's own `check` over the result. (The byte gates this repository used to run against the pre-move Nimbus tree, `diff:golden` and `reach`, are retired; [*The measured ceiling*](./docs/ROADMAP.md#the-measured-ceiling) keeps their last numbers as history.)
 
 ```bash
 bunx create-nimbus-connector acme --standalone
@@ -34,26 +34,42 @@ Stuck on how to express a service as a spec, or wondering whether a change would
 
 The org ships two, and they do different jobs:
 
-- **`create-nimbus-connector` (this one)** — you describe a connector as a JSON spec and get a package in the shape the hand-written Nimbus connectors share, formatted by the same Biome. Reach for it when you are wrapping a REST API and want output that matches the corpus. Byte-identity is the bar it is held to, not a blanket guarantee across the corpus — [*The measured ceiling*](./docs/ROADMAP.md#the-measured-ceiling) is how much of it regenerates today, and why.
+- **`create-nimbus-connector` (this one)** — you describe a connector as a JSON spec and get a package in the shape the hand-written Nimbus connectors share, formatted by the same Biome. Reach for it when you are wrapping a REST API and want output in the shape nimbus-mcp-servers uses. It is held to the target's own checks, not to byte-identity with any real connector.
 - **[`@nimbus-dev/create-connector`](https://github.com/nimbus-agent/nimbus-sdk/tree/main/tools/create-connector)** — templates a greenfield TypeScript **or Python** project that performs the SDK's contract-version handshake on stdio before serving MCP through the same `McpServer` and `StdioServerTransport` this generator emits. Reach for it when you want a blank project to write by hand, or when you need Python.
 
 The intent is to converge these into one tool. [CONSOLIDATION.md](./docs/CONSOLIDATION.md) is what has to be true first — four preconditions, only one of which is a checkbox on this side — and because each of them describes another repository's state, each carries the commit and the date it was checked against.
 
 ## The two targets
 
-**Standalone** connectors are self-contained — installable and runnable anywhere, with no Nimbus checkout. `src/server.ts` imports its helpers from a single published entry point, `@nimbus-dev/sdk/connector-kit`, and the package gains `dev` and `build` scripts. It also carries its own `biome.json`, which the monorepo target does not emit — a connector inside the checkout inherits the workspace root's, so emitting one there would be dead weight and would break the six-file byte-diff. This is what a third-party connector wants.
+**nimbus-mcp-servers** connectors — the default — are written as `connectors/<id>/` of a [`nimbus-mcp-servers`](https://github.com/nimbus-agent/nimbus-mcp-servers) checkout:
+
+- `src/server.ts` is only the bootstrap (`createConnectorServer`, or `runReadOnlyMcpConnector` for `read-only-kit`), and `src/tools.ts` holds `register<Title>Tools` and `<ID>_TOOL_NAMES`;
+- helpers come from `../../../shared/*`, the `tsconfig.json` extends `../../tsconfig.base.json`, and `package.json` is `private: true`.
+
+```bash
+cd /path/to/nimbus-mcp-servers
+bunx create-nimbus-connector acme
+```
+
+Inside a checkout the CLI walks up from `--out-dir` (or the current directory) to find the root, writes the connector there, **registers the `exports` key in the root `package.json`**, and reads the three dependency ranges (`@modelcontextprotocol/sdk`, `@nimbus-dev/sdk`, `zod`) from that root; if one is missing it prints a note and uses pinned defaults. Outside a checkout it writes `connectors/<name>/` under the current directory and prints a note that root edits were skipped. It also **prints every edit the checkout still needs** — see [The printed steps](#the-printed-steps) — and never makes them. A write connector declares its write safety in the spec; see [SPEC-RULES.md](./docs/SPEC-RULES.md).
+
+**Standalone** connectors (`--standalone`) are self-contained — installable and runnable anywhere, with no Nimbus checkout. `src/server.ts` imports its helpers from a single published entry point, `@nimbus-dev/sdk/connector-kit`, and the package gains `dev` and `build` scripts. It also carries its own `biome.json`, which the servers target does not emit — a connector inside the checkout inherits the workspace root's. This is what a third-party connector wants.
 
 ```bash
 bunx create-nimbus-connector acme --standalone
 ```
 
-**Monorepo-internal** connectors — the default — live at `packages/mcp-connectors/<name>/` inside a Nimbus checkout, where the `../../shared/*` relative imports resolve as-is.
+#### The printed steps
 
-```bash
-bunx create-nimbus-connector acme
-```
+A nimbus-mcp-servers checkout pins facts about its own connector set in three places, so that a change which silently drops a connector fails. The CLI prints each edit as exact replace/with text and never makes it:
 
-That is the layout Nimbus had until 2026-08-27, when its connectors moved to `nimbus-mcp-servers`, which lays them out as `connectors/<name>/` and splits most of them across a `src/tools.ts` this generator does not emit. **The generator has not been re-targeted yet**: this output assumes a Nimbus checkout from before the move, and `--gateway-wiring` and the four gates that read a Nimbus checkout refuse a current one by name. [ROADMAP § Known limitations](./docs/ROADMAP.md#known-limitations) has the detail, under *What the byte gates do not reach*.
+- `scripts/connector-gates.test.ts` — the connector-directory count;
+- `docs/standalone-launcher.md` — the eligibility counts;
+- for a connector with write tools, `scripts/connector-write-scope.test.ts` — the `WRITES` entry and its import.
+
+**Apply those edits before generating another connector**: they are computed from the checkout's current files, so a second run on top of an unapplied first would print edits that no longer apply. `bun run acceptance` applies exactly the printed edits and refuses any other edit or shape.
+
+A `--force` run that replaces an existing connector — its directory or its `exports` key was already there — adds no connector, so it prints none of those edits: the counts stay as they are, and one manual step says to update the existing `WRITES` entry by hand and to move the connector between the eligibility counts if it changed between read-only and write. When `--out-dir` is not `<root>/connectors/<name>`, the export is not registered and the steps are still printed: exact ones for a directory directly under `<root>/connectors/`, generic ones elsewhere.
 
 **This CLI, and every connector it generates, is Bun-only.** `nimbus.extension.json` declares `"runtime": "bun"`, `test/sandbox.test.ts` imports `bun:test`, the standalone `build` script targets Bun, and `src/cli.ts` carries a `#!/usr/bin/env bun` shebang — so Bun is required however the CLI is invoked, `bunx` included. There is no Node, npm or pnpm path in this project or its output. The one exception is publishing: `.github/workflows/release.yml` runs `npm publish --provenance` in CI, because that is the only way to attach a sigstore attestation to an npm tarball.
 
@@ -72,18 +88,18 @@ bunx create-nimbus-connector <name>   # the published CLI, no checkout needed
 bun src/cli.ts <name>                 # from a checkout of this repo
 ```
 
-With a positional name it runs an interactive prompt session — display name, service label, description, base API URL, auth type, credential env var, then tool names. The connector name is *not* asked for: it is the positional argument. Run with neither a name nor `--spec` and the session opens by asking for it. One question is conditional: answering `token` or `basic` to the auth question adds a header-name prompt, which `bearer` skips. Generated output goes to `packages/mcp-connectors/<name>/` relative to the current directory, or to `<name>/` when `--standalone` is passed.
+With a positional name it runs an interactive prompt session — display name, service label, description, base API URL, auth type, credential env var, then tool names. The connector name is *not* asked for: it is the positional argument. Run with neither a name nor `--spec` and the session opens by asking for it. One question is conditional: answering `token` or `basic` to the auth question adds a header-name prompt, which `bearer` skips. Generated output goes to `connectors/<name>/` of the nimbus-mcp-servers checkout found from the current directory (under the current directory when there is none), or to `<name>/` when `--standalone` is passed.
 
 ### Flags
 
 - `--spec <path>` — skip the prompts and load a `ConnectorSpec` JSON file instead (see `fixtures/*.spec.json`, e.g. `fixtures/sentry.spec.json`). Mutually exclusive with a positional `<name>` — the name comes from the spec file.
-- `--standalone` — generate a self-contained connector instead of the monorepo-internal shape. Defaults the output directory to `<name>/`.
+- `--standalone` — generate a self-contained connector instead of the nimbus-mcp-servers shape. Defaults the output directory to `<name>/`.
 - `--dry-run` — write nothing; print the file tree that would be created, with a byte size per file.
-- `--out-dir <path>` — write to a directory other than the default.
-- `--license <spdx>` — **standalone only.** Set the generated package's license. Defaults to `UNLICENSED`. Passing it without `--standalone` is an **error**, not a silent no-op: a monorepo-target connector is `AGPL-3.0-only` unconditionally.
-- `--gateway-wiring <nimbus-root>` — **opt-in, monorepo target only.** Also emit the Gateway wiring skeleton. Passing it with `--standalone` is an **error**: a standalone connector is not registered with any Gateway.
-- `--force` — allow `--gateway-wiring` to overwrite an existing `<name>-sync.ts` or `<name>-mapping.ts`. An **error** without `--gateway-wiring`.
-- `--from-connector <dir>` — the pipeline in reverse: read a connector directory and print the `ConnectorSpec` that would regenerate it, writing nothing. Mutually exclusive with a positional `<name>`, `--spec`, `--gateway-wiring`, `--out-dir`, `--standalone`, `--license` and `--dry-run`. A connector the spec language cannot fully describe exits non-zero with the constructs that stopped the read, in the same vocabulary `bun run reach --verbose` uses — never a silent approximation. See [`docs/USAGE.md`](./docs/USAGE.md#8-deriving-a-spec-from-an-existing-connector), and [`docs/LICENSING.md`](./docs/LICENSING.md) for why running it against a checkout you already have is not vendoring.
+- `--out-dir <path>` — write to a directory other than the default. The checkout is found by walking up from it, so `--out-dir <root>/connectors/<name>` still registers the export.
+- `--license <spdx>` — **standalone only.** Set the generated package's license. Defaults to `UNLICENSED`. Passing it without `--standalone` is an **error**, not a silent no-op: a nimbus-mcp-servers connector is `AGPL-3.0-only` unconditionally.
+- `--gateway-wiring <nimbus-root>` — **opt-in, nimbus-mcp-servers target only.** Also emit the Gateway wiring skeleton. Passing it with `--standalone` is an **error**: a standalone connector is not registered with any Gateway.
+- `--force` — allow replacement: a non-empty existing connector directory (refused without it), an existing `exports` key in the root `package.json`, and an existing `<name>-sync.ts` or `<name>-mapping.ts` from `--gateway-wiring`. An **error** with `--standalone` and no `--gateway-wiring`, which has none of those to replace. An unreadable root `package.json` refuses the run even with `--force`.
+- `--from-connector <dir>` — the pipeline in reverse: read a connector directory and print the `ConnectorSpec` that would regenerate it, writing nothing. Mutually exclusive with a positional `<name>`, `--spec`, `--gateway-wiring`, `--out-dir`, `--standalone`, `--license`, `--dry-run` and `--force`; `--partial` is accepted only with it. It reads `src/server.ts`, `src/tools.ts` and `nimbus.extension.json`, including the write-safety fields, and its bar is **this generator's own output**: a live nimbus-mcp-servers connector written in forms the generator never emits exits non-zero with a blocker report naming the constructs that stopped the read — never a silent approximation. Measured against nimbus-mcp-servers at `413f9b7`, **0 of 100** live connectors derive without a blocker (most fail on the bootstrap form, 64, then on consent forms, 10, and a missing `tools.ts`, 9). See [`docs/USAGE.md`](./docs/USAGE.md#8-deriving-a-spec-from-an-existing-connector), and [`docs/LICENSING.md`](./docs/LICENSING.md) for why running it against a checkout you already have is not vendoring.
 - `--partial` — with `--from-connector`, print a draft spec instead of only the blocker report. The draft carries a `$partial` marker key that `ConnectorSpecSchema`'s `z.strictObject` refuses by construction, so it cannot be generated until you resolve the blockers and delete the key. An **error** without `--from-connector`.
 - `--from-openapi <doc>` — read an OpenAPI 3 document (JSON or YAML, `$ref`s resolved internally) and print the `ConnectorSpec` for a selection of its operations, writing nothing. Mutually exclusive with a positional `<name>`, `--spec`, `--from-connector` and every flag that shapes a write. Requires either `--list-operations` or at least one `--op`. See [What an OpenAPI document can and cannot supply](#what-an-openapi-document-can-and-cannot-supply).
 - `--list-operations` — with `--from-openapi`, print one `operationId  METHOD  /path` line per operation to stdout, in document order, so `--op` arguments can be copied straight off it. Operations this reader can see but not offer — `head`/`options`/`trace`, and a mis-cased method key like `Post:` — are named on **stderr** with the reason, never silently dropped. An **error** without `--from-openapi`.
@@ -95,7 +111,7 @@ A bare `--from-openapi` with no `--op` is an **error**, not "map everything". Wh
 
 An unrecognised flag is an error with a did-you-mean suggestion, never silently ignored.
 
-> **Connector output overwrites without asking.** Generation creates parent directories and writes each file; there is no existence check and no prompt, so generating into a directory that already holds a connector replaces those files in place. Use `--dry-run` first. The two `--gateway-wiring` files are the only exception, and they refuse to overwrite without `--force`.
+> **A non-empty connector directory is refused without `--force`.** On the nimbus-mcp-servers target the CLI checks the connector directory before writing anything: an existing directory that holds files is somebody's connector, so it stops with "Nothing was written" unless you pass `--force`; an empty one is fine. A standalone run keeps the old behaviour — it creates parent directories and writes each file with no existence check, replacing a connector already there — so use `--dry-run` first. `--dry-run` also reports what a real run would refuse.
 
 ```bash
 bun src/cli.ts --spec fixtures/sentry.spec.json --dry-run
@@ -125,7 +141,7 @@ The spec goes to **stdout** and every note and refusal to **stderr**, so the red
 
 ### Licensing of generated connectors
 
-A **monorepo** connector is `AGPL-3.0-only`. It lives inside the AGPL Nimbus repo and imports AGPL code through `../../shared/*`, and its `package.json` is byte-diffed against real connectors — so this is fixed, not a default.
+A **nimbus-mcp-servers** connector is `AGPL-3.0-only`. It lives inside the AGPL nimbus-mcp-servers repo and imports AGPL code through `../../../shared/*`, so this is fixed, not a default.
 
 A **standalone** connector is none of those things: it is your own code, produced by an MIT-licensed tool, depending only on the MIT `@nimbus-dev/sdk`. Nothing about it obliges copyleft, so it is **not** stamped AGPL. It defaults to `UNLICENSED` — npm's marker for "no license granted" — a deliberate non-choice rather than a wrong choice made on your behalf. Pass `--license <spdx>` to set a real one:
 
@@ -138,13 +154,13 @@ The value is validated as an SPDX identifier or expression before anything is wr
 
 ## Gateway wiring
 
-A first-party connector also needs type-coupled registration in the Gateway, which no connector package contains. This is opt-in, monorepo-target only, and off by default — normal generation never touches Nimbus's Gateway.
+A first-party connector also needs type-coupled registration in the Gateway, which no connector package contains. This is opt-in, nimbus-mcp-servers-target only, and off by default — normal generation never touches Nimbus's Gateway.
 
 ```bash
 bun src/cli.ts --spec ./acme.spec.json --gateway-wiring /path/to/Nimbus
 ```
 
-**Today it refuses every current Nimbus checkout.** `<nimbus-root>` is validated by the same marker file the golden harness uses, `packages/mcp-connectors/shared/mcp-tool-kit.ts`, which Nimbus deleted with the rest of its connector tree on 2026-08-27 — although the Gateway files the wiring is written into and pasted into are all still there. Until the generator is re-targeted (see [The two targets](#the-two-targets)), it accepts only a checkout from before that date.
+`<nimbus-root>` is a Nimbus checkout, recognised by `packages/gateway/src/connectors` plus `packages/gateway/package.json` — the directory the wiring files are written into. The `wiring:conformance` gate (`--nimbus-root <path>`) uses the same marker.
 
 Two files are written into `<nimbus-root>/packages/gateway/src/connectors/`:
 
@@ -167,9 +183,9 @@ bunx tsc --noEmit
 bunx biome check src/ test/ scripts/
 ```
 
-`generate(spec)` is pure — no filesystem, env or clock — and `formatAll(files)` is the only stage that touches Biome. The split is deliberate: it makes the emitters unit-testable without a monorepo, and it means the CLI, `--dry-run` and the golden harness all format through the identical code path.
+`generate(spec)` is pure — no filesystem, env or clock — and `formatAll(files)` is the only stage that touches Biome. The split is deliberate: it makes the emitters unit-testable without a checkout, and it means the CLI, `--dry-run` and the snapshot tests all format through the identical code path.
 
-Several gates need a checkout of the Nimbus monorepo — one from before its connectors moved out, as [The two targets](#the-two-targets) explains — or of the SDK, and therefore cannot run in CI. [CONTRIBUTING.md](./CONTRIBUTING.md) lists what to run before opening a PR, and [ARCHITECTURE.md](./docs/ARCHITECTURE.md#the-verification-layers) explains what each harness proves and — just as importantly — what it does not.
+Two gates need a checkout of an AGPL repository — `wiring:conformance` a Nimbus one, `acceptance` a nimbus-mcp-servers one — and the standalone harness needs an SDK checkout or the registry, so they cannot run in the merge gate. [CONTRIBUTING.md](./CONTRIBUTING.md) lists what to run before opening a PR, and [ARCHITECTURE.md](./docs/ARCHITECTURE.md#the-verification-layers) explains what each harness proves and — just as importantly — what it does not.
 
 ## License
 

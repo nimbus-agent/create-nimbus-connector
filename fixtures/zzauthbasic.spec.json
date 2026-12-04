@@ -1,0 +1,48 @@
+{
+  "name": "zzauthbasic",
+  "title": "Zzauthbasic",
+  "displayName": "ZZ Auth Basic",
+  "description": "Throwaway auth-expressiveness fixture, hand-rolled style. Matches no real connector. Exercises a fused one-var basic accessor, wired as the fetch helper's headers. Split out of zzauth, whose fetch helper can call only one accessor.",
+  "serviceLabel": "ZZ Auth Basic",
+  "style": "hand-rolled",
+  "network": [
+    "api.zzauthbasic.test"
+  ],
+  "syncInterval": 300,
+  "minNimbusVersion": "0.2.0",
+  "env": [
+    {
+      "vars": [
+        "ZZAUTHBASIC_KEY"
+      ],
+      "local": "basicHeaders",
+      "bindings": [
+        "k"
+      ],
+      "auth": "basic"
+    }
+  ],
+  "fetchHelper": {
+    "local": "zzauthbasicGet",
+    "base": "https://api.zzauthbasic.test",
+    "headers": "basicHeaders"
+  },
+  "tools": [
+    {
+      "name": "zzauthbasic_item_list",
+      "description": "List items.",
+      "path": "/v1/items"
+    },
+    {
+      "name": "zzauthbasic_item_get",
+      "description": "Get one item by id.",
+      "args": {
+        "itemId": {
+          "type": "string",
+          "min": 1
+        }
+      },
+      "path": "/v1/items/${arg.itemId|enc}"
+    }
+  ]
+}
