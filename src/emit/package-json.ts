@@ -14,9 +14,9 @@ import type { GenerateTarget } from "./index.ts";
  * root is a lockfile conflict, not a dependency update.
  */
 const SERVERS_DEPENDENCIES = {
-  "@modelcontextprotocol/sdk": "1.30.0",
-  "@nimbus-dev/sdk": "^1.8.1",
-  zod: "^4.4.2",
+  "@modelcontextprotocol/sdk": "1.32.2",
+  "@nimbus-dev/sdk": "^2.3.0",
+  zod: "^4.6.7",
 };
 
 /**

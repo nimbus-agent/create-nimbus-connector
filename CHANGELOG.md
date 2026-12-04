@@ -59,6 +59,11 @@ The generator writes the layout the live `nimbus-mcp-servers` repository uses, n
   without a blocker (64 fail on the bootstrap, 10 on consent forms, 9 on a missing `tools.ts`).
 - **Validation is stricter.** A spec whose env accessor nothing calls is refused. Generated imports use
   `import type` when every imported name is a type.
+- **Outside a checkout, the dependency ranges are nimbus-mcp-servers' current ones.** Inside a
+  checkout the CLI reads them from its root `package.json`. Outside one it now writes
+  `@modelcontextprotocol/sdk` `1.32.2`, `@nimbus-dev/sdk` `^2.3.0` and `zod` `^4.6.7`, instead of
+  `1.30.0`, `^1.8.1` and `^4.4.2`. The old MCP SDK pin is inside the ranges of six advisories fixed in
+  1.31.0 to 1.32.0, including GHSA-6qxp-vccf-f47h and GHSA-46jr-4wx8-v453.
 
 **Gates.** The byte gates are removed: `diff:golden`, `reach`, `reach:baseline`,
 `fixtures/expectations.json` and `fixtures/reach-baseline.json`. `bun run acceptance --servers-root

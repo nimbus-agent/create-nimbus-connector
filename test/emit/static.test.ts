@@ -88,9 +88,9 @@ describe("emitPackageJson", () => {
   it("declares exactly the three connector dependencies", () => {
     const pkg = JSON.parse(emitPackageJson(spec, "servers").content);
     expect(pkg.dependencies).toEqual({
-      "@modelcontextprotocol/sdk": "1.30.0",
-      "@nimbus-dev/sdk": "^1.8.1",
-      zod: "^4.4.2",
+      "@modelcontextprotocol/sdk": "1.32.2",
+      "@nimbus-dev/sdk": "^2.3.0",
+      zod: "^4.6.7",
     });
   });
 
@@ -164,7 +164,7 @@ describe("standalone package.json", () => {
 
   it("leaves the servers target untouched", () => {
     const mono = JSON.parse(emitPackageJson(spec, "servers").content);
-    expect(mono.dependencies["@nimbus-dev/sdk"]).toBe("^1.8.1");
+    expect(mono.dependencies["@nimbus-dev/sdk"]).toBe("^2.3.0");
     expect(mono.scripts.build).toBeUndefined();
     // The workspace root supplies both — declaring them here would change golden bytes.
     expect(mono.devDependencies).toEqual({ "@types/bun": "latest" });
@@ -324,9 +324,9 @@ describe("SDK floor", () => {
     expect(pkg.dependencies["@nimbus-dev/sdk"]).toBe("^2.0.0");
   });
 
-  it("leaves the servers floor at ^1.8.1 regardless of search", () => {
+  it("leaves the servers floor at ^2.3.0 regardless of search", () => {
     const pkg = JSON.parse(emitPackageJson(searchSpec, "servers", "AGPL-3.0-only").content);
-    expect(pkg.dependencies["@nimbus-dev/sdk"]).toBe("^1.8.1");
+    expect(pkg.dependencies["@nimbus-dev/sdk"]).toBe("^2.3.0");
   });
 });
 
