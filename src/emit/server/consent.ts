@@ -61,10 +61,12 @@ export function needsReadRegistrar(spec: ConnectorSpec): boolean {
 export function renderWriteRegistrar(spec: ConnectorSpec): string | undefined {
   if (spec.writeScope === undefined || consentWriteTools(spec).length === 0) return undefined;
   const id = spec.name.toUpperCase().replaceAll("-", "_");
+  const server = spec.style === "read-only-kit" ? "server as ConsentServer" : "server";
+  const scopeEnv = `NIMBUS_MCP_${id}_WRITE_SCOPE`;
   return [
-    `const registerWriteTool = createWriteToolRegistrar(${spec.style === "read-only-kit" ? "server as ConsentServer" : "server"}, {`,
+    `const registerWriteTool = createWriteToolRegistrar(${server}, {`,
     `  connector: ${JSON.stringify(spec.name)},`,
-    `  scopeEnv: ${JSON.stringify(`NIMBUS_MCP_${id}_WRITE_SCOPE`)},`,
+    `  scopeEnv: ${JSON.stringify(scopeEnv)},`,
     `  scopeKinds: [${spec.writeScope.kinds.map((k) => JSON.stringify(k)).join(", ")}],`,
     "});",
   ].join("\n");

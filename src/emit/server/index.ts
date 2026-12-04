@@ -465,15 +465,18 @@ function renderToolSurface(spec: ConnectorSpec): string {
       : []),
     ...(writeRegistrar === undefined ? [] : [writeRegistrar]),
   ];
+  // read-only-kit: an unread `reg` parameter is a TS6133 under noUnusedParameters; the underscore
+  // is what both tsc and Biome read as "deliberately unused".
+  const regParam = withReg ? "reg" : "_reg";
+  const serverParam = writeRegistrar === undefined ? "" : ", server: unknown";
+  // Otherwise the corpus's own parameter type for a connector with a write tool, which hands the
+  // server to createWriteToolRegistrar uncast; a read-only connector keeps the structural type,
+  // byte for byte.
+  const serverType = writeRegistrar === undefined ? "" : "ConsentServer & ";
   const params =
     spec.style === "read-only-kit"
-      ? // An unread `reg` parameter is a TS6133 under noUnusedParameters; the underscore is
-        // what both tsc and Biome read as "deliberately unused".
-        `${withReg ? "reg" : "_reg"}: ZodToolRegistrar${writeRegistrar === undefined ? "" : ", server: unknown"}`
-      : // The corpus's own parameter type for a connector with a write tool, which hands the
-        // server to createWriteToolRegistrar uncast; a read-only connector keeps the structural
-        // type, byte for byte.
-        `server: ${writeRegistrar === undefined ? "" : "ConsentServer & "}{ tool: (...args: never) => unknown }`;
+      ? `${regParam}: ZodToolRegistrar${serverParam}`
+      : `server: ${serverType}{ tool: (...args: never) => unknown }`;
   const register = [
     `export function ${fn}(${params}): void {`,
     ...(setup.length === 0 ? [] : [...setup, ""]),

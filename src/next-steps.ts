@@ -122,7 +122,10 @@ export function biomeFormatTs(source: string): string {
 }
 
 function phraseRegex(words: readonly string[]): RegExp {
-  return new RegExp(words.map((w) => (w === "<n>" ? "(\\d+)" : w)).join("\\s+"), "g");
+  return new RegExp(
+    words.map((w) => (w === "<n>" ? String.raw`(\d+)` : w)).join(String.raw`\s+`),
+    "g",
+  );
 }
 
 function eligibilitySteps(spec: ConnectorSpec, read: ReadFile): (FileEdit | string)[] {
@@ -370,8 +373,12 @@ export function parseNextSteps(output: string): {
     if (end === -1) throw new Error(`a printed next step has no "${close}"`);
     return { text: lines.slice(start + 1, end).join("\n"), next: end };
   };
-  for (let i = 0; i < lines.length; i++) {
+  // A while loop, not a for: a step consumes its replace and with blocks, so the cursor jumps past
+  // the block's "--- end" rather than stepping one line.
+  let i = 0;
+  while (i < lines.length) {
     const line = lines[i] as string;
+    i++;
     if (line.startsWith(MANUAL)) {
       manual.push(line.slice(MANUAL.length));
       continue;
@@ -383,10 +390,10 @@ export function parseNextSteps(output: string): {
     if (n !== edits.length + 1 || total !== expectedTotal) {
       throw new Error(`next-step ${n}/${total} is out of sequence after ${edits.length} step(s)`);
     }
-    const old = block(i + 1, "--- replace", "--- with");
+    const old = block(i, "--- replace", "--- with");
     const neu = block(old.next, "--- with", "--- end");
     edits.push({ file: m[3] as string, old: old.text, new: neu.text });
-    i = neu.next;
+    i = neu.next + 1;
   }
   if (expectedTotal !== undefined && edits.length !== expectedTotal) {
     throw new Error(`printed next-step count ${expectedTotal}, found ${edits.length}`);

@@ -1082,9 +1082,10 @@ export function mapOperation(op: Operation, _doc: OpenApiDocument): MappedOperat
         'asks for no confirmation before it runs. Set "effect" to "write" or "delete" if it ' +
         "mutates; the document cannot say.",
     );
+    const fields = WRITE_SAFETY_TOOL_FIELDS.map((f) => `"${f}"`).join(", ");
     note(
       c,
-      `TODO: a write or delete tool must also declare ${WRITE_SAFETY_TOOL_FIELDS.map((f) => `"${f}"`).join(", ")} ` +
+      `TODO: a write or delete tool must also declare ${fields} ` +
         '(and the connector a "writeScope"), and each is a placeholder here that parseSpec ' +
         'refuses until you replace it. Delete "preState" if the tool is recoverable. If the ' +
         'tool is a read, set no "effect", delete all four, and delete the "writeScope" ' +

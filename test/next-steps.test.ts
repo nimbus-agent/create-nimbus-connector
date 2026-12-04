@@ -73,7 +73,7 @@ function apply(files: Record<string, string>, edits: ReturnType<typeof planNextS
   const out = { ...files };
   for (const e of edits) {
     const text = out[e.file] as string;
-    expect(text.split(e.old).length).toBe(2);
+    expect(text.split(e.old)).toHaveLength(2);
     out[e.file] = text.replace(e.old, e.new);
   }
   return out;

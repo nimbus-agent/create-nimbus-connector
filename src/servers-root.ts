@@ -92,7 +92,7 @@ export function addExportEntry(
   if (close === -1 || close === open + 1) throw unsupported("is empty or unterminated");
 
   const entries = lines.slice(open + 1, close).map((l) => ENTRY_LINE.exec(l));
-  if (entries.some((m) => m === null)) throw unsupported("holds an entry that spans lines");
+  if (entries.includes(null)) throw unsupported("holds an entry that spans lines");
   const rows = entries as RegExpExecArray[];
   const key = `./${id}`;
   const value = `./connectors/${id}/src/server.ts`;
