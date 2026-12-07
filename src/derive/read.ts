@@ -697,6 +697,14 @@ export function isShorthandProperty(node: AstNode | undefined): boolean {
  * without judging its spelling is never right for an emitted literal, so the two judgements are
  * the exported entry points (`bareKeyedProps` and `quoteMinimalProps` below) and the unjudged
  * parse is not reachable from a recognizer at all. A call site cannot forget a pin it cannot skip.
+ *
+ * The SHORTHAND spelling is pinned here for the same reason, and unconditionally: a property whose
+ * value is the identifier its key names is refused unless it is written shorthand. `{ json: json }`
+ * recovers the same fields as `{ json }` and re-emits differently, which is the key-spelling
+ * defect's exact shape. Unconditional because the emitter has no position that writes the
+ * longhand — measured 2026-12-07 by emitting every fixture for both targets through `formatAll`
+ * and walking every ObjectProperty: 61 same-named values, all shorthand, none longhand. Pinning it
+ * per call site (as `body.ts` once did alone) left every other recognizer able to skip it.
  */
 function objectProps(node: AstNode | undefined): Prop[] | undefined {
   if (node?.type !== "ObjectExpression") return undefined;
@@ -712,6 +720,7 @@ function objectProps(node: AstNode | undefined): Prop[] | undefined {
     const key = bare ?? stringLit(keyNode);
     const value = child(property, "value");
     if (key === undefined || value === undefined) return undefined;
+    if (identName(value) === key && !isShorthandProperty(property)) return undefined;
     out.push({ key, value, bareKey: bare !== undefined });
   }
   return out;
