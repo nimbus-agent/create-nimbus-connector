@@ -30,12 +30,42 @@
     {
       "name": "bitrise_list",
       "description": "List Bitrise resources. When `appSlug` is omitted, returns the user's accessible apps via `/v0.1/me/apps`. When `appSlug` is provided, returns the app's recent builds via `/v0.1/apps/<slug>/builds` (status filter and limit optional).",
-      "impl": "stub"
+      "args": {
+        "appSlug": { "type": "string", "min": 1, "optional": true },
+        "status": {
+          "type": "string",
+          "optional": true,
+          "values": ["not-finished", "successful", "failed", "aborted"]
+        },
+        "limit": { "type": "number", "int": true, "min": 1, "max": 50, "optional": true, "default": 50 }
+      },
+      "path": "/v0.1/apps/${arg.appSlug|enc}/builds",
+      "query": [
+        { "name": "limit", "arg": "limit" },
+        {
+          "name": "status",
+          "arg": "status",
+          "omitWhen": "absent",
+          "map": { "not-finished": 0, "successful": 1, "failed": 2, "aborted": 3 }
+        }
+      ],
+      "pathWhen": [
+        {
+          "absent": "appSlug",
+          "path": "/v0.1/me/apps",
+          "query": [{ "name": "limit", "arg": "limit" }]
+        }
+      ]
     },
     {
       "name": "bitrise_get",
       "description": "Fetch a single Bitrise resource. When `buildSlug` is provided, returns the build via `/v0.1/apps/<appSlug>/builds/<buildSlug>`. When omitted, returns the app via `/v0.1/apps/<appSlug>`.",
-      "impl": "stub"
+      "args": {
+        "appSlug": { "type": "string", "min": 1 },
+        "buildSlug": { "type": "string", "min": 1, "optional": true }
+      },
+      "path": "/v0.1/apps/${arg.appSlug|enc}/builds/${arg.buildSlug|enc}",
+      "pathWhen": [{ "absent": "buildSlug", "path": "/v0.1/apps/${arg.appSlug|enc}" }]
     },
     {
       "name": "bitrise_search",
