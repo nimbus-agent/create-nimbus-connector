@@ -18,6 +18,26 @@
         "appId": { "type": "string", "min": 1 },
         "buildId": { "type": "string", "min": 1, "optional": true }
       }
+    },
+    {
+      "name": "zzcond_list",
+      "description": "List builds, of one app or of every app, filtered by state.",
+      "impl": "rest",
+      "path": "/apps/${arg.appId|enc}/builds",
+      "query": [
+        { "name": "state", "arg": "state", "omitWhen": "absent", "map": { "open": "o", "closed": "c" } }
+      ],
+      "pathWhen": [
+        {
+          "absent": "appId",
+          "path": "/builds",
+          "query": [{ "name": "state", "arg": "state", "omitWhen": "absent" }]
+        }
+      ],
+      "args": {
+        "appId": { "type": "string", "min": 1, "optional": true },
+        "state": { "type": "string", "optional": true, "values": ["open", "closed"] }
+      }
     }
   ]
 }

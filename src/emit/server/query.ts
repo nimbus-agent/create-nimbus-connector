@@ -1,5 +1,6 @@
 import type { ArgSpec, PathSegment, QueryParam } from "../../spec.ts";
 import { renderHoists } from "./args.ts";
+import { objectKey } from "./env.ts";
 
 export type QueryContext = {
   readonly param: string;
@@ -37,6 +38,23 @@ function guardExpr(value: string, omitWhen: "absent" | "empty"): string {
 }
 
 /**
+ * A `map` entry's lookup: the object literal indexed by the value, `{ "not-finished": 0, … }[v]`.
+ * Inline rather than a named const, so it declares no module- or handler-scope name, and keyed in
+ * the arg's own `values` order (the schema holds the two sets equal). Wrapped in `String(...)` only
+ * when some mapped value is a number — an all-string map already yields a string.
+ */
+function mappedExpr(
+  map: Readonly<Record<string, string | number>>,
+  arg: ArgSpec,
+  value: string,
+): string {
+  const keys = arg.values ?? Object.keys(map);
+  const literal = `{ ${keys.map((k) => `${objectKey(k)}: ${JSON.stringify(map[k])}`).join(", ")} }`;
+  const lookup = `${literal}[${value}]`;
+  return Object.values(map).some((v) => typeof v === "number") ? `String(${lookup})` : lookup;
+}
+
+/**
  * The `searchParams` statements for one tool, unindented — `renderQueryBlock` below indents them
  * along with the rest of the block they sit in.
  */
@@ -48,8 +66,13 @@ export function renderQueryLines(query: readonly QueryParam[], ctx: QueryContext
     // Present for every arg reachable here: ToolSchema's superRefine rejects any "query"
     // entry naming an arg t.args does not declare as its own key (see the Object.hasOwn
     // check there), before this ever runs.
-    const type = ctx.args[q.arg]!.type;
-    const rendered = wrapsInString(type) ? `String(${value})` : value;
+    const arg = ctx.args[q.arg]!;
+    const rendered =
+      q.map !== undefined
+        ? mappedExpr(q.map, arg, value)
+        : wrapsInString(arg.type)
+          ? `String(${value})`
+          : value;
     if (q.omitWhen === undefined) {
       lines.push(`u.searchParams.set(${key}, ${rendered});`);
       continue;
@@ -68,6 +91,11 @@ export type QueryBlockContext = QueryContext & {
   readonly used: ReadonlySet<string>;
   /** The path rendered with the base spliced in ahead of it: what `new URL(...)` is handed. */
   readonly pathExpr: string;
+  /**
+   * Statements between the hoists and the URL const, unindented — a `pathWhen` ladder, whose
+   * guards may read a hoist and must return before the fallthrough's URL is built.
+   */
+  readonly between?: readonly string[];
 };
 
 /**
@@ -86,6 +114,7 @@ export type QueryBlockContext = QueryContext & {
 export function renderQueryBlock(query: readonly QueryParam[], ctx: QueryBlockContext): string[] {
   return [
     ...renderHoists(ctx.args, ctx.param, ctx.used),
+    ...(ctx.between ?? []),
     `const u = new URL(${ctx.pathExpr});`,
     ...renderQueryLines(query, ctx),
   ].map((l) => `    ${l}`);

@@ -498,6 +498,8 @@ const GLOSSES: Readonly<Record<string, string>> = {
   "tools[].args.<name>.min": "Emitted as `.min(…)` on the argument's zod schema.",
   "tools[].args.<name>.max": "Emitted as `.max(…)` on the argument's zod schema.",
   "tools[].args.<name>.int": "Emitted as `.int()` on a number argument's zod schema.",
+  "tools[].args.<name>.values":
+    "The only strings a `string` argument accepts, emitted as `z.enum([...])` in place of `z.string()`. Refused beside `min`/`max`; a `default` must be one of them. [SPEC-RULES § Enum arguments](./SPEC-RULES.md#enum-arguments-values).",
 
   // tools[].query[]
   "tools[].query[].name":
@@ -505,11 +507,20 @@ const GLOSSES: Readonly<Record<string, string>> = {
   "tools[].query[].arg": "The tool's argument supplying the value.",
   "tools[].query[].omitWhen":
     'Guards the emitted `searchParams.set`: `absent` tests `!== undefined`, `empty` adds `&& !== ""`. Omitted sends the parameter unconditionally.',
+  "tools[].query[].map":
+    "For an argument with `values`: each value → what the API is sent instead, a string or a number. Its keys must be exactly the argument's `values`.",
 
   // tools[].pathWhen[]
   "tools[].pathWhen[].absent": "The argument tested; this rung wins when it is `undefined`.",
   "tools[].pathWhen[].path":
     "The path to use when `absent` is undefined, in the same template DSL as `tools[].path`.",
+  "tools[].pathWhen[].query":
+    "This rung's own query parameters, in the shape of `tools[].query`. The tool's `query` applies only to the fallthrough `path`; a rung sends only what it lists. GET tools only.",
+  "tools[].pathWhen[].query[].name": "As `tools[].query[].name`.",
+  "tools[].pathWhen[].query[].arg":
+    "As `tools[].query[].arg` — but never this rung's own `absent` argument, which is `undefined` whenever the rung is taken.",
+  "tools[].pathWhen[].query[].omitWhen": "As `tools[].query[].omitWhen`.",
+  "tools[].pathWhen[].query[].map": "As `tools[].query[].map`.",
 
   // tools[].filter
   "tools[].filter.export":

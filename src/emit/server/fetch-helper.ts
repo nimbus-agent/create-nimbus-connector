@@ -55,7 +55,10 @@ export function baseExpr(spec: ConnectorSpec): string {
  * predates this feature and was already unconditional.
  */
 function hasQueryTool(spec: ConnectorSpec): boolean {
-  return spec.tools.some((t) => t.query !== undefined);
+  // A guard's own query builds the same absolute URL, so it needs the same passthrough.
+  return spec.tools.some(
+    (t) => t.query !== undefined || (t.pathWhen ?? []).some((g) => g.query !== undefined),
+  );
 }
 
 function headerOption(spec: ConnectorSpec): string {

@@ -4,7 +4,7 @@ import { renderBodyExpr } from "./body.ts";
 import { isConsentWrite, renderWriteToolConfig } from "./consent.ts";
 import { baseExpr } from "./fetch-helper.ts";
 import { type RenderContext, renderPath } from "./path-template.ts";
-import { renderQueryBlock, usedHoists } from "./query.ts";
+import { renderQueryBlock, renderQueryLines, usedHoists } from "./query.ts";
 import { renderSearchTool } from "./search.ts";
 
 const PARAM = "p";
@@ -108,12 +108,18 @@ function renderTool(
     ...(query === undefined ? {} : { prefix: baseExpr(spec) }),
   };
   const pathExpr = renderPath(segments, pathCtx);
+  // A guard with its own query builds an absolute URL like the fallthrough's query branch does, so
+  // its path takes the base as a prefix; a guard without one is an ordinary relative path whatever
+  // the fallthrough does.
+  const { prefix: _prefix, ...relativeCtx } = pathCtx;
+  const prefixedCtx: RenderContext = { ...relativeCtx, prefix: baseExpr(spec) };
 
   // A guard's path is parsed once and read twice — by usedHoists below and by the ladder at the
   // end — so the two can never disagree about which args a guard names.
   const guards = (tool.pathWhen ?? []).map((g) => ({
     absent: g.absent,
     segments: parsePathTemplate(g.path),
+    query: g.query,
   }));
 
   // A non-GET tool routes through the write helper (`${local}Send`) with its method and
@@ -148,9 +154,29 @@ function renderTool(
   const used = usedHoists(
     [...segments, ...guards.flatMap((g) => g.segments)],
     hoisted,
-    query,
+    [...(query ?? []), ...guards.flatMap((g) => g.query ?? [])],
     body?.hoistsUsed ?? [],
   );
+
+  // One statement per guard, in spec order — the ladder is the author's, not sorted. Each
+  // guard's path goes through the same renderPath and the same callFor the fallthrough uses,
+  // so a guard cannot render differently from an ordinary path. A guard with its own query
+  // writes the fallthrough query branch's own run — URL const, searchParams lines, the `path`
+  // binding — inside its block, so one reader serves both. Unindented: each caller indents.
+  const guardLines = guards.flatMap((g) => [
+    `if (${PARAM}.${g.absent} === undefined) {`,
+    ...(g.query === undefined
+      ? [`  return ${callFor(renderPath(g.segments, relativeCtx))};`]
+      : [
+          `  const u = new URL(${renderPath(g.segments, prefixedCtx)});`,
+          ...renderQueryLines(g.query, { param: PARAM, hoisted, args: tool.args }).map(
+            (l) => `  ${l}`,
+          ),
+          "  const path = `${u}`;",
+          `  return ${callFor("path")};`,
+        ]),
+    "}",
+  ]);
 
   // The body only ever references PARAM through renderBodyExpr's own param.field
   // expressions, so a defined bodyExpr always needs the parameter — even when the path
@@ -174,7 +200,14 @@ function renderTool(
     return [
       ...headLines,
       `  async ${param} => {`,
-      ...renderQueryBlock(query, { param: PARAM, hoisted, args: tool.args, used, pathExpr }),
+      ...renderQueryBlock(query, {
+        param: PARAM,
+        hoisted,
+        args: tool.args,
+        used,
+        pathExpr,
+        between: guardLines,
+      }),
       // The absolute URL, NOT `${u.pathname}${u.search}` — that drops only the origin and
       // keeps `u.pathname`, which still carries the base's OWN path component (e.g.
       // "/api/v10"), because `pathExpr` was built with the base spliced in as a `new URL(...)`
@@ -207,20 +240,11 @@ function renderTool(
   }
 
   const hoists = renderHoists(tool.args, PARAM, used).map((l) => `    ${l}`);
-  // One statement per guard, in spec order — the ladder is the author's, not sorted. Each
-  // guard's path goes through the same renderPath and the same callFor the fallthrough uses,
-  // so a guard cannot render differently from an ordinary path. Line breaks are the emitter's,
-  // indentation is Biome's (see CLAUDE.md).
-  const guardLines = guards.flatMap((g) => [
-    `    if (${PARAM}.${g.absent} === undefined) {`,
-    `      return ${callFor(renderPath(g.segments, pathCtx))};`,
-    "    }",
-  ]);
   return [
     ...headLines,
     `  async ${param} => {`,
     ...hoists,
-    ...guardLines,
+    ...guardLines.map((l) => `    ${l}`),
     `    return ${call};`,
     "  },",
     ");",
