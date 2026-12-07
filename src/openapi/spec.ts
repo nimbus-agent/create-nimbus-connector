@@ -61,10 +61,10 @@
  * **`spec-rejected` is a backstop, and it is the reason this file restates almost nothing.** The
  * contract of this task is that what it produces passes the REAL `parseSpec` and `validateSpec`,
  * so it runs them, and a rejection becomes a refusal carrying the real message. That is not
- * belt-and-braces over the named checks above: `validateSpec` claims every hoisted argument's
- * local into ONE module-scope map across all tools, so two operations that each declare a
- * defaulted `limit` collide — a rule no single-operation mapper can see, and one this file would
- * otherwise have to restate (and drift from) to catch. The named refusals exist where a better
+ * belt-and-braces over the named checks above: `validateSpec` checks every hoisted argument's
+ * local against the whole module scope, so a defaulted parameter named after the env accessor or
+ * the fetch helper this file itself derives collides — a rule no single-operation mapper can see,
+ * and one this file would otherwise have to restate (and drift from) to catch. The named refusals exist where a better
  * diagnosis than the schema's own is available; the backstop covers everything else, including
  * rules added to the spec language later.
  *

@@ -154,6 +154,7 @@ content rule while the JSON Schema was being written. Read them where they are e
 | `min` | `number` | — | — | Emitted as `.min(…)` on the argument's zod schema. |
 | `max` | `number` | — | — | Emitted as `.max(…)` on the argument's zod schema. |
 | `int` | `boolean` | `false` | — | Emitted as `.int()` on a number argument's zod schema. |
+| `values` | `string[]` | — | minItems 1, items minLength 1 | The only strings a `string` argument accepts, emitted as `z.enum([...])` in place of `z.string()`. Refused beside `min`/`max`; a `default` must be one of them. [SPEC-RULES § Enum arguments](./SPEC-RULES.md#enum-arguments-values). |
 
 ## `tools[].query[]`
 
@@ -162,6 +163,7 @@ content rule while the JSON Schema was being written. Read them where they are e
 | `name` **(required)** | `string` | — | minLength 1 | The query key as the API spells it — deliberately not an identifier check, since `page[size]` is a real corpus key. |
 | `arg` **(required)** | `string` | — | minLength 1 | The tool's argument supplying the value. |
 | `omitWhen` | `"absent" \| "empty"` | — | — | Guards the emitted `searchParams.set`: `absent` tests `!== undefined`, `empty` adds `&& !== ""`. Omitted sends the parameter unconditionally. |
+| `map` | `Record<string, string \| number>` | — | — | For an argument with `values`: each value → what the API is sent instead, a string or a number. Its keys must be exactly the argument's `values`. |
 
 ## `tools[].pathWhen[]`
 
@@ -169,6 +171,7 @@ content rule while the JSON Schema was being written. Read them where they are e
 | --- | --- | --- | --- | --- |
 | `absent` **(required)** | `string` | — | minLength 1 | The argument tested; this rung wins when it is `undefined`. |
 | `path` **(required)** | `string` | — | minLength 1 | The path to use when `absent` is undefined, in the same template DSL as `tools[].path`. |
+| `query` | [object[]](#toolspathwhenquery) | — | minItems 1 | This rung's own query parameters, in the shape of `tools[].query`. The tool's `query` applies only to the fallthrough `path`; a rung sends only what it lists. GET tools only. |
 
 ## `tools[].scopeTarget`
 
@@ -190,3 +193,12 @@ content rule while the JSON Schema was being written. Read them where they are e
 | `export` **(required)** | `string` | — | matches `^[A-Za-z_$][A-Za-z0-9_$]*$` | The `export const` this filter is emitted as in `src/search-filter.ts`. |
 | `fields` | `(string \| { path: string[] } \| { tags: "text" \| "objects" })[]` | — | minItems 1, items variant 1 minLength 1, items variant 2 `path` items minLength 1 | The fields each row is matched on, in three entry kinds: a plain key, a nested `path` of two or more segments, or a `tags` entry. Omitted emits a throwing stub typed as `SearchFilter` for you to replace. |
 | `tags` | `boolean` | `false` | — | Also match tag names, by appending `tagText(row)` after the keyed fields. |
+
+## `tools[].pathWhen[].query[]`
+
+| Field | Type | Default | Rules | What it is |
+| --- | --- | --- | --- | --- |
+| `name` **(required)** | `string` | — | minLength 1 | As `tools[].query[].name`. |
+| `arg` **(required)** | `string` | — | minLength 1 | As `tools[].query[].arg` — but never this rung's own `absent` argument, which is `undefined` whenever the rung is taken. |
+| `omitWhen` | `"absent" \| "empty"` | — | — | As `tools[].query[].omitWhen`. |
+| `map` | `Record<string, string \| number>` | — | — | As `tools[].query[].map`. |

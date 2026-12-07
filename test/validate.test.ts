@@ -65,6 +65,69 @@ describe("validateSpec", () => {
     expect(() => validateSpec(s)).toThrow(/org/);
   });
 
+  describe("hoisted argument locals are scoped to their own tool", () => {
+    // renderHoists declares each one inside its own tool's handler, so two tools sharing a name
+    // can never collide — but every module-scope name is still visible from inside a handler.
+    const pageSize = { type: "number", optional: true, default: 50 };
+
+    it("lets two tools hoist the same name", () => {
+      const s = specWith({
+        tools: [
+          { name: "sentry_a", description: "A.", args: { pageSize }, path: "/a/" },
+          { name: "sentry_b", description: "B.", args: { pageSize }, path: "/b/" },
+        ],
+      });
+      expect(() => validateSpec(s)).not.toThrow();
+      // And the generated package typechecks that way: emit both targets without a throw here,
+      // with test/emit/emitted-typecheck.test.ts covering the compile of the shape itself.
+      expect(() => generate(s)).not.toThrow();
+    });
+
+    it("still rejects two args of ONE tool hoisting the same name", () => {
+      const s = specWith({
+        tools: [
+          {
+            name: "sentry_a",
+            description: "A.",
+            args: { pageSize, limit: { ...pageSize, local: "pageSize" } },
+            path: "/a/",
+          },
+        ],
+      });
+      expect(() => validateSpec(s)).toThrow(/Identifier collision: "pageSize"/);
+    });
+
+    it("still rejects a hoisted name that shadows a LATER tool's filter export", () => {
+      // The filter export is an import at module scope, visible inside the earlier tool's handler
+      // — so module-scope claims must all land before any tool's hoists are checked.
+      const s = parseSpec({
+        name: "mercury",
+        title: "Mercury",
+        displayName: "Mercury",
+        description: "d.",
+        serviceLabel: "Mercury",
+        style: "read-only-kit",
+        fetchHelper: { local: "mercuryGet", base: "https://api.mercury.com", inlineHeaders: {} },
+        tools: [
+          {
+            name: "a",
+            description: "A.",
+            args: { pageSize: { ...pageSize, local: "itemFilter" } },
+            path: "/v1/a",
+          },
+          {
+            name: "s",
+            description: "S.",
+            impl: "search",
+            path: "/v1/x",
+            filter: { export: "itemFilter", fields: ["id"] },
+          },
+        ],
+      });
+      expect(() => validateSpec(s)).toThrow(/Identifier collision: "itemFilter"/);
+    });
+  });
+
   it("rejects two env accessors with the same local", () => {
     const s = specWith({
       env: [

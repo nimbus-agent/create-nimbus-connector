@@ -163,7 +163,9 @@ emitter never writes only widens what gets claimed — see the deliberate leadin
 ### `deriveSpec` returns a raw object, not a `ConnectorSpec`
 
 `Derivation` is
-`{ ok: true; spec: Record<string, unknown>; $effectAmbiguity?: string[] } | { ok: false; blockers: Blocker[] }`.
+`{ ok: true; spec: Record<string, unknown>; $effectAmbiguity?: string[]; $titleUnconfirmed?: string } | { ok: false; blockers: Blocker[] }`.
+Both `$` keys are siblings of `spec`, never inside it, because `ConnectorSpecSchema` is strict;
+`deriveFromDirectory` turns each into a stderr note.
 Validation is a **boundary the caller crosses**, not something the deriver does: `deriveFromDirectory`
 runs `parseSpec` + `validateSpec` after it and reports a failure as a `rejected-by-validate`
 blocker, so a derived spec that trips `RESERVED_IDENTIFIERS` is *reported* rather than thrown.
@@ -186,7 +188,11 @@ differ, so an entry that closes fails loudly instead of silently weakening the c
 
 `deriveFromDirectory` (`src/derive/from-connector.ts`) parses `src/server.ts` once, decides the
 target from it (`targetOf`) and hands the same parse to `deriveSpec`. On the servers target it
-requires `src/tools.ts` and reports `missing-file:src/tools.ts` without it.
+requires `src/tools.ts` and reports `missing-file:src/tools.ts` without it. It also reads
+`README.md`, when present, for one thing: the `# <title> Connector` heading. Every title recognizer
+recovers `title` from an identifier, which strips spaces and punctuation, so `withReadmeTitle`
+(`src/derive/index.ts`) adopts the heading when it is the same title up to that stripping, and
+otherwise reports `$titleUnconfirmed`.
 
 ## Before you claim a deriver change works
 

@@ -504,7 +504,32 @@ export const ArgSchema = z
     min: z.number().optional(),
     max: z.number().optional(),
     int: z.boolean().default(false),
+    /**
+     * The closed set of values a `string` argument accepts, emitted as `z.enum([...])` in place
+     * of `z.string()`. Order is the author's and is kept: it is the order the schema lists them
+     * in. A `query` entry may translate each one through a `map` (`bitrise`'s build `status`,
+     * sent as a number the API defines).
+     */
+    values: z.array(z.string().min(1, "an enum value cannot be empty")).min(1).optional(),
   })
+  .refine((a) => a.values === undefined || a.type === "string", {
+    message: '"values" is only valid on a "string" argument — it emits z.enum([...])',
+  })
+  .refine((a) => a.values === undefined || (a.min === undefined && a.max === undefined), {
+    message: '"min"/"max" cannot combine with "values" — z.enum([...]) has no length bounds',
+  })
+  .refine((a) => a.values === undefined || new Set(a.values).size === a.values.length, {
+    message: '"values" lists a value twice',
+  })
+  .refine(
+    (a) =>
+      a.values === undefined || a.default === undefined || a.values.includes(String(a.default)),
+    {
+      message:
+        'a "default" must be one of "values" — z.enum([...]) would reject it, and the hoist ' +
+        "would send a value the schema never accepts",
+    },
+  )
   .refine((a) => !(a.type === "boolean" && a.default !== undefined), {
     message: 'a boolean argument cannot declare "default" — the generated hoist ignores it',
   })
@@ -711,6 +736,13 @@ export const QueryParamSchema = z.strictObject({
   name: z.string().min(1),
   arg: z.string().min(1),
   omitWhen: z.enum(["absent", "empty"]).optional(),
+  /**
+   * Translates the argument's value before it is sent: each of the argument's `values` to what
+   * the API expects in its place. Emitted as a lookup on an object literal,
+   * `String({ "not-finished": 0, … }[p.status])`, so it declares no name. Its keys must be
+   * exactly the argument's `values` — a missing key sends `"undefined"`, an extra one is dead.
+   */
+  map: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
 });
 
 export type QueryParam = z.infer<typeof QueryParamSchema>;
@@ -740,6 +772,17 @@ export const PathWhenSchema = z.strictObject({
     "the fetch helper's path argument template literal",
     "path-template",
   ),
+  /**
+   * This guard's own query string, with the same rules as the tool's `query`. The tool's `query`
+   * belongs to the fallthrough `path` alone and is never added to a guard: `bitrise_list` sends
+   * `status` to the builds endpoint and not to `/me/apps`, and a shared query would send it to
+   * both. GET tools only — a write's default body excludes query args, and which ones would then
+   * depend on the branch taken.
+   */
+  query: z
+    .array(QueryParamSchema)
+    .min(1, "a guard's query must declare at least one parameter")
+    .optional(),
 });
 
 export type PathWhen = z.infer<typeof PathWhenSchema>;
@@ -765,10 +808,7 @@ type AddQueryIssue = (issue: QueryIssue) => void;
  * inferred zod output so it does not have to name a type zod builds; every field it
  * reads is listed.
  */
-function checkPathWhenShape(
-  t: { pathWhen?: unknown; impl: string; query?: unknown },
-  add: AddQueryIssue,
-): boolean {
+function checkPathWhenShape(t: { pathWhen?: unknown; impl: string }, add: AddQueryIssue): boolean {
   if (t.pathWhen === undefined) return false;
   let invalid = false;
   if (t.impl === "stub" || t.impl === "search") {
@@ -779,16 +819,6 @@ function checkPathWhenShape(
         t.impl === "stub"
           ? '"pathWhen" is not valid on a "stub" tool — a stub issues no request to select a path for'
           : '"pathWhen" is not valid on a "search" tool — its path is the endpoint its rows come from',
-    });
-  }
-  if (t.query !== undefined) {
-    invalid = true;
-    add({
-      path: ["pathWhen"],
-      message:
-        '"pathWhen" and "query" cannot be combined: both decide the request line, and no ' +
-        "corpus connector needs both. Refused in full rather than only for guarded query " +
-        "entries, because a rule can be loosened later and cannot be tightened.",
     });
   }
   return invalid;
@@ -831,22 +861,31 @@ function omitWhenViolations(arg: z.infer<typeof ArgSchema>): string[] {
   return violations;
 }
 
-/** The two rules that read one query entry against the arg it names. */
+/**
+ * The rules that read one query entry against the arg it names. `at` is where the entry sits —
+ * `["query", i]` for the tool's own query, `["pathWhen", g, "query", i]` for a guard's — so one
+ * set of rules serves both and every issue points at the entry it is about.
+ */
 function checkQueryEntryArg(
   q: QueryParam,
   arg: z.infer<typeof ArgSchema>,
-  i: number,
+  at: readonly (string | number)[],
   add: AddQueryIssue,
 ): void {
+  checkQueryMap(q, arg, at, add);
   // Comparing a number or boolean to "" is TS2367 in the generated package, and passing
-  // that comparison's operand to `set` is TS2345 — compiled to confirm, not assumed.
-  if (q.omitWhen === "empty" && arg.type !== "string") {
+  // that comparison's operand to `set` is TS2345 — compiled to confirm, not assumed. The same
+  // TS2367 holds for an enum whose `values` do not include "": the comparison has no overlap.
+  if (q.omitWhen === "empty" && (arg.type !== "string" || arg.values !== undefined)) {
     add({
-      path: ["query", i, "omitWhen"],
+      path: [...at, "omitWhen"],
       message:
         `"query" entry ${JSON.stringify(q.name)} sets omitWhen: "empty", but arg ` +
-        `${JSON.stringify(q.arg)} declares type ${JSON.stringify(arg.type)} — comparing ` +
-        `a ${arg.type} to "" does not typecheck`,
+        (arg.values === undefined
+          ? `${JSON.stringify(q.arg)} declares type ${JSON.stringify(arg.type)} — comparing ` +
+            `a ${arg.type} to "" does not typecheck`
+          : `${JSON.stringify(q.arg)} declares "values", none of which is "" — the comparison ` +
+            'does not typecheck. Use omitWhen: "absent"'),
     });
   }
 
@@ -865,7 +904,7 @@ function checkQueryEntryArg(
     // built or the request is inspected — this rejection is what makes it visible here.
     if (canOmitQueryValue(arg)) {
       add({
-        path: ["query", i, "omitWhen"],
+        path: [...at, "omitWhen"],
         message:
           `"query" entry ${JSON.stringify(q.name)} names arg ${JSON.stringify(q.arg)}, ` +
           'which can be undefined ("optional": true, no "default", not type "boolean") ' +
@@ -876,13 +915,142 @@ function checkQueryEntryArg(
   } else if (!canOmitQueryValue(arg)) {
     const violations = omitWhenViolations(arg).join(" and ");
     add({
-      path: ["query", i, "omitWhen"],
+      path: [...at, "omitWhen"],
       message:
         `"query" entry ${JSON.stringify(q.name)} sets omitWhen, but arg ` +
         `${JSON.stringify(q.arg)} ${violations} — its value can never be ` +
         "undefined, so the guard can never omit the parameter",
     });
   }
+}
+
+/**
+ * A `map` translates exactly the argument's `values`: a key the argument cannot take is dead, and
+ * a value with no key would index the literal to `undefined` and send `"undefined"` — which
+ * compiles, since the lookup's type is the literal's.
+ */
+function checkQueryMap(
+  q: QueryParam,
+  arg: z.infer<typeof ArgSchema>,
+  at: readonly (string | number)[],
+  add: AddQueryIssue,
+): void {
+  if (q.map === undefined) return;
+  if (arg.values === undefined) {
+    add({
+      path: [...at, "map"],
+      message:
+        `"query" entry ${JSON.stringify(q.name)} declares "map", but arg ${JSON.stringify(q.arg)} ` +
+        'declares no "values" — a map translates a closed set, so the arg must declare it',
+    });
+    return;
+  }
+  const keys = Object.keys(q.map);
+  const missing = arg.values.filter((v) => !Object.hasOwn(q.map!, v));
+  const extra = keys.filter((k) => !arg.values!.includes(k));
+  if (missing.length === 0 && extra.length === 0) return;
+  const parts = [
+    ...(missing.length === 0
+      ? []
+      : [`has no key for ${missing.map((v) => JSON.stringify(v)).join(", ")}`]),
+    ...(extra.length === 0
+      ? []
+      : [`has keys the arg cannot take: ${extra.map((k) => JSON.stringify(k)).join(", ")}`]),
+  ];
+  add({
+    path: [...at, "map"],
+    message:
+      `"query" entry ${JSON.stringify(q.name)}'s "map" ${parts.join(" and ")} — its keys must be ` +
+      `exactly arg ${JSON.stringify(q.arg)}'s "values"`,
+  });
+}
+
+/**
+ * Every rule a `query` array is held to, wherever it sits. `at` is the array's own location;
+ * `absent` is set for a guard's query, whose own tested argument is `undefined` in that branch by
+ * construction and so cannot be sent.
+ */
+function checkQueryEntries(
+  query: readonly QueryParam[],
+  args: Readonly<Record<string, z.infer<typeof ArgSchema>>>,
+  at: readonly (string | number)[],
+  add: AddQueryIssue,
+  absent?: string,
+): void {
+  const seen = new Set<string>();
+  for (const [i, q] of query.entries()) {
+    // `q.arg in args` reaches inherited properties (`"toString"` would pass with an empty
+    // `args: {}`), and the renderer would then emit a reference to `Object.prototype`'s
+    // method instead of failing loudly. `Object.hasOwn` checks only args's own keys.
+    const declared = Object.hasOwn(args, q.arg);
+    if (!declared) {
+      add({
+        path: [...at, i, "arg"],
+        message: `"query" entry ${JSON.stringify(q.name)} names arg ${JSON.stringify(q.arg)}, which the tool does not declare`,
+      });
+    }
+    if (seen.has(q.name)) {
+      add({
+        path: [...at, i, "name"],
+        message: `"query" declares ${JSON.stringify(q.name)} twice — the second would silently win`,
+      });
+    }
+    seen.add(q.name);
+    if (q.arg === absent) {
+      add({
+        path: [...at, i, "arg"],
+        message:
+          `"query" entry ${JSON.stringify(q.name)} sends ${JSON.stringify(q.arg)}, the arg this ` +
+          "guard tests for absence — it is undefined on every request this guard makes",
+      });
+      continue;
+    }
+
+    // The checks in checkQueryEntryArg are skipped when the arg itself is undeclared — the
+    // "does not declare" issue above already covers that case, and `arg.type`/`arg.default`
+    // would have nothing real to report on.
+    if (!declared) continue;
+    checkQueryEntryArg(q, args[q.arg]!, [...at, i], add);
+  }
+}
+
+/**
+ * A guard's own `query`: the rules the tool's `query` is held to, plus the two its `path` must
+ * meet for any query (no `"?"`, a leading `"/"`), and GET only.
+ */
+function checkGuardQuery(
+  t: { method: string; args: Readonly<Record<string, z.infer<typeof ArgSchema>>> },
+  g: PathWhen,
+  i: number,
+  add: AddQueryIssue,
+): void {
+  if (g.query === undefined) return;
+  if (t.method !== "GET") {
+    add({
+      path: ["pathWhen", i, "query"],
+      message:
+        'a "pathWhen" guard may declare "query" only on a GET tool — a write\'s default body ' +
+        "leaves out its query args, and which ones would then depend on the branch taken",
+    });
+    return;
+  }
+  if (g.path.includes("?")) {
+    add({
+      path: ["pathWhen", i, "path"],
+      message:
+        `"pathWhen" guard ${String(i)} declares "query" and a "?" inside its "path" — both write ` +
+        'the query string; move the whole query string into its "query"',
+    });
+  }
+  if (!g.path.startsWith("/")) {
+    add({
+      path: ["pathWhen", i, "path"],
+      message:
+        `"pathWhen" guard ${String(i)} declares "query", so its "path" must begin with "/" ` +
+        `— got ${JSON.stringify(g.path)}`,
+    });
+  }
+  checkQueryEntries(g.query, t.args, ["pathWhen", i, "query"], add, g.absent);
 }
 
 /** The four per-tool write-safety field names; `writeScope` is the connector's. */
@@ -1286,6 +1454,7 @@ export const ToolSchema = z
         return;
       }
       guarded.add(g.absent);
+      checkGuardQuery(t, g, i, add);
 
       // POSITIONAL, not global. Guard i may reference any arg EXCEPT the one it tests: reaching
       // guard i means every earlier guard's test was false, so those args are non-undefined here.
@@ -1308,33 +1477,7 @@ export const ToolSchema = z
     if (t.query === undefined) return;
 
     checkQueryPathPrefix(t.name, t.path, add);
-
-    const seen = new Set<string>();
-    for (const [i, q] of t.query.entries()) {
-      // `q.arg in t.args` reaches inherited properties (`"toString"` would pass with an empty
-      // `args: {}`), and the renderer would then emit a reference to `Object.prototype`'s
-      // method instead of failing loudly. `Object.hasOwn` checks only t.args's own keys.
-      const declared = Object.hasOwn(t.args, q.arg);
-      if (!declared) {
-        add({
-          path: ["query", i, "arg"],
-          message: `"query" entry ${JSON.stringify(q.name)} names arg ${JSON.stringify(q.arg)}, which the tool does not declare`,
-        });
-      }
-      if (seen.has(q.name)) {
-        add({
-          path: ["query", i, "name"],
-          message: `"query" declares ${JSON.stringify(q.name)} twice — the second would silently win`,
-        });
-      }
-      seen.add(q.name);
-
-      // The checks in checkQueryEntryArg are skipped when the arg itself is undeclared — the
-      // "does not declare" issue above already covers that case, and `arg.type`/`arg.default`
-      // would have nothing real to report on.
-      if (!declared) continue;
-      checkQueryEntryArg(q, t.args[q.arg]!, i, add);
-    }
+    checkQueryEntries(t.query, t.args, ["query"], add);
   });
 
 export const EnvSchema = z

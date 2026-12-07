@@ -508,7 +508,14 @@ type ToolLike = ConnectorSpec["tools"][number];
 type ArgSegment = Extract<PathSegment, { kind: "arg" }>;
 type EnvSegment = Extract<PathSegment, { kind: "env" }>;
 
-/** Only a hoisted argument declares a name of its own, so only a hoisted one is claimed. */
+/**
+ * Only a hoisted argument declares a name of its own, so only a hoisted one is claimed — and into
+ * the tool's OWN scope, not the connector's. `renderHoists` (src/emit/server/args.ts) declares each
+ * one inside its tool's handler, so two tools hoisting the same name never collide; a shared map
+ * refused that anyway, and `google-meet`'s fixture carried a `"local"` rename purely to dodge it.
+ * The scope passed in is a copy of the module scope, so a hoist is still checked against every
+ * module-scope name and RESERVED_IDENTIFIERS, and against the tool's other hoists.
+ */
 function claimHoistedArgs(seen: Map<string, string>, t: ToolLike): void {
   for (const [argName, arg] of Object.entries(t.args)) {
     const local = arg.local ?? argName;
@@ -557,15 +564,20 @@ function validateTools(seen: Map<string, string>, spec: ConnectorSpec): void {
     toolNames.add(t.name);
 
     // server.ts does `import { <export> } from "./search-filter.ts"`, so the filter export
-    // occupies server.ts's module scope too — not only search-filter.ts's.
+    // occupies server.ts's module scope too — not only search-filter.ts's. Claimed for EVERY tool
+    // before any tool's handler scope is checked below: a later tool's import is visible inside an
+    // earlier tool's handler.
     if (t.filter !== undefined) {
       claim(seen, t.filter.export, `the search filter for tool ${t.name}`);
     }
+  }
 
-    claimHoistedArgs(seen, t);
-    // After this tool's own filter export and hoisted args are claimed, so a collision with
-    // either of them is visible; before the next tool's, which are in a different scope.
-    checkRowsIdentifier(seen, t);
+  for (const t of spec.tools) {
+    // The handler's scope: the whole module scope, plus what this one handler declares.
+    const handlerScope = new Map(seen);
+    claimHoistedArgs(handlerScope, t);
+    // After this tool's hoisted args are claimed, so a collision with one of them is visible.
+    checkRowsIdentifier(handlerScope, t);
 
     if (t.path !== undefined) {
       validateToolPath(spec, t, t.path);

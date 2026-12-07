@@ -67,6 +67,13 @@ Each entry has three fields:
 - **`omitWhen`** (optional) — guards the `set` call with one of two predicates: `"absent"`
   tests `!== undefined`; `"empty"` adds `&& !== ""` and is valid only on a `string` arg.
   Omitted means the parameter is always sent, unconditionally.
+- **`map`** (optional) — for an argument declaring [`values`](#enum-arguments-values): what
+  the API is sent for each of them. `{ "successful": 1, "failed": 2 }` emits
+  `String({ successful: 1, failed: 2 }[p.status])`; the `String(...)` is written iff some value
+  is a number. Its keys must be exactly the argument's `values` — a missing key would send
+  `"undefined"`, an extra one could never be looked up — and `bitrise_list` is the fixture
+  that needs it (the Bitrise API takes a build status as an integer the tool should not make
+  the model know).
 
 **The value's wrap is type-driven, not guard-driven.** A `number` or `boolean` arg is wrapped
 in `String(...)` before it reaches `searchParams.set`; a `string` arg is passed bare. This holds
@@ -94,7 +101,9 @@ all — the hoist resolves it to a concrete value before the query line ever run
 - an entry whose `arg` does not name a key the tool's `args` declares.
 - two entries sharing the same `name` — the second would silently win at runtime.
 - `omitWhen: "empty"` on a non-`string` arg — comparing a `number` or `boolean` to `""` does
-  not typecheck in the generated package.
+  not typecheck in the generated package. Nor on an enum argument: none of its `values` is
+  `""`, so the second conjunct could never fire.
+- `map` on an argument with no `values`, or whose keys are not exactly those `values`.
 - `omitWhen` on an argument whose value can never be `undefined` at the point the guard would
   read it: not declared `"optional": true`, or declaring a `"default"`, or type `"boolean"`
   (every boolean argument is hoisted to a `"true"`/`"false"` const, never `undefined`). The
@@ -161,9 +170,6 @@ limitations](./ROADMAP.md#known-limitations) for the uncaught defect this leaves
 
 - `pathWhen` on a `"stub"` tool — a stub issues no request to select a path for.
 - `pathWhen` on a `"search"` tool — its path is the endpoint its rows come from.
-- `pathWhen` together with `query` — refused **in full**, not only for a guarded entry that also
-  has a `query` array: both decide the request line, no corpus connector needs both, and a rule
-  can be loosened later but never tightened.
 - `pathWhen` on a `"rest-kit"` connector — `makeRestToolRegistrar` takes one path expression per
   tool and has no seam for a guard ladder (zero of the twelve corpus connectors that branch on an
   optional argument use it). Use `"read-only-kit"` or `"hand-rolled"`.
@@ -180,6 +186,57 @@ limitations](./ROADMAP.md#known-limitations) for the uncaught defect this leaves
   the naive global version of this rule rejects `athena_list`, the shape this feature exists to
   reach.
 - an empty `pathWhen` array — omit the field entirely instead.
+
+### A guard's own `query`
+
+Each guard may carry a `query` array of its own, in exactly the shape of the tool's, and the
+tool's `query` then belongs to the **fallthrough `path` alone** — a guard sends only the
+parameters it lists. That is what lets one tool page two different endpoints:
+
+```jsonc
+"path": "/v0.1/apps/${arg.appSlug|enc}/builds",
+"query": [{ "name": "status", "arg": "status", "omitWhen": "absent", "map": { … } }],
+"pathWhen": [
+  {
+    "absent": "appSlug",
+    "path": "/v0.1/me/apps",
+    "query": [{ "name": "limit", "arg": "limit" }]
+  }
+]
+```
+
+Per-guard rather than shared, because the two endpoints rarely take the same parameters — the
+app list has no build status to filter by — and a shared list would send one where the API
+does not define it. A guard's query is emitted as the same `new URL` run, inside the guard's
+`if` block. Its entries are held to every rule the tool's are, and additionally refused:
+
+- on a tool whose `method` is not `GET` — a guard reads through the read helper.
+- when its own `arg` is the guard's `absent` argument — that argument is `undefined` whenever
+  the guard is taken.
+- when the guard's `path` contains `"?"` or does not begin with `"/"`, as for the tool's.
+
+## Enum arguments: `values`
+
+A `string` argument may declare `values`, the only strings it accepts. It is emitted as
+`z.enum([...])` in place of `z.string()`, so the model is told the choices in the tool's input
+schema rather than discovering them from an API error.
+
+```jsonc
+"status": {
+  "type": "string", "optional": true,
+  "values": ["not-finished", "successful", "failed", "aborted"]
+}
+```
+
+Paired with a query entry's [`map`](#conditional-query-parameters-query), it lets the tool accept
+words and send the API whatever it wants instead.
+
+**Rejected at parse time:** `values` on a non-`string` argument; an empty list, an empty
+member or a duplicate member; `values` beside `min` or `max` (`z.enum` has no length bounds,
+and every member's length is already fixed); and a `default` that is not one of the `values`.
+
+`--from-openapi` maps a parameter's `enum` to `values` when it passes those rules, and records a
+`TODO:` note naming the members when it does not.
 
 ## Writes: `method`, `effect` and `body`
 

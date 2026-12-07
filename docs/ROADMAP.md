@@ -331,14 +331,16 @@ them on one row.
       prediction, the measurement and why a one-bucket blocker report was the wrong evidence to
       predict from. Marked `[x]` on the constructs, which are complete; the raising half of this
       stage stays open on the `[~]` bullet below.
-- [ ] **Enum arguments, and the two other shapes `bitrise`'s ladders carry.** `bitrise_list` maps
-      a `z.enum` through a lookup table (`{ "not-finished": 0, … }`) into a `params` array, and
-      the construct does not exist in the spec language. Two smaller shapes sit alongside it and
-      are why `pathWhen` does not reach `bitrise` even setting the enum aside: `bitrise_list`'s
-      guard consequent holds *two* statements (its own `const limit` before the return), where
-      the emitter writes one; and `bitrise_get`'s fallthrough binds `const path = …` and passes
-      the binding, where the emitter inlines the path expression. Both tools stay `impl: "stub"`
-      in `fixtures/bitrise.spec.json`.
+- [x] **Enum arguments, and the guard-with-a-query shape `bitrise`'s ladders carry.** An
+      argument's `values` emits `z.enum`, a query entry's `map` emits the lookup table
+      (`String({ "not-finished": 0, … }[p.status])`), and a `pathWhen` guard may carry its own
+      `query` — each guard's, not one shared list, because the two endpoints take different
+      parameters. `bitrise_list` and `bitrise_get` are no longer stubs in
+      `fixtures/bitrise.spec.json`, and the deriver reads all three back (the round trip, plus
+      `test/derive/enum-map.test.ts`'s near-misses). What was matched is the *behaviour*: the
+      fixture is hand-written, so the emitted handler is this generator's shape — one `new URL`
+      run per guard — and not the real connector's `params` array or its bound `const path`.
+      `--from-openapi` now maps a string `enum` to `values` rather than noting it.
 - [ ] **CLI-backed connectors, and both sets now surface.** Nine connectors shell out instead of
       calling `fetch`, in two shapes that used to report very differently:
 
@@ -770,18 +772,17 @@ cost of closing each is named; none is proposed.**
   writes**, and one that would have to be optional — emitting the corpus's cache-forever shape
   by default would remove a correctness property from every connector this tool generates.
 
-#### Three follow-ups, all deliberately not built here
+#### Three follow-ups, deliberately not built with the work that found them
 
-- **The recovered rest-kit `title` should be reported per run, like `$effectAmbiguity`.** The
-  limitation itself is recorded below under *A recovered rest-kit `title` is verified against
-  only one of its two consumers*; what is missing is the per-run note. `src/derive/index.ts`
-  has the exact precedent — `$effectAmbiguity` reports an attribution that is byte-identical
-  but not forced, on the stated grounds that semantically wrong is a real cost even when
-  byte-identical — and the `title` case is stronger, because the recovered value is byte-*visible*
-  and byte-*wrong* in a file the deriver never sees. Start from `$effectAmbiguity` rather than
-  rediscovering the shape. Deferred because widening `Derivation` is a contract change across
-  three consumers (`src/derive/from-connector.ts`, `scripts/_lib/reach.ts`,
-  `test/derive/round-trip.test.ts`).
+- **Closed 2026-12-07: the recovered `title` is confirmed or reported per run.** Went further than
+  the note this bullet asked for. `deriveSpec` now reads `README.md`'s `# <title> Connector`
+  heading (`withReadmeTitle`, `src/derive/index.ts`) and adopts it when it is the recovered title up
+  to the identifier stripping, so every identifier is unchanged by construction and the README is
+  reproduced; `google-meet` left `PARTIAL_ROUND_TRIP` for the full round trip. When no heading
+  confirms it, `Derivation` carries `$titleUnconfirmed` beside `$effectAmbiguity`, and
+  `--from-connector` prints it as a note. Applies to every style, not only rest-kit: the servers
+  target's `register<X>Tools` and the search filter's type alias are recovered from identifiers too.
+  `scripts/_lib/reach.ts`, the third consumer this bullet named, had already been retired.
 - **The `derive → emit` layering, and the rule that keeps it safe.** `parsePathTemplate` now
   lives in `src/spec.ts`, not `src/emit/server/path-template.ts`, so `src/derive/server/body.ts`
   imports the spec language rather than the emitter. The rule that placement encodes:
@@ -791,18 +792,13 @@ cost of closing each is named; none is proposed.**
   `body` that is byte-identical, invisible to the since-retired `diff:golden`, to the round trip and to every
   other gate, while one that over-parses throws. Comparing *rendered* text against observed
   source is the opposite: it would let a renderer bug agree with itself and disappear.
-- **The property *shorthand* spelling is not pinned the way the key spelling now is.** The key
-  spelling was made structural: `objectProps` is module-private in `src/derive/read.ts`, and the
-  only exported readings are `bareKeyedProps` and `quoteMinimalProps`, so a recognizer cannot
-  obtain an unjudged key. Shorthand-ness has no such treatment. `isRestReturnStatement`
-  (`src/derive/server/fetch-helper.ts`) accepts the longhand `{ json: json }` where the emitter
-  writes the shorthand `{ json, text }` — the same wrong-claim shape, since the recovered fields
-  are identical and re-emission differs. Both the precedent and the accessor already exist:
-  `src/derive/server/body.ts`'s `bodyPairs` pins shorthand-ness through `isShorthandProperty`
-  for exactly this reason. Deferred rather than folded into the key sweep because it is a
-  different predicate over a different call-site set, and the sweep that settled the keys was
-  scoped to the keys. Whoever takes it should sweep `isShorthandProperty`'s absence the same way
-  the key sweep swept `objectProps`', rather than fixing the one site named here.
+- **Closed 2026-12-07: the property *shorthand* spelling is now pinned the way the key spelling
+  is.** `objectProps` (`src/derive/read.ts`) refuses any property whose value is the identifier its
+  key names unless it is written shorthand, so both exported readings inherit the pin and no
+  recognizer can skip it — `isRestReturnStatement`'s `{ json: json }` included. Unconditional,
+  because the emitter has no position that writes the longhand: every fixture emitted for both
+  targets carried 61 same-named values, all shorthand. Kept here rather than deleted, because the
+  key sweep and this one are the same argument and the next reader should find both.
 
 **Content no spec field can derive.**
 
@@ -824,8 +820,8 @@ alone.
 - **Conditional query parameters, the remaining gaps.** The construct itself — `query` plus
   `omitWhen` — now exists; the gaps are narrower now. An **inlined default**: real connectors
   write `p.pageSize ?? 50` at the call site, but a `default`-bearing arg is always hoisted to a
-  named const above the handler (`isHoisted` in `src/emit/server/args.ts`), so `google-meet`'s
-  `pageSize`/`searchPageSize` differ from the real file on that one line even though the
+  named const at the top of the handler (`isHoisted` in `src/emit/server/args.ts`), so
+  `google-meet`'s two `pageSize` consts differ from the real file on that one line even though the
   request they build is identical. **Repeating, multi-value parameters** — `gmail` sends
   `labelIds` and `metadataHeaders` more than once via `searchParams.append`, and `pagerduty`
   does the same with `statuses[]` — are out of scope; `query` models one value per name. **A
@@ -878,13 +874,13 @@ alone.
   URL-doubling divergence recorded above under *An upstream defect this generator deliberately does
   not reproduce* — a deliberate refusal to reproduce a defect, untouched by this work and not
   proposed for closing. Closing the scheme gap would not move its tier or its file count.
-- **A validator over-rejection in hoisted-argument-local uniqueness.** `src/validate.ts`
-  claims every tool's hoisted argument locals into one map shared across the whole connector,
-  but each is emitted inside its own tool's arrow function (`renderHoists`), so two tools
-  declaring the same defaulted arg name can never actually collide in the generated file — the
-  spec is rejected anyway. `fixtures/google-meet.spec.json` carries `"local":
-  "searchPageSize"` purely to work around this. Pre-existing, not introduced by this stage,
-  and not fixed here.
+- **Closed 2026-12-07: hoisted argument locals are checked per tool.** `src/validate.ts` used to
+  claim every tool's hoisted locals into one connector-wide map, though `renderHoists` declares
+  each inside its own tool's handler, so two tools sharing a defaulted arg name were refused for a
+  collision that could not happen. Each tool's hoists are now checked against a copy of the module
+  scope (every module-scope name and filter export, claimed first), so a hoist still cannot shadow
+  a module-scope name or another hoist of the same tool. `google-meet`'s `"local":
+  "searchPageSize"` workaround is gone, and `acceptance` passes with both tools hoisting `pageSize`.
 - **An unguarded optional argument interpolated into a path emits a package that does not
   typecheck.** An arg with `"optional": true` and no `"default"` is `string | undefined` in the
   emitted `z.object`, and `renderPath`'s `|enc` mode wraps it in `encodeURIComponent`, which
@@ -935,11 +931,8 @@ alone.
   above) — so this costs no reach today; it is recorded because
   the emitter can write something the deriver will not read, which is the asymmetry every other
   entry here exists to make visible.
-- **Enum arguments.** Mapping a `z.enum` through a lookup table. **Open Stage E work**, not a
-  permanent ceiling — the [Stage E bullet](#stage-e--the-corpus-tail-) names the connector that
-  needs it, and the two other shapes its handlers carry.
 - **Multi-file connectors.** The generator emits one source file; some connectors split their
-  tools into `src/tools.ts`. **Open Stage E work**, and the largest of the three: the
+  tools into `src/tools.ts`. **Open Stage E work**, and the larger of the two: the
   [Stage E bullet](#stage-e--the-corpus-tail-) carries the count, why `bun run reach` labels these
   `frame:tools-in-second-file` rather than as import blockers, and which stage of the deriver
   applies the label. Closing it is a spec-language gap *and* an emitter change, since the emitter
@@ -995,14 +988,13 @@ alone.
   here cannot do.
 - **Registrar and helper naming.** Derived by formula. A connector whose author picked a
   shorter name by hand will differ on that line.
-- **A recovered rest-kit `title` is verified against only one of its two consumers.** For
-  `style: "rest-kit"`, the deriver recovers `spec.title` by inverting the registrar name
-  `register<Title>Tool` and asserts the round trip reproduces the observed identifier
-  (`recognizeRestTitle` in `src/derive/index.ts`). `spec.title` has a second consumer
-  the deriver does not check — `src/emit/readme.ts` — and the sanitization is many-to-one, so a
-  recovered `title` that reproduces the registrar name can still regenerate a different
-  `README.md`. Bounded, not silent: the `all-identical` tier requires every emitted file to
-  match, so this downgrades such a connector to `server-identical` rather than passing falsely.
+- **A recovered `title` is only as exact as the README that confirms it.** The deriver recovers
+  `spec.title` from identifiers (`register<Title>Tool`, `register<Title>Tools`, the search filter's
+  type alias), and the sanitization behind every one of them is many-to-one. `README.md` is the one
+  consumer that writes it verbatim, so `withReadmeTitle` (`src/derive/index.ts`) reads its heading
+  to tell `Google Meet` from `GoogleMeet`. Without a README, or with a hand-written heading that is
+  not the same title up to that stripping, the identifier's spelling is kept and `--from-connector`
+  prints a note saying the title is unconfirmed — a wrong README, reported, never a wrong identifier.
 - **Wiring and tail idiom.** The emitter always writes the one-line registrar form
   (`const reg = createZodToolRegistrar(createRegisterSimpleTool(mcp));`) and a named transport
   const. Real connectors write two other forms, and `recognizeFrame`
@@ -1149,20 +1141,13 @@ per-shape matrix and the probes behind these.
   the label overstates what ships with it. The one exception is a `--standalone` write connector,
   whose draft carries the derived tools, `TODO:` placeholders in the write-safety fields and a note
   naming each of them.
-- **`--partial` does not reach a missing-file blocker.** `deriveFromDirectory` checks
-  `existsSync` on both inputs and returns before `options.partial` is ever read, so
-  `--from-connector <dir-missing-src/server.ts> --partial` exits 1 with the same blocker report a
-  non-partial run prints, while the identical flag against a directory that has both files but
-  blocks later exits 0 with a draft. Defensible — there is no source to draft a spec from — but
-  the asymmetry is easy to miss, since every other blocker in this module does downgrade to a
-  draft under `--partial`.
-- **A file that exists but cannot be read still throws raw.** `deriveFromDirectory` gates on
-  `existsSync`, then reads both files with `Bun.file(...).text()` unguarded. A path that exists
-  but isn't a readable file — permissions, or (verified) a directory sitting where
-  `src/server.ts` should be — throws Bun's own error message straight through `main`'s top-level
-  catch, printed as one line with none of `renderBlockers`'s formatting. `missing()`'s own
-  comment in that file claims "one report shape covers every failure"; this is the failure that
-  report shape doesn't cover.
+- **Closed 2026-12-07: a missing or unreadable input refuses under `--partial` too, and says so.**
+  `--partial` downgrades every other blocker to a draft because the draft carries what was
+  recovered; with `src/server.ts`, `src/tools.ts` or the manifest absent nothing was, so it exits 1
+  with the report. That was always the behaviour — what changed is that it is now chosen, pinned by
+  a test and stated in `docs/USAGE.md`. A path that exists but cannot be read (a directory where the
+  file should be, or no permission) no longer throws raw: it is an `unreadable-file:<path>` blocker
+  in the same report, the optional `src/search-filter.ts` included.
 
 **What `--from-openapi` cannot fill.**
 

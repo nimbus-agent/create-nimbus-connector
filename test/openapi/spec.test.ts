@@ -568,7 +568,7 @@ describe("the notes, which are the only record of what the generated tool does n
     const mapped = mapOperation(op, doc);
     if (!mapped.ok) throw new Error("the test operation was refused");
 
-    // Four notes, not one: the exclusive bound, the format, the slug rename and the enum. If any
+    // Four notes, not one: the exclusive bound, the format, and the slug rename (the enum is now carried as "values"). If any
     // of them were folded together, dropped or truncated, this equality is what fails.
     expect(mapped.mapped.notes.length).toBeGreaterThan(1);
     expect(mapped.mapped.notes).toContain(EXCLUSIVE_BOUND_NOTE);
@@ -785,23 +785,26 @@ describe("the assembled spec is a spec", () => {
     expect(parsed.tools[0]?.body).toEqual({ displayName: "display-name", archived: "archived" });
   });
 
-  // The backstop, and it is not decoration: `validateSpec` claims every hoisted argument's local
-  // into ONE module-scope map across all tools, so two operations that each declare a defaulted
-  // `limit` collide — a rule no single-operation mapper can see, and one this file would otherwise
-  // have to restate to catch.
+  // The backstop, and it is not decoration: `validateSpec` checks every hoisted argument's local
+  // against the module scope, so a defaulted parameter named after a module-scope name — here
+  // `authHeaders`, the env accessor this document's bearer auth produces — would shadow it inside
+  // its handler. A rule no single-operation mapper can see, and one this file would otherwise
+  // have to restate to catch. (It used to be two operations each declaring a defaulted `limit`,
+  // until hoisted locals were scoped per tool: that spec is valid now, and generates.)
   it("refuses rather than emitting a spec the generator's own identifier rules reject", () => {
-    const limit = {
-      name: "limit",
-      in: "query",
-      schema: { type: "integer", default: 20 },
-    };
     const refusals = mustRefuse({
-      "/widgets": { get: { operationId: "listWidgets", parameters: [limit] } },
-      "/gadgets": { get: { operationId: "listGadgets", parameters: [limit] } },
+      "/widgets": {
+        get: {
+          operationId: "listWidgets",
+          parameters: [
+            { name: "authHeaders", in: "query", schema: { type: "string", default: "x" } },
+          ],
+        },
+      },
     });
     expect(kindsOf(refusals)).toEqual(["spec-rejected"]);
     expect(detailOf(refusals, "spec-rejected")).toContain("Identifier collision");
-    expect(detailOf(refusals, "spec-rejected")).toContain("limit");
+    expect(detailOf(refusals, "spec-rejected")).toContain("authHeaders");
   });
 });
 
