@@ -48,8 +48,9 @@ import { displayPath } from "../../src/types.ts";
  * base `recognizeRestFetchHelper` recovered independently; and it pins the staticPathStyle
  * abstention, since its `discord_guild_list` path is fully static and votes "quoted" — a query
  * tool voting "template" beside it would make `voteStaticPathStyle` block a connector this
- * generator emits correctly. `google-meet` is the same unblocking, one file short of a full
- * round trip; see PARTIAL_ROUND_TRIP. `BasePrefix`'s LITERAL form has no fixture — both of these
+ * generator emits correctly. `google-meet` is the same unblocking, and the one fixture whose
+ * `title` ("Google Meet") does not survive into any identifier — it closes the round trip only
+ * because deriveSpec reads README.md's heading (`withReadmeTitle`). `BasePrefix`'s LITERAL form has no fixture — both of these
  * hoist their base — and is proved instead by test/derive/query.test.ts, against this
  * repository's own emitter output.
  *
@@ -203,6 +204,7 @@ const ROUND_TRIP = [
   "zzwriteonly",
   "zzwriterest",
   "zzwrite",
+  "google-meet",
 ];
 
 /**
@@ -221,10 +223,11 @@ const ROUND_TRIP = [
  * `displayName` or the README's own License section moves the same file, and this entry would
  * absorb it and still report green.
  *
- * `google-meet` — README.md, from `title`. Why is docs/ROADMAP.md's *Known limitations* entry
- * "A recovered rest-kit `title` is verified against only one of its two consumers", including
- * the tier consequence. Not restated here: this docstring has gone stale three times, and two
- * copies of one explanation is how that happens.
+ * Empty since 2026-12-07, when its last entry closed: `google-meet`'s README.md moved with a
+ * `title` the deriver recovered from identifiers alone, until deriveSpec learned to read the
+ * README's heading. Kept rather than removed, unlike the retired blocked list: it is the documented
+ * home (docs/GOVERNANCE.md, the add-fixture skill) for the next fixture that derives but moves a
+ * file, and the "accounts for every fixture" test below still reads it.
  */
 type PartialGap = {
   reason: string;
@@ -241,13 +244,7 @@ type PartialGap = {
   ) => Record<string, unknown>;
 };
 
-const PARTIAL_ROUND_TRIP: Record<string, PartialGap> = {
-  "google-meet": {
-    reason: 'title "Google Meet" survives into src/server.ts only with its space stripped',
-    files: ["README.md"],
-    unrecovered: (spec) => ({ title: spec.title }),
-  },
-};
+const PARTIAL_ROUND_TRIP: Record<string, PartialGap> = {};
 
 /**
  * There is no list of fixtures that must BLOCK. There was one, pinned to each entry's measured
@@ -326,6 +323,7 @@ function checkReEmission(name: string, gap?: PartialGap): void {
     manifest,
     filter: files.get("src/search-filter.ts"),
     tools: files.get("src/tools.ts"),
+    readme: files.get("README.md"),
   });
   if (!derivation.ok) {
     throw new Error(`${name} did not derive: ${derivation.blockers.map((b) => b.kind).join(", ")}`);

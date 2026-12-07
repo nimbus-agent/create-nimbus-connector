@@ -291,7 +291,9 @@ hand. The one exception is an input that is missing or cannot be read
 (`missing-file:…`, `unreadable-file:…`): there is no source to draft from, so `--partial` still
 exits non-zero with the report. Either way, watch stderr: an `effect` (`read`/`write`/`delete`) that could not be pinned to
 one tool is printed as a note asking you to confirm it, because the manifest's `hitlRequired` set
-alone does not always say which tool earned it.
+alone does not always say which tool earned it. So is a `title` that `README.md`'s
+`# <title> Connector` heading did not confirm: everywhere else the title appears with spaces and
+punctuation stripped, so `Google Meet` reads back as `GoogleMeet` unless the README says otherwise.
 
 **A `--standalone` write connector does not read back whole.** Standalone output does not emit
 the write-safety fields (`writeScope` and each write tool's `mutates`, `recoverable`, `scopeTarget`
