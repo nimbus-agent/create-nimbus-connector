@@ -57,6 +57,12 @@ export type SourceFiles = {
    * sets it holds both from the same read.
    */
   serverStatements?: AstNode[];
+  /**
+   * `README.md`, read for one thing: the `# <title> Connector` heading `emitReadme` writes, which
+   * is the only place `title` reaches the output verbatim — see `withReadmeTitle`. Optional, and
+   * never a blocker when absent: no recognizer depends on it.
+   */
+  readme?: string;
 };
 
 /**
@@ -76,7 +82,17 @@ function isSearchTool(t: ToolFields | SearchToolFields): t is SearchToolFields {
 }
 
 export type Derivation =
-  | { ok: true; spec: Record<string, unknown>; $effectAmbiguity?: string[] }
+  | {
+      ok: true;
+      spec: Record<string, unknown>;
+      $effectAmbiguity?: string[];
+      /**
+       * The title the spec resolves to, when nothing verbatim confirmed it — see
+       * `withReadmeTitle`. A sibling of `spec`, never inside it, for `$effectAmbiguity`'s reason:
+       * `ConnectorSpecSchema` is strict, and the round trip parses `spec` unconditionally.
+       */
+      $titleUnconfirmed?: string;
+    }
   | { ok: false; blockers: Blocker[] };
 
 function blocked(kind: string, detail: string): Derivation {
@@ -1225,6 +1241,50 @@ export function targetOf(statements: readonly AstNode[]): "servers" | "standalon
  * counted rather than thrown.
  */
 export function deriveSpec(files: SourceFiles): Derivation {
+  return withReadmeTitle(deriveFromSources(files), files.readme);
+}
+
+/** The `# <title> Connector` heading both of `emitReadme`'s templates open with. */
+const README_HEADING = /^# (.+) Connector\r?\n/;
+
+/**
+ * Every title recognizer recovers `title` from an IDENTIFIER — `register<X>Tool`,
+ * `register<X>Tools`, `<X>SearchMatchOptions` — and every one of those is `titleIdentifier(title)`,
+ * which strips everything but `[A-Za-z0-9]`. That is many-to-one: "Google Meet" and "GoogleMeet"
+ * write the same identifiers. Its one consumer that writes `title` verbatim is `README.md`, so a
+ * recovered title can reproduce every identifier and still regenerate a different README — what
+ * kept `google-meet` out of the full round trip.
+ *
+ * So the README's heading is read, and adopted only when it is the same title up to exactly that
+ * stripping: then every identifier is unchanged by construction, and the README is reproduced.
+ * Anything else — no README, a hand-written heading, one whose identifier differs — leaves the
+ * derived title alone and reports it as unconfirmed, the `$effectAmbiguity` precedent: a value
+ * that may regenerate the wrong bytes in a file the deriver otherwise never reads is worth a note,
+ * not a blocker.
+ */
+function withReadmeTitle(derivation: Derivation, readme: string | undefined): Derivation {
+  if (!derivation.ok) return derivation;
+  const spec = derivation.spec;
+  const name = spec["name"] as string;
+  const derived = spec["title"] as string | undefined;
+  const current = derived ?? capitalize(name);
+  const heading = readme === undefined ? undefined : README_HEADING.exec(readme)?.[1];
+  if (heading === current) return derivation;
+  if (heading === undefined || titleIdentifier(heading) !== titleIdentifier(current)) {
+    return { ...derivation, $titleUnconfirmed: current };
+  }
+  // The heading is the title: in place when the spec already states one, otherwise right after
+  // `name`, where a hand-written spec puts it — the printed spec's key order is what a reader sees.
+  const entries = Object.entries(spec).filter(([k]) => k !== "title");
+  const at =
+    derived === undefined
+      ? entries.findIndex(([k]) => k === "name") + 1
+      : Object.keys(spec).indexOf("title");
+  entries.splice(at, 0, ["title", heading]);
+  return { ...derivation, spec: Object.fromEntries(entries) };
+}
+
+function deriveFromSources(files: SourceFiles): Derivation {
   let manifest: ManifestFields;
   try {
     manifest = deriveManifest(files.manifest);

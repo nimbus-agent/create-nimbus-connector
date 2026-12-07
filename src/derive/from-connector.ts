@@ -22,6 +22,29 @@ function missing(path: string): Blocker {
 }
 
 /**
+ * An input that EXISTS but cannot be read — a directory where the file should be, or no read
+ * permission. `existsSync` says yes to both, so without this the read threw the runtime's own
+ * error straight through main's top-level catch, the one failure the report shape did not cover.
+ */
+function unreadable(path: string, err: unknown): Blocker {
+  const reason = err instanceof Error ? err.message : String(err);
+  return {
+    kind: `unreadable-file:${path}`,
+    detail: `${path} could not be read: ${reason}`,
+    line: 0,
+  };
+}
+
+/** `relative` read from `dir` as text, or the blocker that names why it could not be. */
+async function readInput(dir: string, relative: string): Promise<string | Blocker> {
+  try {
+    return await Bun.file(join(dir, ...relative.split("/"))).text();
+  } catch (err) {
+    return unreadable(relative, err);
+  }
+}
+
+/**
  * The note shown for one effect assigned to more than one tool. A named top-level function
  * rather than an inline `.map()` callback so it can be unit-tested directly: no fixture in this
  * repo's corpus derives with an ambiguous effect. The three write fixtures all round-trip
@@ -33,6 +56,19 @@ export function ambiguityNote(effect: string): string {
   return (
     `more than one tool was assigned effect "${effect}". The emitted manifest is correct ` +
     "either way, but at most one of them may actually be one — confirm each before generating."
+  );
+}
+
+/**
+ * The note shown when README.md did not confirm the title (deriveSpec's `withReadmeTitle`).
+ * Every other place a title reaches is an identifier with everything but `[A-Za-z0-9]` stripped,
+ * so "Google Meet" and "GoogleMeet" read back alike — and the README is where the difference shows.
+ */
+export function titleNote(title: string): string {
+  return (
+    `the title resolves to "${title}", read back from identifiers that drop spaces and ` +
+    "punctuation, and README.md's heading did not confirm it. The regenerated README opens " +
+    `"# ${title} Connector" — set "title" by hand if the original differs.`
   );
 }
 
@@ -166,7 +202,13 @@ function rejectedByValidate(spec: Record<string, unknown>): Blocker | undefined 
 
 type ConnectorTarget = "servers" | "standalone";
 
-/** What `deriveSpec` reads, or the missing file that stops the read before it starts. */
+/**
+ * What `deriveSpec` reads, or the missing or unreadable file that stops the read before it starts.
+ *
+ * **Refused under `--partial` too, deliberately.** Every other blocker downgrades to a draft there,
+ * because the draft carries what was recovered; with an input absent or unreadable nothing was,
+ * and an exit-0 draft holding only the marker key would read as progress.
+ */
 type ConnectorSources =
   | { ok: true; target: ConnectorTarget; files: Parameters<typeof deriveSpec>[0] }
   | { ok: false; blockers: readonly Blocker[] };
@@ -176,18 +218,35 @@ async function readConnectorSources(dir: string): Promise<ConnectorSources> {
   const serverPath = join(dir, "src", "server.ts");
   const manifestPath = join(dir, "nimbus.extension.json");
   const filterPath = join(dir, "src", "search-filter.ts");
+  const readmePath = join(dir, "README.md");
   const absent = [
     ...(existsSync(serverPath) ? [] : [missing("src/server.ts")]),
     ...(existsSync(manifestPath) ? [] : [missing("nimbus.extension.json")]),
   ];
   if (absent.length > 0) return { ok: false, blockers: absent };
 
-  const server = await Bun.file(serverPath).text();
-  const manifest = await Bun.file(manifestPath).text();
+  const serverRead = await readInput(dir, "src/server.ts");
+  const manifestRead = await readInput(dir, "nimbus.extension.json");
   // Optional, unlike the two above: a connector with no search tool never has this file, and
   // that is not by itself a blocker — deriveSpec is what decides whether its absence matters
-  // (a recognized search tool with no filter file IS one; see deriveSharedStyleSpec).
-  const filter = existsSync(filterPath) ? await Bun.file(filterPath).text() : undefined;
+  // (a recognized search tool with no filter file IS one; see deriveSharedStyleSpec). One that is
+  // PRESENT but unreadable is a blocker all the same: treating it as absent would derive a spec
+  // that silently drops the filter.
+  const filterRead = existsSync(filterPath)
+    ? await readInput(dir, "src/search-filter.ts")
+    : undefined;
+  // Optional too, and read only for its title heading (deriveSpec's `withReadmeTitle`); absent,
+  // the derived title is reported as unconfirmed. Present but unreadable is a blocker, for the
+  // filter's reason: present is not absent.
+  const readmeRead = existsSync(readmePath) ? await readInput(dir, "README.md") : undefined;
+  const unread = [serverRead, manifestRead, filterRead, readmeRead].filter(
+    (r): r is Blocker => r !== undefined && typeof r !== "string",
+  );
+  if (unread.length > 0) return { ok: false, blockers: unread };
+  const server = serverRead as string;
+  const manifest = manifestRead as string;
+  const filter = filterRead as string | undefined;
+  const readme = readmeRead as string | undefined;
   // The target is a generate() option rather than a spec field, so it is reported separately.
   // Decided by `targetOf`, as deriveSpec routes. An unparseable server is reported by deriveSpec
   // as a parse error; until then it is taken as the default target, which needs tools.ts.
@@ -205,7 +264,11 @@ async function readConnectorSources(dir: string): Promise<ConnectorSources> {
   if (target === "servers" && !existsSync(toolsPath)) {
     return { ok: false, blockers: [missing("src/tools.ts")] };
   }
-  const tools = target === "servers" ? await Bun.file(toolsPath).text() : undefined;
+  const toolsRead = target === "servers" ? await readInput(dir, "src/tools.ts") : undefined;
+  if (toolsRead !== undefined && typeof toolsRead !== "string") {
+    return { ok: false, blockers: [toolsRead] };
+  }
+  const tools = toolsRead;
   return {
     ok: true,
     target,
@@ -214,6 +277,7 @@ async function readConnectorSources(dir: string): Promise<ConnectorSources> {
       manifest,
       filter,
       tools,
+      readme,
       ...(serverStatements === undefined ? {} : { serverStatements }),
     },
   };
@@ -275,11 +339,15 @@ export async function deriveFromDirectory(
   // parseSpec(derivation.spec) unconditionally, so a key nested inside `spec` would throw on
   // every ambiguous derivation. It is absent entirely when there is no ambiguity.
   const ambiguous = derivation.$effectAmbiguity ?? [];
+  const unconfirmed = derivation.$titleUnconfirmed;
   return {
     ok: true,
     spec: derivation.spec,
     target,
-    notes: ambiguous.map(ambiguityNote),
+    notes: [
+      ...ambiguous.map(ambiguityNote),
+      ...(unconfirmed === undefined ? [] : [titleNote(unconfirmed)]),
+    ],
   };
 }
 
