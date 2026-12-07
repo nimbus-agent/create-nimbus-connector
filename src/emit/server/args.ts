@@ -17,7 +17,8 @@ export function hoistedLocals(args: Args): Map<string, string> {
 }
 
 function renderOne(a: Arg): string {
-  let s = `z.${a.type}()`;
+  // `values` replaces the base call, never decorates it: the schema refuses min/max beside it.
+  let s = a.values === undefined ? `z.${a.type}()` : `z.enum(${JSON.stringify(a.values)})`;
   if (a.type === "number" && a.int) s += ".int()";
   if (a.min !== undefined) s += `.min(${a.min})`;
   if (a.max !== undefined) s += `.max(${a.max})`;

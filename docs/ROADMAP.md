@@ -331,14 +331,16 @@ them on one row.
       prediction, the measurement and why a one-bucket blocker report was the wrong evidence to
       predict from. Marked `[x]` on the constructs, which are complete; the raising half of this
       stage stays open on the `[~]` bullet below.
-- [ ] **Enum arguments, and the two other shapes `bitrise`'s ladders carry.** `bitrise_list` maps
-      a `z.enum` through a lookup table (`{ "not-finished": 0, … }`) into a `params` array, and
-      the construct does not exist in the spec language. Two smaller shapes sit alongside it and
-      are why `pathWhen` does not reach `bitrise` even setting the enum aside: `bitrise_list`'s
-      guard consequent holds *two* statements (its own `const limit` before the return), where
-      the emitter writes one; and `bitrise_get`'s fallthrough binds `const path = …` and passes
-      the binding, where the emitter inlines the path expression. Both tools stay `impl: "stub"`
-      in `fixtures/bitrise.spec.json`.
+- [x] **Enum arguments, and the guard-with-a-query shape `bitrise`'s ladders carry.** An
+      argument's `values` emits `z.enum`, a query entry's `map` emits the lookup table
+      (`String({ "not-finished": 0, … }[p.status])`), and a `pathWhen` guard may carry its own
+      `query` — each guard's, not one shared list, because the two endpoints take different
+      parameters. `bitrise_list` and `bitrise_get` are no longer stubs in
+      `fixtures/bitrise.spec.json`, and the deriver reads all three back (the round trip, plus
+      `test/derive/enum-map.test.ts`'s near-misses). What was matched is the *behaviour*: the
+      fixture is hand-written, so the emitted handler is this generator's shape — one `new URL`
+      run per guard — and not the real connector's `params` array or its bound `const path`.
+      `--from-openapi` now maps a string `enum` to `values` rather than noting it.
 - [ ] **CLI-backed connectors, and both sets now surface.** Nine connectors shell out instead of
       calling `fetch`, in two shapes that used to report very differently:
 
@@ -930,11 +932,8 @@ alone.
   above) — so this costs no reach today; it is recorded because
   the emitter can write something the deriver will not read, which is the asymmetry every other
   entry here exists to make visible.
-- **Enum arguments.** Mapping a `z.enum` through a lookup table. **Open Stage E work**, not a
-  permanent ceiling — the [Stage E bullet](#stage-e--the-corpus-tail-) names the connector that
-  needs it, and the two other shapes its handlers carry.
 - **Multi-file connectors.** The generator emits one source file; some connectors split their
-  tools into `src/tools.ts`. **Open Stage E work**, and the largest of the three: the
+  tools into `src/tools.ts`. **Open Stage E work**, and the larger of the two: the
   [Stage E bullet](#stage-e--the-corpus-tail-) carries the count, why `bun run reach` labels these
   `frame:tools-in-second-file` rather than as import blockers, and which stage of the deriver
   applies the label. Closing it is a spec-language gap *and* an emitter change, since the emitter

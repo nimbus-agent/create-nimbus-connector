@@ -186,6 +186,15 @@ function parseFlags(argv: readonly string[]): CliOptions {
         break;
       default:
         if (a.startsWith("--")) throw new Error(unknownFlagMessage(a));
+        // A single-field conflict, so it lives here rather than in assertFlagCombination — the
+        // same shape as parseSdkArgs' refusal of a second SDK root. Last-wins would silently
+        // generate the wrong connector.
+        if (opts.name !== undefined) {
+          throw new Error(
+            `The connector name was given twice: "${opts.name}" and "${a}" — pass one ` +
+              `(for example "${opts.name}-${a}").`,
+          );
+        }
         opts.name = a;
     }
   }

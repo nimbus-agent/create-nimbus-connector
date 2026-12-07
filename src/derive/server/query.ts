@@ -10,10 +10,13 @@ import {
   identName,
   ifStatement,
   isIdent,
+  literalLookup,
   logical,
   memberName,
   memberObject,
   newOf,
+  numericValue,
+  quoteMinimalProps,
   returnArgument,
   stringLit,
   templateLiteral,
@@ -62,10 +65,34 @@ export type QueryEntry = {
   readonly name: string;
   readonly arg: string;
   readonly omitWhen?: "absent" | "empty";
+  readonly map?: Readonly<Record<string, string | number>>;
 };
 
+/**
+ * A map's lookup table — `{ "not-finished": 0, successful: 1 }` — as the ordered entries
+ * `mappedExpr` (src/emit/server/query.ts) writes: keys quote-minimal through the emitter's own
+ * `objectKey` (hence `quoteMinimalProps`), each value a string or number literal. Kept as an
+ * ordered list so the caller can hold the key ORDER against the arg's `values`, which is the order
+ * the emitter writes them in.
+ */
+function mapTable(node: AstNode): [string, string | number][] | undefined {
+  const props = quoteMinimalProps(node);
+  if (props === undefined || props.length === 0) return undefined;
+  const out: [string, string | number][] = [];
+  for (const p of props) {
+    const value = stringLit(p.value) ?? numericValue(p.value);
+    if (value === undefined) return undefined;
+    out.push([p.key, value]);
+  }
+  return out;
+}
+
 /** A `QueryEntry` plus the `String(...)` evidence only `recognizeQueryBlock` can adjudicate. */
-export type QueryLine = QueryEntry & { readonly wrapped: boolean };
+export type QueryLine = Omit<QueryEntry, "map"> & {
+  readonly wrapped: boolean;
+  /** A map's table in written order — held against the arg's `values` in `toQueryEntries`. */
+  readonly table?: readonly [string, string | number][];
+};
 
 /**
  * A value expression as one query line reads it: which spec ARG it names, and — when it arrived
@@ -107,7 +134,12 @@ function valueRef(
   return arg === undefined ? undefined : { arg, local: undefined };
 }
 
-type SetCall = { readonly name: string; readonly value: ValueRef; readonly wrapped: boolean };
+type SetCall = {
+  readonly name: string;
+  readonly value: ValueRef;
+  readonly wrapped: boolean;
+  readonly table?: [string, string | number][];
+};
 
 /**
  * `<urlVar>.searchParams.set("<name>", <value>)` — the receiver pinned to the `new URL` const's
@@ -137,8 +169,19 @@ function setCall(
   if (name === undefined) return undefined;
 
   const wrapper = callTo(args[1], "String", 1);
-  const value = valueRef(wrapper === undefined ? args[1] : wrapper[0], locals);
-  return value === undefined ? undefined : { name, value, wrapped: wrapper !== undefined };
+  const inner = wrapper === undefined ? args[1] : wrapper[0];
+  const wrapped = wrapper !== undefined;
+  // A map's `{ … }[value]` lookup, or the value itself. The table is read here and held against
+  // the arg's `values` by the caller, which has them.
+  const lookup = literalLookup(inner);
+  if (lookup !== undefined) {
+    const table = mapTable(lookup.table);
+    const value = valueRef(lookup.index, locals);
+    if (table === undefined || value === undefined) return undefined;
+    return { name, value, wrapped, table };
+  }
+  const value = valueRef(inner, locals);
+  return value === undefined ? undefined : { name, value, wrapped };
 }
 
 /** `<value> !== <right>`, with `<value>` required to be the same expression the `set` call reads. */
@@ -199,7 +242,13 @@ function guardedSet(
 
   const omitWhen = guardKind(s.test, set.value, locals);
   if (omitWhen === undefined) return undefined;
-  return { name: set.name, arg: set.value.arg, omitWhen, wrapped: set.wrapped };
+  return {
+    name: set.name,
+    arg: set.value.arg,
+    omitWhen,
+    wrapped: set.wrapped,
+    ...(set.table === undefined ? {} : { table: set.table }),
+  };
 }
 
 /**
@@ -220,7 +269,12 @@ export function recognizeQueryLines(
   for (const statement of statements) {
     const bare = setCall(expressionOf(statement), urlVar, locals);
     if (bare !== undefined) {
-      out.push({ name: bare.name, arg: bare.value.arg, wrapped: bare.wrapped });
+      out.push({
+        name: bare.name,
+        arg: bare.value.arg,
+        wrapped: bare.wrapped,
+        ...(bare.table === undefined ? {} : { table: bare.table }),
+      });
       continue;
     }
     const guarded = guardedSet(statement, urlVar, locals);
@@ -413,18 +467,40 @@ function toQueryEntries(
 ): QueryEntry[] | undefined {
   const query: QueryEntry[] = [];
   for (const line of lines) {
+    const arg = args[line.arg];
+    if (arg === undefined) return undefined;
+    const map = line.table === undefined ? undefined : mapFor(line.table, line.wrapped, arg);
+    if (line.table !== undefined && map === undefined) return undefined;
     // src/emit/server/query.ts's `wrapsInString`: the wrapper is written iff the declared type
     // is not "string", regardless of guardedness. Checked rather than recorded — see the header.
-    const declared = args[line.arg]?.type;
-    if (declared === undefined) return undefined;
-    if (line.wrapped !== (declared !== "string")) return undefined;
+    // A mapped entry's wrapper is `mapFor`'s to check instead.
+    if (map === undefined && line.wrapped !== (arg.type !== "string")) return undefined;
     query.push({
       name: line.name,
       arg: line.arg,
       ...(line.omitWhen === undefined ? {} : { omitWhen: line.omitWhen }),
+      ...(map === undefined ? {} : { map }),
     });
   }
   return query;
+}
+
+/**
+ * A map's table as the spec's `map`, or undefined when it is not what `mappedExpr` writes: its
+ * keys must be the arg's `values` IN ORDER (the emitter writes them in that order, so any other
+ * order is a module it did not write), and `String(...)` must be present iff some value is a
+ * number — the emitter's rule, checked rather than recorded, as `wrapsInString`'s is.
+ */
+function mapFor(
+  table: readonly [string, string | number][],
+  wrapped: boolean,
+  arg: ArgFields,
+): Record<string, string | number> | undefined {
+  const values = arg.values;
+  if (values === undefined || values.length !== table.length) return undefined;
+  if (!table.every(([key], i) => key === values[i])) return undefined;
+  if (wrapped !== table.some(([, v]) => typeof v === "number")) return undefined;
+  return Object.fromEntries(table);
 }
 
 export function recognizeQueryBlock(
@@ -436,20 +512,36 @@ export function recognizeQueryBlock(
   if (statements === undefined) return undefined;
 
   const section = splitHoists(statements);
+  const run = recognizeQueryRun(section.rest, args, tail, section.locals);
+  return run === undefined ? undefined : { ...run, hoistMeta: section.hoistMeta };
+}
+
+/**
+ * The query run with no hoists in front of it: the URL const, the query lines and the tail.
+ * `recognizeQueryBlock` reads one after `splitHoists`; a `pathWhen` guard with its own query
+ * writes one inside its `if` block (`renderTool`'s guard ladder), where the hoists — `locals` —
+ * are the enclosing handler's, declared above the ladder.
+ */
+export function recognizeQueryRun(
+  rest: readonly AstNode[],
+  args: Readonly<Record<string, ArgFields>>,
+  tail: "returns-url" | "binds-path",
+  locals: ReadonlyMap<string, PathLocal>,
+): Omit<QueryBlock, "hoistMeta"> | undefined {
   const tailLength = tail === "binds-path" ? 2 : 1;
   // The URL const, at least one query line, and the tail. Fewer means either a missing tail or an
   // empty query, and `renderTool` writes the trio only for a non-empty one.
-  if (section.rest.length < 2 + tailLength) return undefined;
+  if (rest.length < 2 + tailLength) return undefined;
 
-  const urlDecl = constDecl(section.rest[0]!);
+  const urlDecl = constDecl(rest[0]!);
   if (urlDecl?.name !== URL_LOCAL) return undefined;
   const urlArgs = newOf(urlDecl.init, "URL", 1);
   if (urlArgs === undefined) return undefined;
 
-  const prefixed = prefixedPath(urlArgs[0]!, section.locals);
+  const prefixed = prefixedPath(urlArgs[0]!, locals);
   if (prefixed === undefined) return undefined;
 
-  const tailStatements = section.rest.slice(-tailLength);
+  const tailStatements = rest.slice(-tailLength);
   let returned: AstNode | undefined;
   if (tail === "returns-url") {
     if (!isUrlReturn(tailStatements[0]!, URL_LOCAL)) return undefined;
@@ -458,7 +550,7 @@ export function recognizeQueryBlock(
     if (returned === undefined) return undefined;
   }
 
-  const lines = recognizeQueryLines(section.rest.slice(1, -tailLength), URL_LOCAL, section.locals);
+  const lines = recognizeQueryLines(rest.slice(1, -tailLength), URL_LOCAL, locals);
   if (lines === undefined) return undefined;
 
   const query = toQueryEntries(lines, args);
@@ -468,7 +560,6 @@ export function recognizeQueryBlock(
     path: prefixed.path,
     query,
     basePrefix: prefixed.basePrefix,
-    hoistMeta: section.hoistMeta,
     ...(returned === undefined ? {} : { returned }),
   };
 }
