@@ -824,8 +824,8 @@ alone.
 - **Conditional query parameters, the remaining gaps.** The construct itself — `query` plus
   `omitWhen` — now exists; the gaps are narrower now. An **inlined default**: real connectors
   write `p.pageSize ?? 50` at the call site, but a `default`-bearing arg is always hoisted to a
-  named const above the handler (`isHoisted` in `src/emit/server/args.ts`), so `google-meet`'s
-  `pageSize`/`searchPageSize` differ from the real file on that one line even though the
+  named const at the top of the handler (`isHoisted` in `src/emit/server/args.ts`), so
+  `google-meet`'s two `pageSize` consts differ from the real file on that one line even though the
   request they build is identical. **Repeating, multi-value parameters** — `gmail` sends
   `labelIds` and `metadataHeaders` more than once via `searchParams.append`, and `pagerduty`
   does the same with `statuses[]` — are out of scope; `query` models one value per name. **A
@@ -878,13 +878,13 @@ alone.
   URL-doubling divergence recorded above under *An upstream defect this generator deliberately does
   not reproduce* — a deliberate refusal to reproduce a defect, untouched by this work and not
   proposed for closing. Closing the scheme gap would not move its tier or its file count.
-- **A validator over-rejection in hoisted-argument-local uniqueness.** `src/validate.ts`
-  claims every tool's hoisted argument locals into one map shared across the whole connector,
-  but each is emitted inside its own tool's arrow function (`renderHoists`), so two tools
-  declaring the same defaulted arg name can never actually collide in the generated file — the
-  spec is rejected anyway. `fixtures/google-meet.spec.json` carries `"local":
-  "searchPageSize"` purely to work around this. Pre-existing, not introduced by this stage,
-  and not fixed here.
+- **Closed 2026-12-07: hoisted argument locals are checked per tool.** `src/validate.ts` used to
+  claim every tool's hoisted locals into one connector-wide map, though `renderHoists` declares
+  each inside its own tool's handler, so two tools sharing a defaulted arg name were refused for a
+  collision that could not happen. Each tool's hoists are now checked against a copy of the module
+  scope (every module-scope name and filter export, claimed first), so a hoist still cannot shadow
+  a module-scope name or another hoist of the same tool. `google-meet`'s `"local":
+  "searchPageSize"` workaround is gone, and `acceptance` passes with both tools hoisting `pageSize`.
 - **An unguarded optional argument interpolated into a path emits a package that does not
   typecheck.** An arg with `"optional": true` and no `"default"` is `string | undefined` in the
   emitted `z.object`, and `renderPath`'s `|enc` mode wraps it in `encodeURIComponent`, which
