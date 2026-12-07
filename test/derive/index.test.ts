@@ -505,9 +505,10 @@ describe("deriveSpec, rest-kit registrar/title and fetch-helper-name cross-check
 
   it("refuses when the factory's fetch: value disagrees with the recognized fetch helper's own name", () => {
     // The reviewer's own repro: naming the factory's fetch after something else recognizable
-    // (here, the global `fetch`) rather than the function recognizeRestFetchHelper actually
-    // found (zzFetch) — everything is individually claimed, so only a cross-check catches it.
-    const tools = TOOLS_REST.replace("fetch: zzFetch,", "fetch: fetch,");
+    // (here, `otherFetch`) rather than the function recognizeRestFetchHelper actually found
+    // (zzFetch) — everything is individually claimed, so only a cross-check catches it. Not `fetch: fetch`: that longhand is now refused earlier, by
+    // objectProps' shorthand pin, and would never reach the cross-check this test is about.
+    const tools = TOOLS_REST.replace("fetch: zzFetch,", "fetch: otherFetch,");
     const result = deriveSpec({ server: SERVER_REST, tools, manifest: MANIFEST_REST });
     expect(result.ok).toBe(false);
     if (result.ok) return;
