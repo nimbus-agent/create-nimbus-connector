@@ -24,6 +24,8 @@ timelessly is a claim that will eventually be wrong and that no reader can falsi
 | [Nimbus](https://github.com/nimbus-agent/Nimbus) — AGPL-3.0-only | commit `0a32751f`, `packages/mcp-connectors` tree `94fd3623` | 2026-08-07 |
 | [nimbus-sdk](https://github.com/nimbus-agent/nimbus-sdk) — MIT, `main` | commit `84f9c383` | 2026-08-07 |
 | nimbus-sdk, the unmerged RFC-0010 branch `docs/rfc-0010-diagnostics-spec` | commit `a485a47` | 2026-08-07 |
+| nimbus-sdk — MIT, `main`, **re-read** | commit `eb0633b` | 2026-12-07 |
+| [nimbus-mcp-servers](https://github.com/nimbus-agent/nimbus-mcp-servers) — AGPL-3.0-only, `main` | commit `24ae1f0`, 100 connector manifests | 2026-12-07 |
 
 Both checkouts were read locally and **not re-fetched** that day, so upstream may have moved
 past the commits named. **Every count of corpus connectors or manifests below is against that
@@ -36,9 +38,11 @@ to establish a fact is expected, transcribing it is not, and
 
 **That tree is no longer at Nimbus's HEAD.** On 2026-08-27 Nimbus deleted
 `packages/mcp-connectors/` (commit `2118cdd4`) and the connectors moved to
-[`nimbus-mcp-servers`](https://github.com/nimbus-agent/nimbus-mcp-servers). None of the four
-preconditions below has been re-read against that repository, so each is a record of what was
-true on 2026-08-07, and the corpus counts in them are counts of the pre-move tree. This generator
+[`nimbus-mcp-servers`](https://github.com/nimbus-agent/nimbus-mcp-servers). **Re-read 2026-12-07**
+(the two new rows above, both fetched that day): each precondition below keeps its 2026-08-07
+statement as the record it is and carries a dated note where the fact has since moved. The
+re-read moved the stated *reasons* under preconditions 2, 3 and 4; it moved none of the four
+*conclusions*. Corpus counts marked 2026-12-07 are counts of nimbus-mcp-servers' `connectors/`. This generator
 has since been re-targeted at nimbus-mcp-servers
 ([ROADMAP Stage H](./ROADMAP.md#stage-h--re-target-nimbus-mcp-servers-x)); that changes the default
 target, not any of the four preconditions' dated facts.
@@ -112,23 +116,30 @@ corpus has a valid case for it — and **zero of the 94 corpus manifests declare
 identifier appears nowhere under Nimbus's `packages/` at all. A path gated on a field the corpus
 never sets cannot move `newrelic`, `datadog`, `grafana` or `sentry`, which is the bar
 [Pillar 1](./ROADMAP.md#1-fidelity--the-output-is-indistinguishable-from-hand-written) sets for
-every new emitter path.
+every new emitter path. **Still true 2026-12-07:** none of nimbus-mcp-servers' 100 manifests at
+`24ae1f0` declares `contractVersions`, nor does anything under its `connectors/` or `shared/`.
 
 ### 2. Python — unschedulable here, and not because of effort
 
 This is the one precondition that is not waiting on a decision. It is stated so that nobody
 schedules it, because every quality mechanism this project has is unavailable for Python output:
 
-- **There is no Python connector-kit to emit against.** The SDK's TypeScript package exports a
-  `./connector-kit` subpath; its Python distribution publishes no equivalent. The Python
-  template says so in its own module docstring, and inlines the handful of lines such a kit
-  would absorb — deliberately, on the stated grounds that a scaffold is not where a new
-  published surface gets designed.
+- ~~**There is no Python connector-kit to emit against.**~~ **No longer true — and no longer
+  the reason.** As written 2026-08-07: the SDK's TypeScript package exported a `./connector-kit`
+  subpath, its Python distribution published no equivalent, and the Python template inlined the
+  lines such a kit would absorb. Re-read 2026-12-07 at nimbus-sdk `eb0633b`:
+  `nimbus_sdk.connector_kit` exists, its module docstring says it "now covers the whole path a
+  hand-rolled connector walks" (transport, tool router, the two REST factories among it), and the
+  Python template imports `ToolRouter` and `json_result` from it rather than inlining them. A
+  Python emitter would have a kit to target. The two bullets below are what carry this
+  precondition now, and neither has moved.
 - **`formatAll()` runs Biome**, which has no Python formatter. Output that is not run through
   the same formatter the corpus is formatted with cannot be held to this project's bar, because
   that bar is byte equality.
 - **Decisively, there is no Python corpus.** All 94 corpus manifests declare `"runtime": "bun"`,
-  and `packages/mcp-connectors/` contains no Python source at all. The since-retired `diff:golden`
+  and `packages/mcp-connectors/` contains no Python source at all. Re-read 2026-12-07: all 100 of
+  nimbus-mcp-servers' manifests at `24ae1f0` declare `"runtime": "bun"`, and that repository
+  tracks no `.py` file. The since-retired `diff:golden`
   and `reach` would have had nothing to diff against — so Python output would be verified
   by generating it and reading it, which is exactly the standard
   [CLAUDE.md](../CLAUDE.md) refuses.
@@ -140,7 +151,8 @@ capacity; it is a thing this generator would do worse than the tool that already
 ### 3. `npm create` — release infrastructure, not a generator feature
 
 `npm create @nimbus-dev/connector` resolves to `@nimbus-dev/create-connector`, which is
-published (`latest` 0.1.0 on the npm registry, checked 2026-08-07). Retiring an invocation that
+published (`latest` 0.1.0 on the npm registry, checked 2026-08-07; `latest` 0.3.1, published
+2026-08-25, checked 2026-12-07 — still `engines.node >= 22`). Retiring an invocation that
 is already on people's command lines is a publishing problem, and it sits outside this
 repository twice over:
 
@@ -174,11 +186,18 @@ The two repositories currently disagree about the type of a required manifest me
 
 This generator emits the object, because it reproduces the corpus.
 
-**The fork has in-flight resolution, running in this generator's favour.** On the unmerged
-RFC-0010 branch, the sandbox conformance case schema describes `permissions` as accepting any
-JSON value, because the harness must tolerate *the legacy array form*, null, and an absent
-object without failing. The array is the form being called legacy. The SDK is not sitting on a
-rival contract; it is moving toward the shape this generator already emits.
+**Still forked, re-read 2026-12-07.** nimbus-sdk `eb0633b`'s v1 manifest conformance corpus
+still writes `permissions` as an array in all nine valid cases and still carries
+`invalid-permissions-not-array.json`; all 100 of nimbus-mcp-servers' manifests at `24ae1f0` write
+`"permissions": {`.
+
+**The fork has resolution running in this generator's favour, now on `main`.** As read
+2026-08-07 on the then-unmerged RFC-0010 branch, and re-read 2026-12-07 with RFC-0010 merged
+(`docs/rfcs/0010-diagnostics-contract-v0.md`, **Status: accepted**): the sandbox conformance case
+schema describes `permissions` as accepting any JSON value, because the harness must tolerate
+*the legacy array form*, null, and an absent object without failing. The array is the form being
+called legacy. The SDK is not sitting on a rival contract; it is moving toward the shape this
+generator already emits — but its manifest validator has not followed yet, which is the fork.
 
 **This generator will not add a translation layer.** Emitting two manifest shapes behind a flag
 would mean emitting one that no consumer in the corpus accepts, and it would let this
@@ -188,8 +207,9 @@ this repository removes those rather than adding them.
 
 **What it actually blocks, and when.** Precondition 1 and nothing else. Python and `npm create`
 are untouched by it. And it blocks that target only *if it is still unresolved when the target
-ships* — which, given RFC-0010, it may well not be. RFC-0010 is the thing to watch; re-read it
-before treating this as live.
+ships* — which, given RFC-0010, it may well not be. RFC-0010 has landed (accepted, above), so
+what to watch now is the SDK's manifest validator: the fork closes when its conformance corpus
+accepts the object form.
 
 ## The free interim item
 
