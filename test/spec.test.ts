@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PARTIAL_MARKER } from "../src/derive/from-connector.ts";
 import { baseExpr } from "../src/emit/server/fetch-helper.ts";
-import { type ConnectorSpec, parseSpec } from "../src/spec.ts";
+import { ArgSchema, type ConnectorSpec, parseSpec, ToolSchema } from "../src/spec.ts";
 import { validateSpec } from "../src/validate.ts";
 
 const MINIMAL = {
@@ -1899,15 +1899,129 @@ describe("ToolSchema pathWhen guards", () => {
     );
   });
 
-  it("rejects pathWhen together with query, including a single static parameter", () => {
-    // Blanket, not "only conditional entries". They could compose in principle; no corpus
-    // connector needs it, and loosening a rule later is safe while tightening one is not.
-    expect(() =>
-      condSpec({
-        pathWhen: [{ absent: "buildId", path: "/apps" }],
-        query: [{ name: "limit", arg: "appId" }],
-      }),
-    ).toThrow(/cannot be combined/);
+  describe("pathWhen with query — each guard owns its own", () => {
+    // Refused in full until bitrise_list needed both: its /me/apps branch sends only `limit`,
+    // its builds branch `limit` and `status`. The tool's `query` belongs to the fallthrough.
+    it("accepts a tool query beside a guard, and a query on the guard itself", () => {
+      expect(() =>
+        condSpec({
+          pathWhen: [{ absent: "buildId", path: "/apps", query: [{ name: "app", arg: "appId" }] }],
+          query: [{ name: "app", arg: "appId" }],
+        }),
+      ).not.toThrow();
+    });
+
+    it("refuses a guard query that sends the arg the guard tests for absence", () => {
+      expect(() =>
+        condSpec({
+          pathWhen: [
+            {
+              absent: "buildId",
+              path: "/apps",
+              query: [{ name: "b", arg: "buildId", omitWhen: "absent" }],
+            },
+          ],
+        }),
+      ).toThrow(/the arg this guard tests for absence/);
+    });
+
+    it("holds a guard query to the tool query's own rules, pointing inside the guard", () => {
+      const r = ToolSchema.safeParse({
+        name: "acme_get",
+        description: "Get.",
+        path: "/builds/${arg.buildId|enc}",
+        args: {
+          appId: { type: "string", min: 1 },
+          buildId: { type: "string", min: 1, optional: true },
+          tag: { type: "string", optional: true },
+        },
+        // `tag` can be undefined and the entry has no omitWhen.
+        pathWhen: [{ absent: "buildId", path: "/apps", query: [{ name: "tag", arg: "tag" }] }],
+      });
+      expect(r.success).toBe(false);
+      expect(r.error?.issues.map((i) => i.path)).toEqual([["pathWhen", 0, "query", 0, "omitWhen"]]);
+    });
+
+    it("refuses a guard query whose path carries a ? or no leading /", () => {
+      expect(() =>
+        condSpec({
+          pathWhen: [
+            { absent: "buildId", path: "/apps?x=1", query: [{ name: "a", arg: "appId" }] },
+          ],
+        }),
+      ).toThrow(/"\?" inside its "path"/);
+      expect(() =>
+        condSpec({
+          pathWhen: [{ absent: "buildId", path: "apps", query: [{ name: "a", arg: "appId" }] }],
+        }),
+      ).toThrow(/must begin with "\/"/);
+    });
+
+    it("refuses a guard query on a non-GET tool", () => {
+      expect(() =>
+        condSpec({
+          method: "POST",
+          effect: "write",
+          pathWhen: [{ absent: "buildId", path: "/apps", query: [{ name: "a", arg: "appId" }] }],
+        }),
+      ).toThrow(/only on a GET tool/);
+    });
+  });
+});
+
+describe("enum arguments — values, and a query map over them", () => {
+  const arg = (over: Record<string, unknown>) => ArgSchema.safeParse({ type: "string", ...over });
+
+  it("accepts values on a string arg, with a default among them", () => {
+    expect(arg({ values: ["a", "b"], optional: true, default: "b" }).success).toBe(true);
+  });
+
+  it.each([
+    ["a non-string arg", { type: "number", values: ["1"] }, /only valid on a "string"/],
+    ["min beside values", { values: ["a"], min: 1 }, /cannot combine with "values"/],
+    ["a repeated value", { values: ["a", "a"] }, /lists a value twice/],
+    ["a default outside values", { values: ["a"], optional: true, default: "z" }, /must be one of/],
+    ["an empty value", { values: [""] }, /cannot be empty/],
+  ])("refuses %s", (_label, over, message) => {
+    const r = arg(over);
+    expect(r.success).toBe(false);
+    expect(r.error?.issues.map((i) => i.message).join("\n")).toMatch(message);
+  });
+
+  const tool = (query: Record<string, unknown>[], status: Record<string, unknown> = {}) =>
+    ToolSchema.safeParse({
+      name: "acme_list",
+      description: "List.",
+      path: "/builds",
+      args: { status: { type: "string", optional: true, values: ["open", "done"], ...status } },
+      query,
+    });
+
+  it("accepts a map whose keys are exactly the arg's values", () => {
+    const r = tool([{ name: "s", arg: "status", omitWhen: "absent", map: { open: 0, done: 1 } }]);
+    expect(r.success).toBe(true);
+  });
+
+  it("refuses a map with a missing or an extra key, naming each", () => {
+    const r = tool([{ name: "s", arg: "status", omitWhen: "absent", map: { open: 0, gone: 2 } }]);
+    expect(r.success).toBe(false);
+    const message = r.error?.issues.map((i) => i.message).join("\n") ?? "";
+    expect(message).toContain('has no key for "done"');
+    expect(message).toContain('has keys the arg cannot take: "gone"');
+  });
+
+  it("refuses a map on an arg with no values", () => {
+    const r = tool([{ name: "s", arg: "status", omitWhen: "absent", map: { open: 0 } }], {
+      values: undefined,
+    });
+    expect(r.success).toBe(false);
+    expect(r.error?.issues.map((i) => i.message).join("\n")).toMatch(/declares no "values"/);
+  });
+
+  it('refuses omitWhen: "empty" on an enum arg, whose values never include ""', () => {
+    const r = tool([{ name: "s", arg: "status", omitWhen: "empty" }]);
+    expect(r.success).toBe(false);
+    expect(r.error?.issues.map((i) => i.message).join("\n")).toMatch(/none of which is ""/);
   });
 });
 

@@ -387,20 +387,24 @@ export function voteArgsSchemaStyle(
  * base template may contain rather than anything this function decides. Recorded rather than
  * fixed, so the refusal above is not read as covering more than it does.
  */
-function rebaseQueryTools<T extends { readonly path?: string }>(
+function rebaseQueryTools<
+  T extends { readonly path?: string; readonly pathWhen?: readonly { readonly path: string }[] },
+>(
   tools: readonly T[],
   prefixes: readonly (BasePrefix | undefined)[],
   helper: { readonly base: string; readonly baseConst?: string },
+  guardPrefixes: readonly ((BasePrefix | undefined)[] | undefined)[] = [],
 ): T[] | undefined {
   const out: T[] = [];
-  for (const [i, tool] of tools.entries()) {
+  for (const [i, unguarded] of tools.entries()) {
+    // A guard with its own query carries the same prefix its fallthrough's query would, and is
+    // taken off the same way — the guard's path first, so `tool` below is already rebased there.
+    const rebasedGuards = rebaseGuards(unguarded.pathWhen, guardPrefixes[i], helper);
+    if (rebasedGuards === null) return undefined;
+    const tool =
+      rebasedGuards === undefined ? unguarded : { ...unguarded, pathWhen: rebasedGuards };
     const prefix = prefixes[i];
     if (prefix === undefined) {
-      out.push(tool);
-      continue;
-    }
-    if (prefix.kind === "const") {
-      if (prefix.name !== helper.baseConst) return undefined;
       out.push(tool);
       continue;
     }
@@ -411,13 +415,52 @@ function rebaseQueryTools<T extends { readonly path?: string }>(
     // this same array), so the type no longer proves that on its own; this is what keeps
     // `tool.path.slice(...)` below from a possibly-undefined access.
     if (tool.path === undefined) return undefined;
-    // The base must lie wholly inside the leading quasi — it cannot span a `${…}`. Testing the
-    // quasi rather than the recovered path is what keeps a base longer than that quasi from
-    // matching by running on into a placeholder's rendered text.
-    if (helper.baseConst !== undefined || !prefix.leadingQuasi.startsWith(helper.base)) {
-      return undefined;
+    const path = rebasePath(tool.path, prefix, helper);
+    if (path === undefined) return undefined;
+    out.push({ ...tool, path });
+  }
+  return out;
+}
+
+/**
+ * One prefixed path with its base taken off, or undefined when the prefix is not this helper's
+ * base. A `const` prefix was already dropped from the path by the recognizer, so it only has to
+ * name the helper's const. A `literal` one must lie wholly inside the leading quasi — it cannot
+ * span a `${…}`. Testing the quasi rather than the recovered path is what keeps a base longer
+ * than that quasi from matching by running on into a placeholder's rendered text.
+ */
+function rebasePath(
+  path: string,
+  prefix: BasePrefix,
+  helper: { readonly base: string; readonly baseConst?: string },
+): string | undefined {
+  if (prefix.kind === "const") return prefix.name === helper.baseConst ? path : undefined;
+  if (helper.baseConst !== undefined || !prefix.leadingQuasi.startsWith(helper.base)) {
+    return undefined;
+  }
+  return path.slice(helper.base.length);
+}
+
+/**
+ * A tool's guards with every query-bearing guard's base prefix taken off, `undefined` when there
+ * is nothing to rebase, or `null` when a prefix is not this helper's base (the caller blocks).
+ */
+function rebaseGuards<G extends { readonly path: string }>(
+  guards: readonly G[] | undefined,
+  prefixes: readonly (BasePrefix | undefined)[] | undefined,
+  helper: { readonly base: string; readonly baseConst?: string },
+): G[] | undefined | null {
+  if (guards === undefined || prefixes === undefined) return undefined;
+  const out: G[] = [];
+  for (const [g, guard] of guards.entries()) {
+    const prefix = prefixes[g];
+    if (prefix === undefined) {
+      out.push(guard);
+      continue;
     }
-    out.push({ ...tool, path: tool.path.slice(helper.base.length) });
+    const path = rebasePath(guard.path, prefix, helper);
+    if (path === undefined) return null;
+    out.push({ ...guard, path });
   }
   return out;
 }
@@ -950,7 +993,12 @@ function deriveSharedStyleSpec(
   // fetch helper's own base are recovered independently and have to agree. See `rebaseQueryTools`,
   // which also finishes a literal prefix's path — and which is where an `${env.X}` base, legal for
   // this style but not for rest-kit, is refused rather than mis-split.
-  const rebasedTools = rebaseQueryTools(toolsResult.tools, toolsResult.basePrefixes, fetchHelper);
+  const rebasedTools = rebaseQueryTools(
+    toolsResult.tools,
+    toolsResult.basePrefixes,
+    fetchHelper,
+    toolsResult.guardPrefixes,
+  );
   if (rebasedTools === undefined) {
     return blocked(
       "query:base-prefix-mismatch",

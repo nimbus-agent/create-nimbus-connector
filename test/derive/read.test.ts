@@ -243,6 +243,22 @@ describe("bareKeyedProps / quoteMinimalProps — the two readings of an object l
     expect(quoteMinimalProps(initOf('({ "b": 2 })'))).toBeUndefined();
   });
 
+  it("refuses the longhand { x: x } through both readings — the emitter writes { x }", () => {
+    // The shorthand twin of the key-spelling pin. `{ json: json }` and `{ json }` recover the same
+    // fields, so a recognizer that accepts the longhand claims a module it re-emits differently.
+    // Measured 2026-12-07 against this repository's own output — every fixture, both targets,
+    // formatted: 61 properties whose value is the same-named identifier, every one shorthand.
+    expect(bareKeyedProps(initOf("({ json: json, text })"))).toBeUndefined();
+    expect(quoteMinimalProps(initOf("({ json: json })"))).toBeUndefined();
+    // A quoted key over the same-named identifier is the same longhand, spelled worse.
+    expect(quoteMinimalProps(initOf('({ "json": json })'))).toBeUndefined();
+    // A differently-named identifier is not shorthand-able, so it stays readable.
+    expect(bareKeyedProps(initOf("({ json: body, text })"))?.map((p) => p.key)).toEqual([
+      "json",
+      "text",
+    ]);
+  });
+
   it("carries the spelling on each Prop, which is what the two readings are built from", () => {
     const props = quoteMinimalProps(initOf('({ a: 1, "b-c": 3, d })'));
     expect(props?.map((p) => ({ key: p.key, bareKey: p.bareKey }))).toEqual([

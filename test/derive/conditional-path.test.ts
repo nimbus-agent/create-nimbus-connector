@@ -35,8 +35,15 @@ function handlerStatements(param: string, lines: readonly string[]): AstNode[] {
  */
 const readReturn = (node: AstNode | undefined) => pathFromJsonResult(node, new Map(), "acmeGet");
 
+/**
+ * The query-run reader, refusing every run: these tests are about plain ladders, and a guard with
+ * its own query is read through the real reader by the round trip (`bitrise_list`) instead — a
+ * stand-in here that ACCEPTED would be the second definition the comment above warns against.
+ */
+const noQuery = () => undefined;
+
 function recognize(param: string, lines: readonly string[]) {
-  return recognizeConditionalPath(handlerStatements(param, lines), param, readReturn);
+  return recognizeConditionalPath(handlerStatements(param, lines), param, readReturn, noQuery);
 }
 
 describe("recognizeConditionalPath", () => {
@@ -131,7 +138,7 @@ describe("recognizeConditionalPath", () => {
       "return jsonResult(await acmeGet(`/builds/${encodeURIComponent(parsed.buildId)}`));",
     ];
     expect(
-      recognizeConditionalPath(handlerStatements("parsed", lines), "p", readReturn),
+      recognizeConditionalPath(handlerStatements("parsed", lines), "p", readReturn, noQuery),
     ).toBeUndefined();
   });
 

@@ -1,5 +1,6 @@
 import type { AstNode } from "../ast.ts";
 import {
+  arrayElements,
   bareKeyedProps,
   callArgs,
   calleeOf,
@@ -8,6 +9,7 @@ import {
   memberObject,
   numericValue,
   startLine,
+  stringLit,
 } from "../read.ts";
 
 export type ArgFields = {
@@ -30,6 +32,8 @@ export type ArgFields = {
    * (Gap B).
    */
   default?: string | number | boolean;
+  /** A `z.enum([...])` base's literals, in written order — the spec's `values`. */
+  values?: string[];
 };
 
 /**
@@ -185,21 +189,55 @@ function applyModifier(out: ArgFields, modifier: Modifier): boolean {
   return false;
 }
 
+/**
+ * `z.enum(["a", "b"])` — the base `renderOne` writes for an arg with `values`: exactly one array
+ * argument whose every element is a string literal. A spread, a non-literal or a second argument
+ * (a custom error) is refused, for `recognizeOne`'s own reason. An empty list is refused too:
+ * `values` requires at least one, so `z.enum([])` is no spec's output.
+ */
+function enumValues(args: readonly AstNode[]): string[] | undefined {
+  if (args.length !== 1) return undefined;
+  const elements = arrayElements(args[0]);
+  if (elements === undefined || elements.length === 0) return undefined;
+  const values: string[] = [];
+  for (const element of elements) {
+    const value = stringLit(element);
+    if (value === undefined) return undefined;
+    values.push(value);
+  }
+  return values;
+}
+
+/** The base call — `z.string()`, `z.number()`, `z.boolean()` or `z.enum([...])` — as fields. */
+function baseFields(base: Modifier): ArgFields | undefined {
+  if (base.name === "enum") {
+    const values = enumValues(base.args);
+    return values === undefined ? undefined : { type: "string", values };
+  }
+  if (!BASE_TYPES.has(base.name)) return undefined;
+  // `z.string` takes no arguments; a base call with args is not the plain-base shape this
+  // recognizer models (e.g. a custom error-message argument would silently vanish otherwise).
+  if (base.args.length !== 0) return undefined;
+  return { type: base.name as ArgFields["type"] };
+}
+
 function recognizeOne(node: AstNode): ArgFields | undefined {
   const modifiers = unwindModifiers(node);
   if (modifiers === undefined) return undefined;
 
   // The innermost call is the base type — `unwindModifiers` pushes it last.
   const base = modifiers.pop();
-  if (base === undefined || !BASE_TYPES.has(base.name)) return undefined;
-  // `z.string` takes no arguments; a base call with args is not the plain-base shape this
-  // recognizer models (e.g. a custom error-message argument would silently vanish otherwise).
-  if (base.args.length !== 0) return undefined;
-
-  const out: ArgFields = { type: base.name as ArgFields["type"] };
+  if (base === undefined) return undefined;
+  const out = baseFields(base);
+  if (out === undefined) return undefined;
+  // `renderOne` writes no bound on an enum (the schema refuses min/max beside `values`), so a
+  // bounded one is no spec's output; the check after the loop refuses it.
   // Innermost modifier first, matching the order they were written in.
   for (const modifier of modifiers.toReversed()) {
     if (!applyModifier(out, modifier)) return undefined;
+  }
+  if (out.values !== undefined && (out.min !== undefined || out.max !== undefined)) {
+    return undefined;
   }
   return out;
 }
