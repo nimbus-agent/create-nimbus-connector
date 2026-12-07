@@ -568,7 +568,7 @@ describe("the notes, which are the only record of what the generated tool does n
     const mapped = mapOperation(op, doc);
     if (!mapped.ok) throw new Error("the test operation was refused");
 
-    // Four notes, not one: the exclusive bound, the format, the slug rename and the enum. If any
+    // Four notes, not one: the exclusive bound, the format, and the slug rename (the enum is now carried as "values"). If any
     // of them were folded together, dropped or truncated, this equality is what fails.
     expect(mapped.mapped.notes.length).toBeGreaterThan(1);
     expect(mapped.mapped.notes).toContain(EXCLUSIVE_BOUND_NOTE);

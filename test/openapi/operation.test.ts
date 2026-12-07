@@ -1038,16 +1038,31 @@ describe("notes", () => {
     return mustMap(paths).notes.join("\n");
   }
 
-  it("records an enum, which the spec language cannot express", () => {
-    const notes = notesFor(
+  it("carries a string enum as the arg's values, with no note", () => {
+    const mapped = mustMap(
       onePath("/widgets", "get", {
         parameters: [
           { name: "status", in: "query", schema: { type: "string", enum: ["open", "closed"] } },
         ],
       }),
     );
-    expect(notes).toContain("open");
-    expect(notes).toContain("closed");
+    expect(mapped.tool.args).toEqual({
+      status: { type: "string", optional: true, values: ["open", "closed"] },
+    });
+    expect(mapped.notes.join("\n")).not.toContain("open");
+  });
+
+  it.each([
+    ["a numeric enum", { type: "integer", enum: [1, 2] }],
+    ["an enum with an empty member", { type: "string", enum: ["open", ""] }],
+    ["an enum with a duplicate member", { type: "string", enum: ["open", "open"] }],
+    ["a default outside the enum", { type: "string", enum: ["open"], default: "closed" }],
+  ])("records %s rather than mapping one values would reject", (_label, schema) => {
+    const mapped = mustMap(
+      onePath("/widgets", "get", { parameters: [{ name: "status", in: "query", schema }] }),
+    );
+    expect(JSON.stringify(mapped.tool.args)).not.toContain("values");
+    expect(mapped.notes.join("\n")).toContain("accepts only");
   });
 
   it("records a format, which the spec language does not carry", () => {

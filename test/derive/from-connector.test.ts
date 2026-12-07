@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { writeFiles } from "../../src/cli.ts";
 import { initParser } from "../../src/derive/ast.ts";
@@ -8,6 +9,7 @@ import {
   PARTIAL_MARKER,
   renderBlockers,
   STANDALONE_WRITE_SAFETY,
+  titleNote,
 } from "../../src/derive/from-connector.ts";
 import { generate } from "../../src/emit/index.ts";
 import { formatAll, initFormatter } from "../../src/format.ts";
@@ -261,6 +263,60 @@ describe("deriveFromDirectory", () => {
     if (!result.ok) expect(renderBlockers("x", result.blockers)).toContain("src/server.ts");
   });
 
+  it("names a missing file under --partial too: there is no source to draft from", async () => {
+    // Deliberate, not an oversight: every OTHER blocker downgrades to a draft under --partial,
+    // because the draft carries what was recovered. With an input absent nothing was, and an
+    // exit-0 draft that is only the marker key would read as progress.
+    const result = await deriveFromDirectory(tmp.make("from-connector-"), { partial: true });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.blockers.map((b) => b.kind)).toEqual([
+        "missing-file:src/server.ts",
+        "missing-file:nimbus.extension.json",
+      ]);
+    }
+  });
+
+  describe("a path that exists but is not a readable file", () => {
+    // A directory where the file should be is the hermetic reproduction: no permission
+    // fiddling, and it behaves alike on every platform CI runs on. It used to throw Bun's own
+    // EISDIR straight through main's top-level catch, with none of renderBlockers' formatting.
+    async function withDirectoryAt(relative: string): Promise<string> {
+      const dir = tmp.make("from-connector-");
+      await emitInto("zzwriterest", dir);
+      rmSync(join(dir, relative), { force: true });
+      mkdirSync(join(dir, relative), { recursive: true });
+      return dir;
+    }
+
+    for (const relative of ["src/server.ts", "nimbus.extension.json", "src/tools.ts"]) {
+      it(`reports an unreadable ${relative} as a blocker rather than throwing`, async () => {
+        const result = await deriveFromDirectory(await withDirectoryAt(relative));
+        expect(result.ok).toBe(false);
+        if (result.ok) return;
+        expect(result.blockers.map((b) => b.kind)).toEqual([`unreadable-file:${relative}`]);
+        expect(renderBlockers("x", result.blockers)).toContain(`unreadable-file:${relative}`);
+      });
+    }
+
+    it("reports an unreadable optional src/search-filter.ts too: present is not absent", async () => {
+      const result = await deriveFromDirectory(await withDirectoryAt("src/search-filter.ts"));
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.blockers.map((b) => b.kind)).toEqual([
+          "unreadable-file:src/search-filter.ts",
+        ]);
+      }
+    });
+
+    it("refuses under --partial as well, like a missing file", async () => {
+      const result = await deriveFromDirectory(await withDirectoryAt("src/server.ts"), {
+        partial: true,
+      });
+      expect(result.ok).toBe(false);
+    });
+  });
+
   // I2 (final whole-branch review): `deriveSpec`'s `ok: true` only means every AST construct was
   // recognized, not that the recovered spec passes `validateSpec` — `token` is one of the
   // RESERVED_IDENTIFIERS (alongside `path`, `res`, `text`, `url`, `u`, `server`), and a
@@ -323,6 +379,53 @@ describe("deriveFromDirectory", () => {
     expect(result.notes).toHaveLength(1);
     expect(result.notes[0]).toMatch(/partial/i);
     expect(result.notes[0]).toMatch(/marker/i);
+  });
+});
+
+describe("the title, confirmed by README.md's heading", () => {
+  // google-meet is the one fixture whose title ("Google Meet") does not survive into an
+  // identifier: register<X>Tools and friends strip the space, so only the README tells them apart.
+  async function googleMeet(readme?: string | null): Promise<string> {
+    const dir = tmp.make("from-connector-");
+    await emitInto("google-meet", dir);
+    if (readme === null) rmSync(join(dir, "README.md"));
+    else if (readme !== undefined) await Bun.write(join(dir, "README.md"), readme);
+    return dir;
+  }
+
+  it("recovers the exact title from the heading, with nothing to confirm", async () => {
+    const result = await deriveFromDirectory(await googleMeet());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.spec["title"]).toBe("Google Meet");
+    expect(result.notes).toEqual([]);
+  });
+
+  it("keeps the identifier-recovered title and says so when there is no README", async () => {
+    const result = await deriveFromDirectory(await googleMeet(null));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.spec["title"]).toBe("GoogleMeet");
+    expect(result.notes).toEqual([titleNote("GoogleMeet")]);
+  });
+
+  it("never adopts a heading that would change an identifier", async () => {
+    // A hand-written heading is not evidence: "Meet" is not "GoogleMeet" once stripped, so taking
+    // it would regenerate a different register<X>Tools.
+    const result = await deriveFromDirectory(await googleMeet("# Meet Connector\n\nProse.\n"));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.spec["title"]).toBe("GoogleMeet");
+    expect(result.notes).toEqual([titleNote("GoogleMeet")]);
+  });
+
+  it("notes nothing for a default title the README confirms, and states none", async () => {
+    const dir = tmp.make("from-connector-");
+    await emitInto("zzscratch", dir);
+    const result = await deriveFromDirectory(dir);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.notes).toEqual([]);
   });
 });
 

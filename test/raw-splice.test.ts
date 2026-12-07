@@ -348,13 +348,13 @@ describe("what the 29 fixtures put in a guarded field", () => {
     }
     const counts = Object.fromEntries([...byField].map(([f, s]) => [f, s.size]));
     // `undefined` is the disposition of the other four carriers, and none of them may appear.
-    // zzcond's own guard is the ONLY dynamic pathWhen path in the corpus of fixtures — it exists
+    // zzcond's guard and bitrise_get's are the only dynamic pathWhen paths among the fixtures; zzcond's exists
     // to make this field a carrier at all (see EXPECTED_CARRIERS's own comment on it). The two
     // preState paths are zzwrite's and zzwriterest's unrecoverable writes.
     expect(counts).toEqual({
       "fetchHelper.base": 7,
       "tools[].path": 26,
-      "tools[].pathWhen[].path": 1,
+      "tools[].pathWhen[].path": 2,
       "tools[].preState.path": 2,
     });
   });
