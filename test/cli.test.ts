@@ -82,6 +82,14 @@ describe("parseCliArgs", () => {
     expect(() => parseCliArgs(["slack", "--spec", "x.json"])).toThrow(/--spec/);
   });
 
+  it("rejects two positional names instead of silently keeping the last one", () => {
+    // `acme crm` used to generate `crm` and drop `acme` without a word. The message names both,
+    // and suggests the hyphenated name, which is the likely intent.
+    expect(() => parseCliArgs(["acme", "crm"])).toThrow(
+      'The connector name was given twice: "acme" and "crm" — pass one (for example "acme-crm").',
+    );
+  });
+
   it("still accepts a bare positional name", () => {
     expect(() => parseCliArgs(["slack"])).not.toThrow();
   });
