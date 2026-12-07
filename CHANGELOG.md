@@ -19,6 +19,13 @@ is written next to the step.
 
 *Nothing pending.*
 
+## [0.15.0](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.14.0...create-nimbus-connector-v0.15.0) (2026-12-07)
+
+
+### Features
+
+* enum arguments, query maps, and a query per pathWhen guard ([#148](https://github.com/nimbus-agent/create-nimbus-connector/issues/148)) ([180e44c](https://github.com/nimbus-agent/create-nimbus-connector/commit/180e44c2bc89df1d7d4b251a41d1cd2c6b60667e))
+
 ## [0.14.0](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.13.4...create-nimbus-connector-v0.14.0) (2026-12-04)
 
 
