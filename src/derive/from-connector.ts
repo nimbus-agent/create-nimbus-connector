@@ -60,6 +60,19 @@ export function ambiguityNote(effect: string): string {
 }
 
 /**
+ * The note shown when README.md did not confirm the title (deriveSpec's `withReadmeTitle`).
+ * Every other place a title reaches is an identifier with everything but `[A-Za-z0-9]` stripped,
+ * so "Google Meet" and "GoogleMeet" read back alike — and the README is where the difference shows.
+ */
+export function titleNote(title: string): string {
+  return (
+    `the title resolves to "${title}", read back from identifiers that drop spaces and ` +
+    "punctuation, and README.md's heading did not confirm it. The regenerated README opens " +
+    `"# ${title} Connector" — set "title" by hand if the original differs.`
+  );
+}
+
+/**
  * `ConnectorSpecSchema` is a z.strictObject, so a top-level key it does not define is a hard
  * rejection — a partial draft carrying this key cannot be generated until a human deletes it.
  * The rejection is structural rather than a convention someone could forget to check: a
@@ -205,6 +218,7 @@ async function readConnectorSources(dir: string): Promise<ConnectorSources> {
   const serverPath = join(dir, "src", "server.ts");
   const manifestPath = join(dir, "nimbus.extension.json");
   const filterPath = join(dir, "src", "search-filter.ts");
+  const readmePath = join(dir, "README.md");
   const absent = [
     ...(existsSync(serverPath) ? [] : [missing("src/server.ts")]),
     ...(existsSync(manifestPath) ? [] : [missing("nimbus.extension.json")]),
@@ -221,13 +235,18 @@ async function readConnectorSources(dir: string): Promise<ConnectorSources> {
   const filterRead = existsSync(filterPath)
     ? await readInput(dir, "src/search-filter.ts")
     : undefined;
-  const unread = [serverRead, manifestRead, filterRead].filter(
+  // Optional too, and read only for its title heading (deriveSpec's `withReadmeTitle`); absent,
+  // the derived title is reported as unconfirmed. Present but unreadable is a blocker, for the
+  // filter's reason: present is not absent.
+  const readmeRead = existsSync(readmePath) ? await readInput(dir, "README.md") : undefined;
+  const unread = [serverRead, manifestRead, filterRead, readmeRead].filter(
     (r): r is Blocker => r !== undefined && typeof r !== "string",
   );
   if (unread.length > 0) return { ok: false, blockers: unread };
   const server = serverRead as string;
   const manifest = manifestRead as string;
   const filter = filterRead as string | undefined;
+  const readme = readmeRead as string | undefined;
   // The target is a generate() option rather than a spec field, so it is reported separately.
   // Decided by `targetOf`, as deriveSpec routes. An unparseable server is reported by deriveSpec
   // as a parse error; until then it is taken as the default target, which needs tools.ts.
@@ -258,6 +277,7 @@ async function readConnectorSources(dir: string): Promise<ConnectorSources> {
       manifest,
       filter,
       tools,
+      readme,
       ...(serverStatements === undefined ? {} : { serverStatements }),
     },
   };
@@ -319,11 +339,15 @@ export async function deriveFromDirectory(
   // parseSpec(derivation.spec) unconditionally, so a key nested inside `spec` would throw on
   // every ambiguous derivation. It is absent entirely when there is no ambiguity.
   const ambiguous = derivation.$effectAmbiguity ?? [];
+  const unconfirmed = derivation.$titleUnconfirmed;
   return {
     ok: true,
     spec: derivation.spec,
     target,
-    notes: ambiguous.map(ambiguityNote),
+    notes: [
+      ...ambiguous.map(ambiguityNote),
+      ...(unconfirmed === undefined ? [] : [titleNote(unconfirmed)]),
+    ],
   };
 }
 

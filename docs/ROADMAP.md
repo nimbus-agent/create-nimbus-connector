@@ -772,16 +772,15 @@ cost of closing each is named; none is proposed.**
 
 #### Three follow-ups, all deliberately not built here
 
-- **The recovered rest-kit `title` should be reported per run, like `$effectAmbiguity`.** The
-  limitation itself is recorded below under *A recovered rest-kit `title` is verified against
-  only one of its two consumers*; what is missing is the per-run note. `src/derive/index.ts`
-  has the exact precedent — `$effectAmbiguity` reports an attribution that is byte-identical
-  but not forced, on the stated grounds that semantically wrong is a real cost even when
-  byte-identical — and the `title` case is stronger, because the recovered value is byte-*visible*
-  and byte-*wrong* in a file the deriver never sees. Start from `$effectAmbiguity` rather than
-  rediscovering the shape. Deferred because widening `Derivation` is a contract change across
-  three consumers (`src/derive/from-connector.ts`, `scripts/_lib/reach.ts`,
-  `test/derive/round-trip.test.ts`).
+- **Closed 2026-12-07: the recovered `title` is confirmed or reported per run.** Went further than
+  the note this bullet asked for. `deriveSpec` now reads `README.md`'s `# <title> Connector`
+  heading (`withReadmeTitle`, `src/derive/index.ts`) and adopts it when it is the recovered title up
+  to the identifier stripping, so every identifier is unchanged by construction and the README is
+  reproduced; `google-meet` left `PARTIAL_ROUND_TRIP` for the full round trip. When no heading
+  confirms it, `Derivation` carries `$titleUnconfirmed` beside `$effectAmbiguity`, and
+  `--from-connector` prints it as a note. Applies to every style, not only rest-kit: the servers
+  target's `register<X>Tools` and the search filter's type alias are recovered from identifiers too.
+  `scripts/_lib/reach.ts`, the third consumer this bullet named, had already been retired.
 - **The `derive → emit` layering, and the rule that keeps it safe.** `parsePathTemplate` now
   lives in `src/spec.ts`, not `src/emit/server/path-template.ts`, so `src/derive/server/body.ts`
   imports the spec language rather than the emitter. The rule that placement encodes:
@@ -995,14 +994,13 @@ alone.
   here cannot do.
 - **Registrar and helper naming.** Derived by formula. A connector whose author picked a
   shorter name by hand will differ on that line.
-- **A recovered rest-kit `title` is verified against only one of its two consumers.** For
-  `style: "rest-kit"`, the deriver recovers `spec.title` by inverting the registrar name
-  `register<Title>Tool` and asserts the round trip reproduces the observed identifier
-  (`recognizeRestTitle` in `src/derive/index.ts`). `spec.title` has a second consumer
-  the deriver does not check — `src/emit/readme.ts` — and the sanitization is many-to-one, so a
-  recovered `title` that reproduces the registrar name can still regenerate a different
-  `README.md`. Bounded, not silent: the `all-identical` tier requires every emitted file to
-  match, so this downgrades such a connector to `server-identical` rather than passing falsely.
+- **A recovered `title` is only as exact as the README that confirms it.** The deriver recovers
+  `spec.title` from identifiers (`register<Title>Tool`, `register<Title>Tools`, the search filter's
+  type alias), and the sanitization behind every one of them is many-to-one. `README.md` is the one
+  consumer that writes it verbatim, so `withReadmeTitle` (`src/derive/index.ts`) reads its heading
+  to tell `Google Meet` from `GoogleMeet`. Without a README, or with a hand-written heading that is
+  not the same title up to that stripping, the identifier's spelling is kept and `--from-connector`
+  prints a note saying the title is unconfirmed — a wrong README, reported, never a wrong identifier.
 - **Wiring and tail idiom.** The emitter always writes the one-line registrar form
   (`const reg = createZodToolRegistrar(createRegisterSimpleTool(mcp));`) and a named transport
   const. Real connectors write two other forms, and `recognizeFrame`
