@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { writeFiles } from "../../src/cli.ts";
 import { initParser } from "../../src/derive/ast.ts";
@@ -259,6 +260,60 @@ describe("deriveFromDirectory", () => {
     const result = await deriveFromDirectory(tmp.make("from-connector-"));
     expect(result.ok).toBe(false);
     if (!result.ok) expect(renderBlockers("x", result.blockers)).toContain("src/server.ts");
+  });
+
+  it("names a missing file under --partial too: there is no source to draft from", async () => {
+    // Deliberate, not an oversight: every OTHER blocker downgrades to a draft under --partial,
+    // because the draft carries what was recovered. With an input absent nothing was, and an
+    // exit-0 draft that is only the marker key would read as progress.
+    const result = await deriveFromDirectory(tmp.make("from-connector-"), { partial: true });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.blockers.map((b) => b.kind)).toEqual([
+        "missing-file:src/server.ts",
+        "missing-file:nimbus.extension.json",
+      ]);
+    }
+  });
+
+  describe("a path that exists but is not a readable file", () => {
+    // A directory where the file should be is the hermetic reproduction: no permission
+    // fiddling, and it behaves alike on every platform CI runs on. It used to throw Bun's own
+    // EISDIR straight through main's top-level catch, with none of renderBlockers' formatting.
+    async function withDirectoryAt(relative: string): Promise<string> {
+      const dir = tmp.make("from-connector-");
+      await emitInto("zzwriterest", dir);
+      rmSync(join(dir, relative), { force: true });
+      mkdirSync(join(dir, relative), { recursive: true });
+      return dir;
+    }
+
+    for (const relative of ["src/server.ts", "nimbus.extension.json", "src/tools.ts"]) {
+      it(`reports an unreadable ${relative} as a blocker rather than throwing`, async () => {
+        const result = await deriveFromDirectory(await withDirectoryAt(relative));
+        expect(result.ok).toBe(false);
+        if (result.ok) return;
+        expect(result.blockers.map((b) => b.kind)).toEqual([`unreadable-file:${relative}`]);
+        expect(renderBlockers("x", result.blockers)).toContain(`unreadable-file:${relative}`);
+      });
+    }
+
+    it("reports an unreadable optional src/search-filter.ts too: present is not absent", async () => {
+      const result = await deriveFromDirectory(await withDirectoryAt("src/search-filter.ts"));
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.blockers.map((b) => b.kind)).toEqual([
+          "unreadable-file:src/search-filter.ts",
+        ]);
+      }
+    });
+
+    it("refuses under --partial as well, like a missing file", async () => {
+      const result = await deriveFromDirectory(await withDirectoryAt("src/server.ts"), {
+        partial: true,
+      });
+      expect(result.ok).toBe(false);
+    });
   });
 
   // I2 (final whole-branch review): `deriveSpec`'s `ok: true` only means every AST construct was

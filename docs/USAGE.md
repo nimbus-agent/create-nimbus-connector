@@ -278,8 +278,8 @@ committed to this project's own `fixtures/`.
 
 **Two outcomes, not one.** A connector this generator's spec language cannot fully describe is
 `blocked`, not silently approximated: the CLI prints which constructs stopped the read, as
-labels (`frame:…`, `import-from:…`, `missing-file:…`) each followed by its detail, and exits
-non-zero. This includes a spec that
+labels (`frame:…`, `import-from:…`, `missing-file:…`, `unreadable-file:…`) each followed by its
+detail, and exits non-zero. This includes a spec that
 reads back cleanly but then trips `RESERVED_IDENTIFIERS` (`src/validate.ts`) — e.g. a
 hand-authored connector whose fetch helper happens to be named `token` or `url` — reported as a
 `rejected-by-validate` blocker rather than printed as if it were a success: every spec that
@@ -287,7 +287,9 @@ reaches stdout on exit 0 has already passed `parseSpec` and `validateSpec`, whic
 the round-trip claim below true rather than aspirational. Add `--partial` to get a draft instead
 of only the report — the draft carries a `$partial` marker key that `ConnectorSpecSchema` refuses
 by construction, so it cannot be generated until you resolve every blocker and delete the key by
-hand. Either way, watch stderr: an `effect` (`read`/`write`/`delete`) that could not be pinned to
+hand. The one exception is an input that is missing or cannot be read
+(`missing-file:…`, `unreadable-file:…`): there is no source to draft from, so `--partial` still
+exits non-zero with the report. Either way, watch stderr: an `effect` (`read`/`write`/`delete`) that could not be pinned to
 one tool is printed as a note asking you to confirm it, because the manifest's `hitlRequired` set
 alone does not always say which tool earned it.
 

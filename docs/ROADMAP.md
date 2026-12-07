@@ -1149,20 +1149,13 @@ per-shape matrix and the probes behind these.
   the label overstates what ships with it. The one exception is a `--standalone` write connector,
   whose draft carries the derived tools, `TODO:` placeholders in the write-safety fields and a note
   naming each of them.
-- **`--partial` does not reach a missing-file blocker.** `deriveFromDirectory` checks
-  `existsSync` on both inputs and returns before `options.partial` is ever read, so
-  `--from-connector <dir-missing-src/server.ts> --partial` exits 1 with the same blocker report a
-  non-partial run prints, while the identical flag against a directory that has both files but
-  blocks later exits 0 with a draft. Defensible — there is no source to draft a spec from — but
-  the asymmetry is easy to miss, since every other blocker in this module does downgrade to a
-  draft under `--partial`.
-- **A file that exists but cannot be read still throws raw.** `deriveFromDirectory` gates on
-  `existsSync`, then reads both files with `Bun.file(...).text()` unguarded. A path that exists
-  but isn't a readable file — permissions, or (verified) a directory sitting where
-  `src/server.ts` should be — throws Bun's own error message straight through `main`'s top-level
-  catch, printed as one line with none of `renderBlockers`'s formatting. `missing()`'s own
-  comment in that file claims "one report shape covers every failure"; this is the failure that
-  report shape doesn't cover.
+- **Closed 2026-12-07: a missing or unreadable input refuses under `--partial` too, and says so.**
+  `--partial` downgrades every other blocker to a draft because the draft carries what was
+  recovered; with `src/server.ts`, `src/tools.ts` or the manifest absent nothing was, so it exits 1
+  with the report. That was always the behaviour — what changed is that it is now chosen, pinned by
+  a test and stated in `docs/USAGE.md`. A path that exists but cannot be read (a directory where the
+  file should be, or no permission) no longer throws raw: it is an `unreadable-file:<path>` blocker
+  in the same report, the optional `src/search-filter.ts` included.
 
 **What `--from-openapi` cannot fill.**
 
