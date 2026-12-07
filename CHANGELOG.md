@@ -19,6 +19,21 @@ is written next to the step.
 
 *Nothing pending.*
 
+## [0.15.0](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.14.0...create-nimbus-connector-v0.15.0) (2026-12-07)
+
+
+### Features
+
+* **derive:** report unreadable --from-connector input as a blocker, and the recovered title ([#144](https://github.com/nimbus-agent/create-nimbus-connector/issues/144)) ([d362fa9](https://github.com/nimbus-agent/create-nimbus-connector/commit/d362fa92547eb278a9fa873f2cf422b7fbe91335))
+* enum arguments, query maps, and a query per pathWhen guard ([#148](https://github.com/nimbus-agent/create-nimbus-connector/issues/148)) ([180e44c](https://github.com/nimbus-agent/create-nimbus-connector/commit/180e44c2bc89df1d7d4b251a41d1cd2c6b60667e))
+
+
+### Bug Fixes
+
+* **derive:** pin the property shorthand spelling in objectProps ([#143](https://github.com/nimbus-agent/create-nimbus-connector/issues/143)) ([0502067](https://github.com/nimbus-agent/create-nimbus-connector/commit/0502067933adc602935926ddac5ce0bcb33eff00)), closes [#82](https://github.com/nimbus-agent/create-nimbus-connector/issues/82)
+* reject a second positional connector name instead of keeping the last ([#142](https://github.com/nimbus-agent/create-nimbus-connector/issues/142)) ([366f637](https://github.com/nimbus-agent/create-nimbus-connector/commit/366f6377999f3cdaca579818f33aa3564b0f680c)), closes [#40](https://github.com/nimbus-agent/create-nimbus-connector/issues/40)
+* scope hoisted argument locals to their own tool in validation ([#145](https://github.com/nimbus-agent/create-nimbus-connector/issues/145)) ([ab33397](https://github.com/nimbus-agent/create-nimbus-connector/commit/ab3339729574bc436aa375c7776e4524399dc6ab)), closes [#83](https://github.com/nimbus-agent/create-nimbus-connector/issues/83)
+
 ## [0.14.0](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.13.4...create-nimbus-connector-v0.14.0) (2026-12-04)
 
 
