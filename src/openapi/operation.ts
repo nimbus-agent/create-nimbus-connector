@@ -133,6 +133,7 @@ type ArgDecl = {
   min?: number;
   max?: number;
   int?: true;
+  values?: string[];
 };
 
 /**
@@ -557,15 +558,37 @@ function mapScalarSchema(
         "carry — the generated schema does not check it.",
     );
   }
-  if (Array.isArray(schema.enum)) {
-    note(
-      c,
-      `TODO: ${where} accepts only ${schema.enum.map((v) => JSON.stringify(v)).join(", ")} in ` +
-        "the document; the spec language has no enum, so the generated schema accepts any value.",
-    );
-  }
+  if (Array.isArray(schema.enum)) applyEnum(schema.enum, arg, where, c);
   applyUncarried(schema, where, c);
   return arg;
+}
+
+/**
+ * A document `enum` as the arg's `values` when `ArgSchema` can carry it — a string arg, every
+ * member a distinct non-empty string, any default among them — and a note otherwise, so the
+ * generated schema is never silently looser than the document. Each condition is one of
+ * `ArgSchema`'s own refusals; mapping a list it would reject would hand the user a spec that
+ * fails validation for a reason the document did not cause.
+ */
+function applyEnum(members: unknown[], arg: ArgDecl, where: string, c: Collected): void {
+  const listed = members.map((v) => JSON.stringify(v)).join(", ");
+  const strings = members.filter((v): v is string => typeof v === "string" && v !== "");
+  const carried =
+    arg.type === "string" &&
+    strings.length > 0 &&
+    strings.length === members.length &&
+    new Set(strings).size === strings.length &&
+    (arg.default === undefined || strings.includes(arg.default as string));
+  if (carried) {
+    arg.values = strings;
+    return;
+  }
+  note(
+    c,
+    `TODO: ${where} accepts only ${listed} in the document; the spec language's "values" carries ` +
+      "only distinct non-empty strings on a string argument, so the generated schema accepts any " +
+      "value.",
+  );
 }
 
 /**

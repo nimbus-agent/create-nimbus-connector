@@ -247,8 +247,9 @@ export function metaPropertyNames(
  * KEY VARIABLE rather than an env var — resolving it through `stringLit` rather than handing the
  * node back is what keeps that guard "where the value is obtained" (this module's header) rather
  * than delegated to whichever caller remembers to call `stringLit` and not `identName`.
- * `process.env["VAR"]` is the only computed member `src/emit/server/` writes, so requiring a
- * literal key here is lossless.
+ * `process.env["VAR"]` is the only computed member with a LITERAL key `src/emit/server/` writes, so
+ * requiring one here is lossless. The other computed member it writes, a query `map`'s lookup, is
+ * `literalLookup` below.
  */
 export function computedMember(
   node: AstNode | undefined,
@@ -259,6 +260,24 @@ export function computedMember(
   const key = stringLit(child(node, "property"));
   if (object === undefined || key === undefined) return undefined;
   return { object, key };
+}
+
+/**
+ * `{ … }[<index>]` -> the object literal and the index expression: a computed member whose
+ * receiver is an ObjectExpression written in place. That is the one shape a query `map` emits
+ * (`mappedExpr`, src/emit/server/query.ts), and pinning the receiver to a literal is the guard: a
+ * lookup into a named table, or any other computed member, is not that shape. The index is handed
+ * back as a node because it is an expression (`p.status`, a hoisted const) the caller resolves.
+ */
+export function literalLookup(
+  node: AstNode | undefined,
+): { table: AstNode; index: AstNode } | undefined {
+  if (node?.type !== "MemberExpression") return undefined;
+  if (raw(node)["computed"] !== true) return undefined;
+  const table = child(node, "object");
+  const index = child(node, "property");
+  if (table?.type !== "ObjectExpression" || index === undefined) return undefined;
+  return { table, index };
 }
 
 // ---------------------------------------------------------------------------

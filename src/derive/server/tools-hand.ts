@@ -18,7 +18,7 @@ import {
 } from "../read.ts";
 import { type ArgFields, recognizeArgs, type SchemaShape, schemaShapeOf } from "./args.ts";
 import { type BodyTool, recognizeBodyExpr } from "./body.ts";
-import { recognizeConditionalPath } from "./conditional-path.ts";
+import { type QueryRunReader, recognizeConditionalPath } from "./conditional-path.ts";
 import {
   combineStaticStyles,
   recognizeWriteConfig,
@@ -27,7 +27,13 @@ import {
 } from "./consent.ts";
 import { mergeHoistedArgs, recognizeHoistedBlock, splitHoists } from "./hoists.ts";
 import { type PathLocal, recognizePath } from "./path-template.ts";
-import { type BasePrefix, PATH_LOCAL, type QueryEntry, recognizeQueryBlock } from "./query.ts";
+import {
+  type BasePrefix,
+  PATH_LOCAL,
+  type QueryEntry,
+  recognizeQueryBlock,
+  recognizeQueryRun,
+} from "./query.ts";
 import {
   type RegCallParts,
   recognizeSearchTool,
@@ -146,6 +152,8 @@ type ToolShape = {
   staticStyle?: StaticPathStyle;
   schemaShape: SchemaShape;
   basePrefix?: BasePrefix;
+  /** Per `pathWhen` guard: the prefix its query path still carries — see `ConditionalPath`. */
+  guardPrefixes?: (BasePrefix | undefined)[];
 };
 
 /** `handlerStyle` omitted lets ConnectorSpecSchema's `.default("concise")` apply. `staticPathStyles`/
@@ -162,6 +170,12 @@ export type ToolsResult = {
    * base be taken off that tool's own path; see `BasePrefix`.
    */
   basePrefixes: readonly (BasePrefix | undefined)[];
+  /**
+   * Parallel to `tools`: for a tool with `pathWhen`, one entry per guard, set where that guard
+   * builds its own query URL and its path therefore still carries the base prefix. Absent when no
+   * tool has such a guard, so every other result is what it always was.
+   */
+  guardPrefixes?: readonly ((BasePrefix | undefined)[] | undefined)[];
 };
 
 /** The per-tool evidence `toolColumns` reads — the part both styles' shapes have in common. */
@@ -170,6 +184,7 @@ type ColumnSource<F> = {
   readonly staticStyle?: StaticPathStyle;
   readonly schemaShape: SchemaShape;
   readonly basePrefix?: BasePrefix;
+  readonly guardPrefixes?: (BasePrefix | undefined)[];
 };
 
 /**
@@ -186,12 +201,16 @@ export function toolColumns<F>(shapes: readonly ColumnSource<F>[]): {
   staticPathStyles: (StaticPathStyle | undefined)[];
   schemaShapes: SchemaShape[];
   basePrefixes: (BasePrefix | undefined)[];
+  guardPrefixes?: ((BasePrefix | undefined)[] | undefined)[];
 } {
   return {
     tools: shapes.map((s) => s.fields),
     staticPathStyles: shapes.map((s) => s.staticStyle),
     schemaShapes: shapes.map((s) => s.schemaShape),
     basePrefixes: shapes.map((s) => s.basePrefix),
+    ...(shapes.some((s) => s.guardPrefixes !== undefined)
+      ? { guardPrefixes: shapes.map((s) => s.guardPrefixes) }
+      : {}),
   };
 }
 
@@ -509,8 +528,22 @@ function recognizeConditionalTool(
   // path is a path like any other and may name a hoisted local, so `locals` has to be resolved
   // before any rung's return can be read.
   const section = splitHoists(statements);
-  const ladder = recognizeConditionalPath(section.rest, param, (node) =>
-    pathFromJsonResult(node, section.locals, helperLocal),
+  // A query run — a guard's own, or the fallthrough's — ends in the `path` binding and a READ of
+  // it: `renderTool` permits a guard's query only on a GET, and a ladder over the write helper is
+  // refused for `plainReadPath`'s reason. The run's hoists are the handler's, above the ladder.
+  const readQuery: QueryRunReader = (run) => {
+    const block = recognizeQueryRun(run, preamble.args, "binds-path", section.locals);
+    if (block?.returned === undefined) return undefined;
+    const fetched = fetchFromJsonResult(block.returned, helperLocal);
+    if (fetched === undefined || !isIdent(fetched.path, PATH_LOCAL)) return undefined;
+    if (fetched.method !== undefined || fetched.bodyNode !== undefined) return undefined;
+    return { path: block.path, query: block.query, basePrefix: block.basePrefix };
+  };
+  const ladder = recognizeConditionalPath(
+    section.rest,
+    param,
+    (node) => pathFromJsonResult(node, section.locals, helperLocal),
+    readQuery,
   );
   if (ladder === undefined) return undefined;
 
@@ -523,6 +556,7 @@ function recognizeConditionalTool(
       description: preamble.description,
       args: mergedArgs,
       path: ladder.path,
+      ...(ladder.query === undefined ? {} : { query: ladder.query }),
       pathWhen: ladder.pathWhen,
     },
     isBlock: true,
@@ -530,6 +564,8 @@ function recognizeConditionalTool(
     votesHandlerStyle: false,
     staticStyle: ladder.staticStyle,
     schemaShape: preamble.schemaShape,
+    ...(ladder.basePrefix === undefined ? {} : { basePrefix: ladder.basePrefix }),
+    ...(ladder.guardPrefixes === undefined ? {} : { guardPrefixes: ladder.guardPrefixes }),
   };
 }
 
