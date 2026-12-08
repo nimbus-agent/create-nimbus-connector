@@ -17,6 +17,16 @@ section carries no `###` sub-heading and no bulleted entry. The gate runs before
 `npm publish`, because npm cannot unpublish after 72 hours; the recovery path when it fires
 is written next to the step.
 
+*Nothing pending.*
+
+## [0.18.0](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.17.0...create-nimbus-connector-v0.18.0) (2026-12-08)
+
+
+### Features
+
+* env accessors on the shared client read through requiredEnv and optionalEnv ([#159](https://github.com/nimbus-agent/create-nimbus-connector/issues/159)) ([577b39e](https://github.com/nimbus-agent/create-nimbus-connector/commit/577b39ec4f78b8a72df417979a7d445acc07fcd7))
+* query tools fetch through the shared JSON client on the servers target ([#157](https://github.com/nimbus-agent/create-nimbus-connector/issues/157)) ([0fb887c](https://github.com/nimbus-agent/create-nimbus-connector/commit/0fb887c324f6ffa6b5499326626dcd7183e2ffd0))
+
 ### Breaking: query tools fetch through the shared JSON client too
 
 On the servers target, a `hand-rolled` or `read-only-kit` connector with a `query` entry (on a tool
@@ -45,8 +55,6 @@ and `optionalEnv("X_URL", "<default>")` in place of `process.env["X_URL"]?.trim(
 and the error message is the same). A guard over several vars keeps its inline form. `handWritten`
 connectors, `rest-kit` and the standalone target are unchanged. `requiredEnv` and `optionalEnv` are
 newly reserved identifiers.
-
-*Nothing pending.*
 
 ## [0.17.0](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.16.0...create-nimbus-connector-v0.17.0) (2026-12-08)
 
