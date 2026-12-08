@@ -118,8 +118,10 @@ byte, and nothing under `packages/gateway/src` calls `performHandshake` — its 
 peer's hello before serving would therefore wait forever under the only host that runs it, and the
 template tool's connectors would too. So this precondition is gated on a gateway change as well as
 on precondition 4, and **building the prologue here before that change lands would emit connectors
-that hang** — a path that typechecks, passes `standalone-acceptance` (which drives MCP directly)
-and never works in Nimbus. It is not being built until the gateway sends a hello; re-check this
+that hang** — a path that typechecks and never works in Nimbus. `standalone-acceptance` would not
+catch it either: no fixture declares `contractVersions`, so the prologue would be emitted for none
+of them and the suite would pass without running it (a fixture that did enable it would fail there
+too, since the harness sends MCP `initialize` with no hello and times out). It is not being built until the gateway sends a hello; re-check this
 paragraph against Nimbus before starting it.
 
 **Why it was byte-safe by construction** (when the byte invariant existed). The manifest field that would gate it,
