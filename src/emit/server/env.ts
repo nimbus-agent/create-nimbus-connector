@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import type { ConnectorSpec, EnvSchema } from "../../spec.ts";
+import { authHeadersEntry, type ConnectorSpec, type EnvSchema } from "../../spec.ts";
 
 type EnvEntry = z.infer<typeof EnvSchema>;
 
@@ -387,14 +387,43 @@ export function renderEnvAccessor(e: EnvEntry, serviceLabel = "Connector", kit =
 }
 
 /**
+ * The entries that become accessor functions: every one, less the one a shared-client config hands
+ * to `envAuthHeaders` instead (`authHeadersEntry`), which therefore reads no env of its own here.
+ */
+function accessorEntries(spec: ConnectorSpec, kit: boolean): EnvEntry[] {
+  const inline = authHeadersEntry(spec, kit);
+  return spec.env.filter((e) => e !== inline);
+}
+
+/**
+ * The `envAuthHeaders({ env, scheme?, header?, extra? })` call that replaces that accessor. Each key
+ * only when it moves off the helper's default: `scheme` for an `authScheme` (`Bearer` is the
+ * default) or `""` for `auth: "headers"`, whose token is sent bare; `header` for a header that is
+ * not `Authorization`; `extra` for `extraHeaders`.
+ */
+export function renderAuthHeadersCall(e: EnvEntry): string {
+  const headerName = e.auth === "headers" ? e.headerNames![0]! : "Authorization";
+  const scheme = e.auth === "headers" ? "" : e.authScheme;
+  const extra = extraProps(e);
+  const props = [
+    `env: ${JSON.stringify(e.vars[0])}`,
+    ...(scheme === undefined ? [] : [`scheme: ${JSON.stringify(scheme)}`]),
+    ...(headerName === "Authorization" ? [] : [`header: ${JSON.stringify(headerName)}`]),
+    ...(extra.length === 0 ? [] : [`extra: { ${extra.join(", ")} }`]),
+  ];
+  return `envAuthHeaders({ ${props.join(", ")} })`;
+}
+
+/**
  * Renders every env accessor for a spec, in declaration order, preceded by the shared
  * trailing-slash helper when any of them calls it. Emitted once however many accessors do
  * — two declarations of `trimTrailingSlash` in one module is a redeclaration error, and no
  * corpus connector emits it twice.
  */
 export function renderEnvAccessors(spec: ConnectorSpec, kit = false): string {
-  const accessors = spec.env.map((e) => renderEnvAccessor(e, spec.serviceLabel, kit));
-  const needsTrim = spec.env.some((e) => e.transform === "trimTrailingSlashFn");
+  const entries = accessorEntries(spec, kit);
+  const accessors = entries.map((e) => renderEnvAccessor(e, spec.serviceLabel, kit));
+  const needsTrim = entries.some((e) => e.transform === "trimTrailingSlashFn");
   return (needsTrim ? [TRIM_TRAILING_SLASH_FN, ...accessors] : accessors).join("\n\n");
 }
 
@@ -405,7 +434,9 @@ export function renderEnvAccessors(spec: ConnectorSpec, kit = false): string {
  */
 export function envKitImportNames(spec: ConnectorSpec, kit: boolean): string[] {
   const forms = new Set(
-    spec.env.map((e) => (e.auth === "basic" && kit ? "required" : kitReads(e, kit))),
+    accessorEntries(spec, kit).map((e) =>
+      e.auth === "basic" && kit ? "required" : kitReads(e, kit),
+    ),
   );
   return [
     ...(forms.has("optional") ? ["optionalEnv"] : []),

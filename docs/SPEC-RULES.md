@@ -345,6 +345,17 @@ over several vars at once (an `auth: "headers"` entry with two `headerNames`) st
 message names every var, which no single `requiredEnv` call says. The accessor itself, its name and
 its bindings are unchanged; the module imports each reader only when an accessor calls it.
 
+**The header accessor can be the module's own `envAuthHeaders`.** When the entry
+`fetchHelper.headers` names is one required token (one var, no `default`, no `tokenLocal`) sent as
+`auth: "bearer"` or `auth: "headers"`, the config calls `envAuthHeaders({ env, scheme?, header?,
+extra? })` in its place and no accessor is emitted for it, the form 30 of nimbus-mcp-servers' 36
+live calls take (measured 2026-12-08 at `24ae1f0`). `authScheme` becomes `scheme`; `auth:
+"headers"` becomes `scheme: ""` plus `header` when the name is not `Authorization`; `extraHeaders`
+becomes `extra`. Each key is written only off the helper's default. The headers sent are the same;
+only the object's key order moves (`extra` after `Accept`, which `extraHeaders` may not name). The
+entry's `local` and `bindings` appear nowhere in that output, so a spec derived from it names the
+accessor `authHeaders` (or `authHeaders2`, clear of the others) and binds `t`.
+
 **These keep the hand-written `fetch` helpers** (`usesJsonApiKit` in `src/spec.ts`), because
 the shared client cannot carry them:
 

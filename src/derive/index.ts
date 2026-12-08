@@ -1,6 +1,8 @@
 import {
   type ConnectorSpec,
   capitalize,
+  type EnvSpec,
+  inlinesAuthHeaders,
   type StaticPathStyle,
   titleIdentifier,
   usesJsonApiKit,
@@ -29,6 +31,8 @@ import {
 } from "./server/cli.ts";
 import { type EnvEntry, recognizeEnv } from "./server/env.ts";
 import {
+  AUTH_HEADERS_LOCAL,
+  type AuthHeadersEntry,
   type FetchHelperFields,
   type RecognizedFetchHelper,
   type RecognizedWriteHelper,
@@ -417,6 +421,35 @@ export function voteArgsSchemaStyle(
  * base template may contain rather than anything this function decides. Recorded rather than
  * fixed, so the refusal above is not read as covering more than it does.
  */
+/** `base`, or `base2`, `base3`… — the first no accessor in `env` is already named. */
+function freeLocal(base: string, env: readonly EnvEntry[]): string {
+  const taken = new Set(
+    env.flatMap((e) => [e.local, ...(e.tokenLocal === undefined ? [] : [e.tokenLocal])]),
+  );
+  let name = base;
+  for (let n = 2; taken.has(name); n++) name = `${base}${n}`;
+  return name;
+}
+
+/**
+ * The env entry an `envAuthHeaders(...)` config stands for, in the shape `recognizeEnv` gives every
+ * other one. Its binding is never emitted (the shared helper reads the var itself), so it is the
+ * one-letter `t` a dozen fixtures already use rather than a name derived from the var, which could
+ * land on a reserved word.
+ */
+function authHeadersEnvEntry(entry: AuthHeadersEntry, local: string): EnvEntry {
+  return {
+    vars: [...entry.vars],
+    local,
+    bindings: ["t"],
+    required: false,
+    auth: entry.auth,
+    ...(entry.authScheme === undefined ? {} : { authScheme: entry.authScheme }),
+    ...(entry.headerNames === undefined ? {} : { headerNames: [...entry.headerNames] }),
+    ...(entry.extraHeaders === undefined ? {} : { extraHeaders: { ...entry.extraHeaders } }),
+  };
+}
+
 /**
  * The env readers the accessors of a shared-client module call, in the import's order — the
  * deriver's own reading of src/emit/server/env.ts's `kitReads`, which it may not import: a
@@ -988,11 +1021,36 @@ function deriveSharedStyleSpec(
   // After the client, because it decides how the accessors read: through the shared module's own
   // `requiredEnv` / `optionalEnv` on that client, inline otherwise (src/emit/server/env.ts's
   // `kitReads`).
-  const { entries: env, tokenServiceLabels } = recognizeEnv(
+  const { entries: accessorEnv, tokenServiceLabels } = recognizeEnv(
     frame.verifyStatements,
     claims,
     jsonApi !== undefined,
   );
+  // The entry an `envAuthHeaders(...)` config stands for joins the env the accessors gave, under a
+  // name no accessor took (the module spells none — see AUTH_HEADERS_LOCAL). Last, since the
+  // emitter writes it nowhere among the accessors, so its place in the list moves no byte.
+  const authHeaders = jsonApi?.authHeaders;
+  const authLocal =
+    authHeaders === undefined ? undefined : freeLocal(AUTH_HEADERS_LOCAL, accessorEnv);
+  const env: EnvEntry[] =
+    authHeaders === undefined || authLocal === undefined
+      ? accessorEnv
+      : [...accessorEnv, authHeadersEnvEntry(authHeaders, authLocal)];
+  // The other direction: an accessor the config names by reference that the emitter would have
+  // written as `envAuthHeaders(...)` instead is not its output.
+  const named = env.find((e) => e.local === jsonApi?.fields.headers);
+  if (
+    jsonApi !== undefined &&
+    authHeaders === undefined &&
+    named !== undefined &&
+    inlinesAuthHeaders(named as EnvSpec)
+  ) {
+    return blocked(
+      "env:auth-headers-accessor",
+      `the shared client's config calls the accessor "${named.local}", which its spec would ` +
+        "regenerate as an envAuthHeaders(...) call",
+    );
+  }
   const asHelper = (present: boolean) =>
     present && jsonApi !== undefined
       ? { fields: jsonApi.fields, passthrough: false, awaitedHeaders: false }
@@ -1013,7 +1071,12 @@ function deriveSharedStyleSpec(
   // Where both exist they have already been checked equal, so which one is spread into the spec
   // below cannot matter — but taking the read helper's keeps `normalizeLeadingSlash` and
   // `jsonFallbackRaw`, which only it can carry.
-  const fetchHelper = jsonApi?.fields ?? recognizedHelper?.fields ?? writeHelper?.fields;
+  const fetchHelper =
+    (jsonApi === undefined
+      ? undefined
+      : { ...jsonApi.fields, ...(authLocal === undefined ? {} : { headers: authLocal }) }) ??
+    recognizedHelper?.fields ??
+    writeHelper?.fields;
   // A `cli` connector's runner and AWS env builder, both module-scope and both optional; the
   // imports of the three CLI kits say whether the module is one at all, since a connector of
   // recoverable `cli` writes has neither.
@@ -1122,7 +1185,7 @@ function deriveSharedStyleSpec(
   // recognizer never sees: the import names one exactly when an accessor calls it, so one named and
   // unused, or used and not named, is a module no spec regenerates.
   if (jsonApi !== undefined) {
-    const wanted = envReadersFor(env);
+    const wanted = envReadersFor(accessorEnv);
     if (wanted.join() !== jsonApi.envReaders.join()) {
       return blocked(
         "env:reader-import-mismatch",
