@@ -612,7 +612,8 @@ function helperSections(spec: ConnectorSpec, consent = false): string[] {
     // rest-kit. Rest-kit's makeRestToolRegistrar resolves the credential itself via
     // requireProcessEnv(cfg.tokenEnv), so an accessor would never be called; calling
     // renderEnvAccessors unconditionally would emit dead code.
-    ...(isHandStyle(spec) && spec.env.length > 0 ? [renderEnvAccessors(spec)] : []),
+    // On the shared client the accessors read through its own `requiredEnv` / `optionalEnv`.
+    ...(isHandStyle(spec) && spec.env.length > 0 ? [renderEnvAccessors(spec, jsonApi)] : []),
     // Both helpers are conditional, on the same rule stated twice: emit it only if the
     // emitted module calls it. The read helper is skipped when no non-stub GET tool exists
     // (see renderReadHelper); the write helper is skipped when no non-GET tool exists (see

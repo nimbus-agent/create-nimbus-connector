@@ -1562,6 +1562,12 @@ export type RecognizedJsonApiHelpers = {
   readonly fields: FetchHelperFields;
   readonly read: boolean;
   readonly write: boolean;
+  /**
+   * The env readers the same import names (`optionalEnv`, `requiredEnv`), in its order. Evidence
+   * about the ACCESSORS, which this recognizer never reads: the assembly holds it to the env
+   * entries it derived, as it holds the passthrough line to the tools.
+   */
+  readonly envReaders: readonly string[];
 };
 
 /** `key: <value>` where the shorthand is written exactly when the value is the key's own name. */
@@ -1674,15 +1680,18 @@ function factoryConst(
   return args?.[0] === undefined ? undefined : { name: decl.name, arg: args[0] };
 }
 
+const ENV_READERS = ["optionalEnv", "requiredEnv"] as const;
+
 /**
  * The env-json-api import, naming exactly what the module's clients need, in the emitter's order:
- * the getter, the sender, and the config's type when both share one.
+ * the getter, the sender, and the config's type when both share one — then any of the env readers
+ * (`ENV_READERS`, in that order), returned for the assembly to check against the accessors.
  */
 function jsonApiImport(
   statements: readonly AstNode[],
   read: boolean,
   write: boolean,
-): AstNode | undefined {
+): { statement: AstNode; envReaders: string[] } | undefined {
   const imports = statements.filter((s) => importSource(s) === ENV_JSON_API);
   const only = imports[0];
   if (imports.length !== 1 || only === undefined || isTypeOnlyImport(only)) return undefined;
@@ -1692,15 +1701,18 @@ function jsonApiImport(
     ...(read && write ? [{ name: "JsonApiConfig", isType: true }] : []),
   ];
   const names = importNames(only);
-  const same =
-    names?.length === expected.length &&
-    names.every(
-      (n, i) =>
-        n.imported === expected[i]?.name &&
-        n.local === n.imported &&
-        n.isType === expected[i].isType,
-    );
-  return same ? only : undefined;
+  if (names === undefined || names.length < expected.length) return undefined;
+  const same = expected.every(
+    (e, i) =>
+      names[i]!.imported === e.name && names[i]!.local === e.name && names[i]!.isType === e.isType,
+  );
+  if (!same) return undefined;
+  const readers = names.slice(expected.length);
+  const order = ENV_READERS.filter((r) => readers.some((n) => n.imported === r));
+  const readersOk =
+    readers.length === order.length &&
+    readers.every((n, i) => n.imported === order[i] && n.local === n.imported && !n.isType);
+  return readersOk ? { statement: only, envReaders: order } : undefined;
 }
 
 /**
@@ -1751,10 +1763,10 @@ export function recognizeJsonApiHelpers(
   if (config === undefined || imported === undefined) return undefined;
 
   claimed.push(
-    imported,
+    imported.statement,
     ...[getter, sender].flatMap((c) => (c === undefined ? [] : [c.statement])),
   );
   if (config.constStatement !== undefined) claimed.push(config.constStatement);
   claims.claim(claimed, "json-api-helpers");
-  return { fields: { local, ...config.fields }, read, write };
+  return { fields: { local, ...config.fields }, read, write, envReaders: imported.envReaders };
 }

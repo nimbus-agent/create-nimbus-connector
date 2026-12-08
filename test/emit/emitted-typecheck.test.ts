@@ -220,6 +220,12 @@ export function createJsonSender(
 ): (method: string, path: string, body: unknown) => Promise<unknown> {
   throw new Error("stub");
 }
+export function requiredEnv(_name: string): string {
+  throw new Error("stub");
+}
+export function optionalEnv(_name: string, _fallback: string): string {
+  throw new Error("stub");
+}
 `;
 
 const MCP_SEARCH_TOOL_STANDIN = `export type SearchFilter = (item: unknown, query: string) => boolean;

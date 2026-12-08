@@ -297,9 +297,10 @@ describe("a shared-client module that is not this generator's output is refused"
     });
     // A shared-client module's query tools are read only as the search run (`queryTail`), so the
     // tool is recognized by nothing; `recognizeTools` reads a module's tools all or none, so all
-    // three `reg(...)` statements block by name.
+    // three `reg(...)` statements block by name. So does its `headers` accessor, read inline where a
+    // shared-client module reads through `requiredEnv`.
     expect(d.ok).toBe(false);
-    expect(kinds(d)).toEqual(["call:reg", "call:reg", "call:reg"]);
+    expect(kinds(d)).toEqual(["function:headers", "call:reg", "call:reg", "call:reg"]);
   });
 });
 
@@ -444,5 +445,88 @@ describe("the shared client's query run, read back", () => {
     ],
   ])("refuses %s", (_label, name, from, to) => {
     expect(derive(fixture(name), swap(from, to)).ok).toBe(false);
+  });
+});
+
+describe("the shared client's env readers, read back", () => {
+  it("round-trips requiredEnv, optionalEnv and the basic pair, and keeps a combined guard inline", () => {
+    // sentry: a default and two one-var guards; zzauthbasic: a basic credential; datadog: a default
+    // beside a two-var `headers` guard, whose one message no `requiredEnv` can say. (zendesk's basic
+    // pair round-trips in test/derive/round-trip.test.ts, which supplies its search filter.)
+    for (const name of ["sentry", "zzauthbasic", "datadog"]) {
+      const d = roundTrips(fixture(name));
+      expect({ name, ok: d.ok }).toEqual({ name, ok: true });
+    }
+    const datadog = emit(fixture("datadog")).get("src/tools.ts")!;
+    expect(datadog).toContain('const s = optionalEnv("DD_SITE", "datadoghq.com");');
+    expect(datadog).toContain('throw new Error("DD_API_KEY and DD_APP_KEY must be set");');
+  });
+
+  const SENTRY_ORG_KIT = 'const o = requiredEnv("SENTRY_ORG_SLUG");';
+  const SENTRY_ORG_INLINE =
+    'const o = process.env["SENTRY_ORG_SLUG"]?.trim();\n' +
+    '  if (o === undefined || o === "") {\n' +
+    '    throw new Error("SENTRY_ORG_SLUG is not set");\n' +
+    "  }";
+
+  // Each row is ONE edit to the module the emitter wrote.
+  it.each([
+    ["a one-var guard written inline beside the kit", "sentry", SENTRY_ORG_KIT, SENTRY_ORG_INLINE],
+    [
+      "a requiredEnv read that still carries its guard",
+      "sentry",
+      SENTRY_ORG_KIT,
+      `${SENTRY_ORG_KIT}\n  if (o === undefined || o === "") {\n    throw new Error("SENTRY_ORG_SLUG is not set");\n  }`,
+    ],
+    [
+      "a default read inline beside the kit",
+      "sentry",
+      'const u = optionalEnv("SENTRY_URL", "https://sentry.io");',
+      'const u = process.env["SENTRY_URL"]?.trim() || "https://sentry.io";',
+    ],
+    [
+      "a basic credential read inline beside the kit",
+      "zzauthbasic",
+      'const k = requiredEnv("ZZAUTHBASIC_KEY");',
+      'const k = process.env["ZZAUTHBASIC_KEY"]?.trim();\n  if (k === undefined || k === "") {\n    throw new Error("ZZAUTHBASIC_KEY is not set");\n  }',
+    ],
+    [
+      "a two-var guard split into requiredEnv reads",
+      "datadog",
+      'const ak = process.env["DD_API_KEY"]?.trim();\n  const app = process.env["DD_APP_KEY"]?.trim();\n  if (ak === undefined || ak === "" || app === undefined || app === "") {\n    throw new Error("DD_API_KEY and DD_APP_KEY must be set");\n  }',
+      'const ak = requiredEnv("DD_API_KEY");\n  const app = requiredEnv("DD_APP_KEY");',
+    ],
+    [
+      "an import naming a reader no accessor calls",
+      "zzauthbasic",
+      "import { createJsonGetter, requiredEnv }",
+      "import { createJsonGetter, optionalEnv, requiredEnv }",
+    ],
+    [
+      "the readers imported out of order",
+      "sentry",
+      "import { createJsonGetter, optionalEnv, requiredEnv }",
+      "import { createJsonGetter, requiredEnv, optionalEnv }",
+    ],
+    [
+      "a reader imported under another name",
+      "zzauthbasic",
+      "import { createJsonGetter, requiredEnv }",
+      "import { createJsonGetter, requiredEnv as needEnv }",
+    ],
+  ])("refuses %s", (_label, name, from, to) => {
+    // Unedited, the same module derives — so the refusal is the edit's, not the fixture's.
+    expect(derive(fixture(name)).ok).toBe(true);
+    expect(derive(fixture(name), swap(from, to)).ok).toBe(false);
+  });
+
+  it("refuses a kit reader in a module on the hand-written helpers", () => {
+    const sentry = fixture("sentry");
+    const handWritten = {
+      ...sentry,
+      fetchHelper: { ...(sentry["fetchHelper"] as object), handWritten: true },
+    };
+    const d = derive(handWritten, swap(SENTRY_ORG_INLINE, SENTRY_ORG_KIT));
+    expect(d.ok).toBe(false);
   });
 });

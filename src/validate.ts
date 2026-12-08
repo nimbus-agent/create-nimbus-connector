@@ -160,6 +160,10 @@ export const RESERVED_IDENTIFIERS: readonly string[] = [
   // `search` is the corpus's own majority name for this const (the note above).
   "search",
   "qs",
+  // The shared JSON client's env readers (src/emit/server/env.ts's `kitReads`), imported at module
+  // scope from `shared/env-json-api.ts` when an accessor on that client calls them.
+  "requiredEnv",
+  "optionalEnv",
   // Task 4 fix round 2: the query branch's absolute-URL passthrough (fetch-helper.ts's
   // hasQueryTool gate) declares `const url = path.startsWith("http") ? path : ...` at
   // function scope, inside `renderFetchHelper` (the read helper) and `renderWriteHelper` —

@@ -417,6 +417,22 @@ export function voteArgsSchemaStyle(
  * base template may contain rather than anything this function decides. Recorded rather than
  * fixed, so the refusal above is not read as covering more than it does.
  */
+/**
+ * The env readers the accessors of a shared-client module call, in the import's order — the
+ * deriver's own reading of src/emit/server/env.ts's `kitReads`, which it may not import: a
+ * defaulted entry reads through `optionalEnv`, and a guarded one-var entry, or any `basic` one
+ * (each credential guarded on its own), through `requiredEnv`.
+ */
+function envReadersFor(env: readonly EnvEntry[]): string[] {
+  const optional = env.some((e) => e.default !== undefined);
+  const required = env.some(
+    (e) =>
+      e.default === undefined &&
+      (e.auth === "basic" || ((e.required || e.auth !== undefined) && e.vars.length === 1)),
+  );
+  return [...(optional ? ["optionalEnv"] : []), ...(required ? ["requiredEnv"] : [])];
+}
+
 function rebaseQueryTools<
   T extends { readonly path?: string; readonly pathWhen?: readonly { readonly path: string }[] },
 >(
@@ -962,7 +978,6 @@ function deriveSharedStyleSpec(
   filterSource: string | undefined,
   servers: boolean,
 ): Derivation {
-  const { entries: env, tokenServiceLabels } = recognizeEnv(frame.verifyStatements, claims);
   // The servers target's shared JSON client first (`usesJsonApiKit`); the hand-written helpers
   // otherwise. A json-api module is handed to the checks below as a read and a write helper with
   // no passthrough and no awaited headers — which is what the shared client is — so the presence
@@ -970,6 +985,14 @@ function deriveSharedStyleSpec(
   // Servers only: the SDK has no shared JSON client, so standalone output never imports it, and a
   // standalone module that does is left unclaimed to block by name.
   const jsonApi = servers ? recognizeJsonApiHelpers(frame.verifyStatements, claims) : undefined;
+  // After the client, because it decides how the accessors read: through the shared module's own
+  // `requiredEnv` / `optionalEnv` on that client, inline otherwise (src/emit/server/env.ts's
+  // `kitReads`).
+  const { entries: env, tokenServiceLabels } = recognizeEnv(
+    frame.verifyStatements,
+    claims,
+    jsonApi !== undefined,
+  );
   const asHelper = (present: boolean) =>
     present && jsonApi !== undefined
       ? { fields: jsonApi.fields, passthrough: false, awaitedHeaders: false }
@@ -1094,6 +1117,20 @@ function deriveSharedStyleSpec(
     sharedClient: jsonApi !== undefined,
   });
   if (disagreement !== undefined) return disagreement;
+
+  // The env readers the shared client's import names are evidence about the accessors, which that
+  // recognizer never sees: the import names one exactly when an accessor calls it, so one named and
+  // unused, or used and not named, is a module no spec regenerates.
+  if (jsonApi !== undefined) {
+    const wanted = envReadersFor(env);
+    if (wanted.join() !== jsonApi.envReaders.join()) {
+      return blocked(
+        "env:reader-import-mismatch",
+        `the shared client's import names [${jsonApi.envReaders.join(", ")}], but the env ` +
+          `accessors call [${wanted.join(", ")}]`,
+      );
+    }
+  }
 
   // The same class of guard, one recognizer further along: the query tools' base prefixes and the
   // fetch helper's own base are recovered independently and have to agree. See `rebaseQueryTools`,

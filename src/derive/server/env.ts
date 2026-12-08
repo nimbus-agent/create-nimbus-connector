@@ -124,7 +124,12 @@ function envVarRead(init: AstNode | undefined): string | undefined {
   return memberOn(computed.object, "process") === "env" ? computed.key : undefined;
 }
 
-type ReadLine = { var: string; binding: string; default?: string };
+/**
+ * `kit` marks a read through the shared module's own readers — `requiredEnv("<VAR>")`, which
+ * carries its guard, or `optionalEnv("<VAR>", "<default>")` — the form src/emit/server/env.ts's
+ * `kitReads` writes on a module that fetches through `shared/env-json-api.ts`.
+ */
+type ReadLine = { var: string; binding: string; default?: string; kit?: true };
 
 /**
  * One `const <binding> = process.env["<VAR>"]?.trim();` line, or its defaulted form
@@ -139,6 +144,19 @@ function parseReadLine(stmt: AstNode): ReadLine | undefined {
   if (decl?.init === undefined) return undefined;
   const binding = decl.name;
   const init = decl.init;
+
+  const required = callTo(init, "requiredEnv", 1);
+  if (required !== undefined) {
+    const variable = stringLit(required[0]);
+    return variable === undefined ? undefined : { var: variable, binding, kit: true };
+  }
+  const optional = callTo(init, "optionalEnv", 2);
+  if (optional !== undefined) {
+    const variable = stringLit(optional[0]);
+    const fallback = stringLit(optional[1]);
+    if (variable === undefined || fallback === undefined) return undefined;
+    return { var: variable, binding, default: fallback, kit: true };
+  }
 
   const or = logical(init);
   if (or?.operator === "||") {
@@ -450,6 +468,8 @@ function collectReadLines(statements: readonly AstNode[]): ReadSection | undefin
   // so a mix of defaulted and bare reads is not a shape this entry's spec field can produce.
   const defaults = new Set(reads.map((r) => r.default));
   if (defaults.size !== 1) return undefined;
+  // And `kitReads` decides the form per entry, so one entry never mixes the two.
+  if (new Set(reads.map((r) => r.kit === true)).size !== 1) return undefined;
 
   return { reads, rest: statements.slice(i) };
 }
@@ -546,7 +566,33 @@ function buildPlainEntry(arg: AstNode, ctx: EntryContext): EnvEntry | undefined 
  * is left unclaimed — approximating it would silently drop the field that shape encodes, which
  * is the defect this rewrite exists to close.
  */
-function recognizeOne(fn: AstNode): EnvEntry | undefined {
+/**
+ * Whether an entry's reads are in the form `kitReads` (src/emit/server/env.ts) writes for it, and
+ * whether the entry is guarded: a kit `requiredEnv` read carries its guard, so it stands alone and
+ * counts as guarded. On the kit (`kit`), a defaulted read must be `optionalEnv` and a read guarded on
+ * its own must be `requiredEnv`; only a guard over several vars at once keeps the inline form. Off
+ * it, a kit read is never written. `undefined` refuses.
+ */
+function kitGuarded(
+  reads: readonly ReadLine[],
+  guardNode: AstNode | undefined,
+  kit: boolean,
+): { guarded: boolean } | undefined {
+  const isKit = reads[0]!.kit === true;
+  if (isKit !== (kit && (reads[0]!.default !== undefined || isKitRequired(reads, guardNode)))) {
+    return undefined;
+  }
+  if (isKit && reads[0]!.default === undefined) return { guarded: true };
+  return { guarded: guardNode !== undefined };
+}
+
+/** A required read `kitReads` writes as `requiredEnv`: one var, its guard (or its kit form). */
+function isKitRequired(reads: readonly ReadLine[], guardNode: AstNode | undefined): boolean {
+  if (reads.length !== 1 || reads[0]!.default !== undefined) return false;
+  return reads[0]!.kit === true ? guardNode === undefined : guardNode !== undefined;
+}
+
+function recognizeOne(fn: AstNode, kit = false): EnvEntry | undefined {
   // renderEnvAccessor's tail is never async.
   if (isAsyncFunction(fn)) return undefined;
 
@@ -565,6 +611,8 @@ function recognizeOne(fn: AstNode): EnvEntry | undefined {
   // guardLines never emits a guard once a default is present, regardless of required/auth.
   if (defaultValue !== undefined && guardNode !== undefined) return undefined;
   if (guardNode !== undefined && !verifyGuard(guardNode, reads)) return undefined;
+  const form = kitGuarded(reads, guardNode, kit);
+  if (form === undefined) return undefined;
 
   const arg = returnArgument(tail.returnStmt);
   if (arg === undefined) return undefined;
@@ -589,7 +637,7 @@ function recognizeOne(fn: AstNode): EnvEntry | undefined {
     vars: reads.map((r) => r.var),
     bindings: reads.map((r) => r.binding),
     local,
-    guarded: guardNode !== undefined,
+    guarded: form.guarded,
     defaultValue,
   };
   return arg.type === "ObjectExpression" ? buildAuthEntry(arg, ctx) : buildPlainEntry(arg, ctx);
@@ -613,6 +661,7 @@ function recognizeOne(fn: AstNode): EnvEntry | undefined {
  */
 function matchSplitBearerReader(
   fn: AstNode,
+  kit = false,
 ): { readonly var: string; readonly binding: string; readonly local: string } | undefined {
   // renderSplitAccessor's reader half is never async and always returns exactly `string`.
   if (isAsyncFunction(fn) || typeAnnotationName(functionReturnType(fn)) !== "string") {
@@ -627,9 +676,14 @@ function matchSplitBearerReader(
   const read = section.reads[0]!;
   if (read.default !== undefined) return undefined;
 
+  // The reader's one var is always guarded: `requiredEnv` alone on the kit, the read and its guard
+  // off it.
   const tail = splitBodyTail(section.rest);
-  if (tail?.guardNode === undefined) return undefined;
-  if (!verifyGuard(tail.guardNode, section.reads)) return undefined;
+  if (tail === undefined || (read.kit === true) !== kit) return undefined;
+  if (kit ? tail.guardNode !== undefined : tail.guardNode === undefined) return undefined;
+  if (tail.guardNode !== undefined && !verifyGuard(tail.guardNode, section.reads)) {
+    return undefined;
+  }
   if (!isIdent(returnArgument(tail.returnStmt), read.binding)) return undefined;
 
   const local = functionName(fn);
@@ -767,7 +821,7 @@ type BasicSection = { readonly reads: readonly ReadLine[]; readonly rest: readon
  * statement between two pairs is not a shape `renderBasic` writes, and skipping past it would
  * splice two halves of a different function into one entry.
  */
-function collectBasicPairs(statements: readonly AstNode[]): BasicSection | undefined {
+function collectBasicPairs(statements: readonly AstNode[], kit = false): BasicSection | undefined {
   const reads: ReadLine[] = [];
   let i = 0;
   while (i + 1 < statements.length) {
@@ -776,6 +830,13 @@ function collectBasicPairs(statements: readonly AstNode[]): BasicSection | undef
     // renderBasic's readAndGuard has no defaulted form — a default suppresses the guard
     // entirely (guardLines), and renderBasic always guards every credential.
     if (read.default !== undefined) break;
+    // On the kit each credential is one `requiredEnv`, which carries its own guard.
+    if ((read.kit === true) !== kit) break;
+    if (kit) {
+      reads.push(read);
+      i += 1;
+      continue;
+    }
     if (!verifyGuard(statements[i + 1]!, [read])) break;
     reads.push(read);
     i += 2;
@@ -838,7 +899,7 @@ function matchBasicHeaderObject(
   return user === undefined ? undefined : { ...user, ...extrasField(split.extras) };
 }
 
-function recognizeBasicAuth(fn: AstNode): EnvEntry | undefined {
+function recognizeBasicAuth(fn: AstNode, kit = false): EnvEntry | undefined {
   // renderBasic is never async and always returns `Record<string, string>` — both type arguments
   // pinned, not just the head name; see `isStringRecord`.
   if (isAsyncFunction(fn) || !isStringRecord(functionReturnType(fn))) {
@@ -848,7 +909,7 @@ function recognizeBasicAuth(fn: AstNode): EnvEntry | undefined {
   const statements = returningBody(fn);
   if (statements === undefined) return undefined;
 
-  const section = collectBasicPairs(statements);
+  const section = collectBasicPairs(statements, kit);
   if (section === undefined) return undefined;
   // "auth: basic takes one or two vars" — src/spec.ts's EnvSchema refine.
   if (section.reads.length < 1 || section.reads.length > 2 || section.rest.length !== 1) {
@@ -1596,8 +1657,12 @@ export type RecognizedEnv = {
  * same way — the two loops were asymmetric only because this one built its entry inline, which is
  * also what put every guard in it a level deep. Claiming stays with the caller, as it does there.
  */
-function matchSplitBearerPair(statements: readonly AstNode[], i: number): EnvEntry | undefined {
-  const reader = matchSplitBearerReader(statements[i]!);
+function matchSplitBearerPair(
+  statements: readonly AstNode[],
+  i: number,
+  kit = false,
+): EnvEntry | undefined {
+  const reader = matchSplitBearerReader(statements[i]!, kit);
   if (reader === undefined) return undefined;
   const wrapper = matchSplitBearerWrapper(statements[i + 1]!, reader.local);
   if (wrapper === undefined) return undefined;
@@ -1674,13 +1739,17 @@ function claimTrimTrailingSlashHelper(
  * ordering contract on the caller, which is the coupling `matchFetchHelperBody` was rewritten to
  * remove. This is one decision expressed at length, so it is written at length.
  */
-export function recognizeEnv(statements: readonly AstNode[], claims: ClaimSet): RecognizedEnv {
+export function recognizeEnv(
+  statements: readonly AstNode[],
+  claims: ClaimSet,
+  kit = false,
+): RecognizedEnv {
   const consumed = new Set<number>();
   const indexed: { readonly index: number; readonly entry: EnvEntry }[] = [];
   const tokenServiceLabels: string[] = [];
 
   for (let i = 0; i < statements.length - 1; i++) {
-    const entry = matchSplitBearerPair(statements, i);
+    const entry = matchSplitBearerPair(statements, i, kit);
     if (entry === undefined) continue;
 
     claims.claim([statements[i]!, statements[i + 1]!], "env");
@@ -1702,7 +1771,7 @@ export function recognizeEnv(statements: readonly AstNode[], claims: ClaimSet): 
   for (let i = 0; i < statements.length; i++) {
     if (consumed.has(i)) continue;
     const s = statements[i]!;
-    const entry = recognizeBasicAuth(s) ?? recognizeOne(s);
+    const entry = recognizeBasicAuth(s, kit) ?? recognizeOne(s, kit);
     if (entry === undefined) continue;
     claims.claim(s, "env");
     indexed.push({ index: i, entry });
