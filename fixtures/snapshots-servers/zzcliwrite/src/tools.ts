@@ -1,10 +1,5 @@
 import { z } from "zod";
-import {
-  cliArg,
-  createCliJsonRunner,
-  gcloudEnv,
-  gcloudProjectArgs,
-} from "../../../shared/cli-json-kit.ts";
+import { cliArg, createCliJsonRunner, gcloudEnv } from "../../../shared/cli-json-kit.ts";
 import { type ConsentServer, createWriteToolRegistrar } from "../../../shared/consent-kit.ts";
 import {
   createRegisterSimpleTool,
@@ -16,7 +11,7 @@ import { runCliOkThrowing } from "../../../shared/run-cli-json.ts";
 
 const zzgcloud = createCliJsonRunner(
   {
-    argv: (args) => ["gcloud", "zzservice", ...args, ...gcloudProjectArgs(), "--format", "json"],
+    argv: (args) => ["gcloud", "zzservice", ...args, "--format", "json"],
     label: "ZZCliWrite",
     emptyResult: [],
     env: gcloudEnv,
@@ -41,7 +36,7 @@ export function registerZzcliwriteTools(
   });
 
   reg("zzcliwrite_list", "List instances.", z.object({}), async () => {
-    const args = ["instances", "list"];
+    const args: string[] = ["instances", "list"];
     return jsonResult(await zzgcloud(args));
   });
 
@@ -55,14 +50,12 @@ export function registerZzcliwriteTools(
     "Restart an instance.",
     z.object({ project: cliArg, instance: cliArg, zone: cliArg.optional() }),
     async (p) => {
-      const args = ["instances", "restart", p.instance];
+      const args: string[] = ["instances", "restart", p.instance];
+      args.push("--project", p.project);
       if (p.zone !== undefined) {
         args.push("--zone", p.zone);
       }
-      await runCliOkThrowing(
-        ["gcloud", "zzservice", ...args, ...gcloudProjectArgs(), "--format", "json"],
-        gcloudEnv(),
-      );
+      await runCliOkThrowing(["gcloud", "zzservice", ...args, "--format", "json"], gcloudEnv());
       return jsonResult({ ok: true });
     },
   );
@@ -74,17 +67,14 @@ export function registerZzcliwriteTools(
       recoverable: false,
       scopeTargetOf: (args) => ({ kind: "project", value: args.project }),
       capturePreState: async (args) => ({
-        before: await zzgcloud(["instances", "describe", args.instance]),
+        before: await zzgcloud(["instances", "describe", args.instance, "--project", args.project]),
       }),
     },
     "Delete an instance.",
     z.object({ project: cliArg, instance: cliArg }),
     async (p) => {
-      const args = ["instances", "delete", p.instance, "--quiet"];
-      await runCliOkThrowing(
-        ["gcloud", "zzservice", ...args, ...gcloudProjectArgs(), "--format", "json"],
-        gcloudEnv(),
-      );
+      const args: string[] = ["instances", "delete", p.instance, "--project", p.project, "--quiet"];
+      await runCliOkThrowing(["gcloud", "zzservice", ...args, "--format", "json"], gcloudEnv());
       return jsonResult({ ok: true });
     },
   );

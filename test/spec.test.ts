@@ -2629,7 +2629,7 @@ describe("write-safety fields", () => {
 
 describe("cli tools — impl: cli, the cli block, command, flags and preState.command", () => {
   const FIXTURES_DIR = join(import.meta.dir, "..", "fixtures");
-  const base = (name: "zzcli" | "zzcliwrite"): Record<string, unknown> =>
+  const base = (name: "zzcli" | "zzcliwrite" | "zzcliproject"): Record<string, unknown> =>
     JSON.parse(readFileSync(join(FIXTURES_DIR, `${name}.spec.json`), "utf8")) as Record<
       string,
       unknown
@@ -2663,7 +2663,7 @@ describe("cli tools — impl: cli, the cli block, command, flags and preState.co
     expect(() => parseSpec(noCliTool)).toThrow(/"cli" is only valid on a connector with/);
   });
 
-  it("makes fetchHelper optional only while no REST or search tool needs it", () => {
+  it("makes fetchHelper optional only while no tool fetches over HTTP", () => {
     const withRest = {
       ...base("zzcli"),
       tools: [
@@ -2672,7 +2672,7 @@ describe("cli tools — impl: cli, the cli block, command, flags and preState.co
       ],
     };
     expect(() => parseSpec(withRest)).toThrow(
-      /"fetchHelper" is required while a REST or search tool needs it \(zz_status\)/,
+      /"fetchHelper" is required while a tool fetches over HTTP \(zz_status\)/,
     );
   });
 
@@ -2806,5 +2806,131 @@ describe("cli tools — impl: cli, the cli block, command, flags and preState.co
     expect(() =>
       parseSpec(withDelete({ command: ["instances", "describe", "${arg.nope}"] })),
     ).toThrow(/names an arg the tool does not declare/);
+  });
+  /** zzcliwrite with `edit` applied to the tool named `name`. */
+  const writeWith = (
+    name: string,
+    edit: (t: Record<string, unknown>) => Record<string, unknown>,
+  ) => {
+    const s = base("zzcliwrite");
+    const tools = (s["tools"] as Record<string, unknown>[]).map((t) =>
+      t["name"] === name ? edit(t) : t,
+    );
+    return { ...s, tools };
+  };
+
+  it("requires a cli write's scope target to reach its command line and its before-state read", () => {
+    // No --project flag: the write would act on whatever project gcloud is configured for.
+    expect(() =>
+      parseSpec(
+        writeWith("zzcliwrite_restart", (t) => ({
+          ...t,
+          flags: (t["flags"] as unknown[]).slice(1),
+        })),
+      ),
+    ).toThrow(/"scopeTarget.arg" "project" never reaches the command line/);
+    // A flag that can be left out does not bind it either.
+    expect(() =>
+      parseSpec(
+        writeWith("zzcliwrite_restart", (t) => ({
+          ...t,
+          args: { ...(t["args"] as object), project: { type: "string", optional: true } },
+          flags: [
+            { name: "--project", arg: "project", omitWhen: "absent" },
+            { name: "--zone", arg: "zone", omitWhen: "absent" },
+          ],
+        })),
+      ),
+    ).toThrow(/never reaches the command line/);
+    expect(() =>
+      parseSpec(
+        writeWith("zzcliwrite_delete", (t) => ({
+          ...t,
+          preState: { command: ["instances", "describe", "${arg.instance}"] },
+        })),
+      ),
+    ).toThrow(/"preState.command" must read the scope it captures/);
+  });
+
+  it("refuses projectArgs beside a cli write, which it would point at the configured project", () => {
+    const s = base("zzcliwrite");
+    expect(() =>
+      parseSpec({ ...s, cli: { ...(s["cli"] as object), projectArgs: "gcloud" } }),
+    ).toThrow(/"cli.projectArgs" appends the configured project to every command/);
+    expect(() => parseSpec(base("zzcliproject"))).not.toThrow();
+  });
+
+  it("refuses a numeric map value whose argv form begins with '-'", () => {
+    const flags = (map: Record<string, unknown>) =>
+      withListTool((t) => ({
+        ...t,
+        flags: [{ name: "--state", arg: "state", omitWhen: "absent", map }],
+      }));
+    expect(() => parseSpec(flags({ open: -1, closed: 1 }))).toThrow(
+      /sends -1, which begins with "-"/,
+    );
+    expect(() => parseSpec(flags({ open: 0, closed: 1 }))).not.toThrow();
+  });
+
+  it("holds a cli arg's default to what the guard and the bounds demand of a caller", () => {
+    const withArg = (arg: Record<string, unknown>) =>
+      withListTool((t) => ({ ...t, args: { ...(t["args"] as object), prefix: arg } }));
+    for (const bad of [
+      { type: "string", optional: true, default: "--help" },
+      { type: "string", optional: true, default: "" },
+    ]) {
+      expect(() => parseSpec(withArg(bad))).toThrow(
+        /reaches the command without passing its schema/,
+      );
+    }
+    const pageSize = (d: number) =>
+      withListTool((t) => ({
+        ...t,
+        args: {
+          ...(t["args"] as object),
+          pageSize: { type: "number", int: true, min: 1, max: 100, optional: true, default: d },
+        },
+      }));
+    expect(() => parseSpec(pageSize(0))).toThrow(/reaches the command without passing its schema/);
+    expect(() => parseSpec(pageSize(500))).toThrow(
+      /reaches the command without passing its schema/,
+    );
+    expect(() => parseSpec(pageSize(25))).not.toThrow();
+  });
+
+  it("refuses any '${' in cli.command or cli.suffix, partial references included", () => {
+    const s = base("zzcli");
+    const cli = s["cli"] as Record<string, unknown>;
+    expect(() => parseSpec({ ...s, cli: { ...cli, suffix: ["--region=${arg.region}"] } })).toThrow(
+      /"cli.suffix" is the same for every tool and is passed literally/,
+    );
+    expect(() => parseSpec({ ...s, cli: { ...cli, command: ["zzctl", "--x=${arg.y}"] } })).toThrow(
+      /"cli.command" is the same for every tool and is passed literally/,
+    );
+  });
+
+  it("requires fetchHelper for a stub write's HTTP before-state read", () => {
+    const s = base("zzcli");
+    const spec = {
+      ...s,
+      writeScope: { kinds: ["widget"] },
+      tools: [
+        ...(s["tools"] as unknown[]),
+        {
+          name: "zzcli_purge",
+          description: "Purge a widget.",
+          impl: "stub",
+          effect: "delete",
+          mutates: "zzcli.widget.purge",
+          recoverable: false,
+          scopeTarget: { kind: "widget", arg: "widgetId" },
+          preState: { path: "/v1/widgets/${arg.widgetId|enc}" },
+          args: { widgetId: { type: "string" } },
+        },
+      ],
+    };
+    expect(() => parseSpec(spec)).toThrow(
+      /"fetchHelper" is required while a tool fetches over HTTP \(zzcli_purge\)/,
+    );
   });
 });

@@ -169,14 +169,17 @@ export function attributeEffects(
     return { ...t };
   });
   // Every methodless candidate took "write" when both were wanted, so "delete" may be unclaimed.
-  // The LAST methodless one takes it: any choice reproduces the same set, and the result is
-  // reported as ambiguous below.
+  // The LAST methodless one takes it — any choice reproduces the same set, and the result is
+  // reported as ambiguous below — provided "write" survives on some other tool: a second
+  // methodless one, or a tool whose method said "write" (a REST POST beside a cli delete).
   if (consent && wanted.has("delete") && !out.some((t) => t.effect === "delete")) {
     const methodless = out.filter(
       (t) => t.mutates !== undefined && (t.impl === "stub" || t.impl === "cli"),
     );
     const last = methodless.at(-1);
-    if (methodless.length > 1 && last !== undefined) last.effect = "delete";
+    if (last !== undefined && out.some((t) => t !== last && t.effect === "write")) {
+      last.effect = "delete";
+    }
   }
   if (consent && out.some((t) => t.mutates !== undefined && t.effect === undefined)) {
     return undefined;

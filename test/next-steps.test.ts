@@ -7,7 +7,8 @@
  */
 
 import { beforeAll, describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initFormatter } from "../src/format.ts";
 import {
@@ -134,9 +135,21 @@ describe("planNextSteps for a cli connector", () => {
   const plan = planNextSteps(fixture("zzcli"), read, identity);
   const after = apply(FILES, plan.edits);
 
-  it("lists it in CLI_BACKED with the binary its command line starts with", () => {
+  it("lists it in CLI_BACKED with the binary its command line starts with", async () => {
     expect(plan.manual).toEqual([]);
-    expect(after[TOOL_CONTRACT_TEST]).toContain('  ["zzcli", ["zzctl"]],');
+    // Compiled and loaded, not searched: a substring would also match a commented-out entry.
+    const dir = mkdtempSync(join(tmpdir(), "cnc-next-steps-"));
+    try {
+      const file = join(dir, "contract.ts");
+      writeFileSync(file, `${after[TOOL_CONTRACT_TEST]}\nexport { CLI_BACKED };\n`);
+      const { CLI_BACKED } = (await import(file)) as { CLI_BACKED: Map<string, string[]> };
+      expect([...CLI_BACKED]).toEqual([
+        ["zzcli", ["zzctl"]],
+        ["alpha", ["alphactl"]],
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("lists it in EXPECTED_SPAWNING in sorted position", () => {
@@ -423,6 +436,22 @@ describe("planNextSteps for a replacement", () => {
       expect(parseNextSteps(rendered)).toEqual({ edits: [], manual: plan.manual });
     });
   }
+
+  // Whether the OLD connector spawned a CLI, and which binary, is not in the spec, so the step
+  // names both CLI lists either way: kept in step with this binary, or emptied of the connector.
+  it("asks a cli replacement to keep both CLI lists in step with its binary", () => {
+    const [step] = planNextSteps(fixture("zzcli"), read, identity, { replacing: true }).manual;
+    expect(step).toContain(`It spawns zzctl: make sure ${TOOL_CONTRACT_TEST}'s CLI_BACKED`);
+    expect(step).toContain('["zzctl"] (replacing the binary there if it changed)');
+    expect(step).toContain(`${CLI_GUARDS_TEST}'s EXPECTED_SPAWNING lists it`);
+  });
+
+  it("asks a replacement that spawns nothing to remove any CLI entries it had", () => {
+    const [step] = planNextSteps(fixture("zzreadonly"), read, identity, { replacing: true }).manual;
+    expect(step).toContain(
+      `It spawns no CLI: if it did before, remove its entries from ${TOOL_CONTRACT_TEST}'s CLI_BACKED`,
+    );
+  });
 });
 
 describe("planNextSteps for a directory not named after the spec", () => {

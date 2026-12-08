@@ -1244,6 +1244,7 @@ function checkCliTool(
     command?: string[];
     flags?: QueryParam[];
     preState?: { path?: string; command?: string[] };
+    scopeTarget?: { kind: string; arg: string };
     args: Readonly<Record<string, z.infer<typeof ArgSchema>>>;
   } & Partial<Record<(typeof NON_CLI_TOOL_FIELDS)[number], unknown>>,
   add: AddQueryIssue,
@@ -1292,6 +1293,7 @@ function checkCliTool(
     checkCommand(t.preState.command, t.args, ["preState", "command"], add);
   }
   for (const [name, arg] of Object.entries(t.args)) checkCliArg(name, arg, add);
+  if (t.scopeTarget !== undefined) checkCliScope(t, t.scopeTarget.arg, add);
   if (t.flags === undefined) return;
   checkQueryEntries(t.flags, t.args, ["flags"], add, undefined, "flags");
   for (const [i, f] of t.flags.entries()) {
@@ -1302,7 +1304,8 @@ function checkCliTool(
       });
     }
     for (const v of Object.values(f.map ?? {})) {
-      if (typeof v === "string" && v.startsWith("-")) {
+      // The argv form, `String(v)`, for a number too: `-1` is as much an option as `"-x"`.
+      if (String(v).startsWith("-")) {
         add({
           path: ["flags", i, "map"],
           message:
@@ -1311,6 +1314,40 @@ function checkCliTool(
         });
       }
     }
+  }
+}
+
+/**
+ * A `cli` write's scope target must be the value its command line acts on. The consent registrar
+ * approves `scopeTarget.arg`; a command that never receives it acts on whatever the CLI is
+ * configured for, so the approved scope and the changed resource can differ. The arg reaches the
+ * argv as a whole `${arg.X}` word of `command`, or as a flag sent unconditionally, and — when the
+ * write reads a before-state — as a word of `preState.command` too, which has no flags.
+ */
+function checkCliScope(
+  t: { command?: string[]; flags?: QueryParam[]; preState?: { command?: string[] } },
+  arg: string,
+  add: AddQueryIssue,
+): void {
+  const names = (words: readonly string[] | undefined): boolean =>
+    (words ?? []).some((w) => cliArgRef(w) === arg);
+  const sent = names(t.command) || (t.flags ?? []).some((f) => f.arg === arg && !f.omitWhen);
+  if (!sent) {
+    add({
+      path: ["scopeTarget", "arg"],
+      message:
+        `"scopeTarget.arg" ${JSON.stringify(arg)} never reaches the command line, so the write ` +
+        "would act on whatever the CLI is configured for rather than on the scope the consent " +
+        `check approved — pass it as a "\${arg.${arg}}" word of "command", or as a flag with no "omitWhen"`,
+    });
+  }
+  if (t.preState?.command !== undefined && !names(t.preState.command)) {
+    add({
+      path: ["preState", "command"],
+      message:
+        `"preState.command" must read the scope it captures: pass "scopeTarget.arg" ` +
+        `${JSON.stringify(arg)} as a "\${arg.${arg}}" word`,
+    });
   }
 }
 
@@ -1367,6 +1404,24 @@ function checkCommand(
  * a number (whose string form `-1` is a flag to most CLIs).
  */
 function checkCliArg(name: string, arg: z.infer<typeof ArgSchema>, add: AddQueryIssue): void {
+  // A default is substituted after the schema has run, so the guard never sees it: it is held
+  // here to what the guard and the bounds would have demanded of a caller's value.
+  if (arg.default !== undefined) {
+    const word = String(arg.default);
+    const outOfBounds =
+      typeof arg.default === "number" &&
+      ((arg.min !== undefined && arg.default < arg.min) ||
+        (arg.max !== undefined && arg.default > arg.max));
+    if (word.startsWith("-") || word === "" || outOfBounds) {
+      add({
+        path: ["args", name, "default"],
+        message:
+          `arg ${JSON.stringify(name)}'s default ${JSON.stringify(arg.default)} reaches the ` +
+          "command without passing its schema — it must be non-empty, must not begin with " +
+          '"-", and must sit within "min"/"max"',
+      });
+    }
+  }
   for (const v of arg.values ?? []) {
     if (v.startsWith("-")) {
       add({
@@ -2110,14 +2165,16 @@ export const CliSchema = z.strictObject({
   /** The JSON runner's const name. */
   local: identifierField(),
   /** The binary and any fixed leading words: `["aws", "logs"]`. */
-  command: CliCommandSchema.refine((c) => c.every((e) => cliArgRef(e) === undefined), {
-    message: '"cli.command" is the same for every tool, so it cannot reference an arg',
+  command: CliCommandSchema.refine((c) => c.every((e) => !e.includes("${")), {
+    message:
+      '"cli.command" is the same for every tool and is passed literally, so it cannot contain "${"',
   }),
   /** Words appended after every tool's own: an output-format flag, `["--output", "json"]`. */
   suffix: z
     .array(z.string().min(1))
-    .refine((c) => c.every((e) => cliArgRef(e) === undefined), {
-      message: '"cli.suffix" is the same for every tool, so it cannot reference an arg',
+    .refine((c) => c.every((e) => !e.includes("${")), {
+      message:
+        '"cli.suffix" is the same for every tool and is passed literally, so it cannot contain "${"',
     })
     .default([]),
   /** What empty stdout means: `{}` (aws) or `[]` (gcloud) — what each CLI omits when empty. */
@@ -2261,7 +2318,10 @@ export const ConnectorSpecSchema = z
   })
   .superRefine((s, ctx) => {
     const cliTools = s.tools.filter((t) => t.impl === "cli");
-    const httpTools = s.tools.filter((t) => t.impl === "rest" || t.impl === "search");
+    // A REST or search tool fetches, and so does any tool's HTTP before-state read — a stub's too.
+    const httpTools = s.tools.filter(
+      (t) => t.impl === "rest" || t.impl === "search" || t.preState?.path !== undefined,
+    );
     if (cliTools.length > 0 && s.cli === undefined) {
       ctx.addIssue({
         code: "custom",
@@ -2283,7 +2343,20 @@ export const ConnectorSpecSchema = z
         message:
           s.cli === undefined
             ? '"fetchHelper" is required'
-            : `"fetchHelper" is required while a REST or search tool needs it (${httpTools.map((t) => t.name).join(", ")})`,
+            : `"fetchHelper" is required while a tool fetches over HTTP (${httpTools.map((t) => t.name).join(", ")})`,
+      });
+    }
+    // `gcloudProjectArgs()` appends the CONFIGURED project to every argv, a write's included, so a
+    // write would act on that project whatever scope its consent check approved (`checkCliScope`).
+    const cliWrites = cliTools.filter((t) => t.effect !== "read");
+    if (s.cli?.projectArgs !== undefined && cliWrites.length > 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["cli", "projectArgs"],
+        message:
+          '"cli.projectArgs" appends the configured project to every command, writes included, so it ' +
+          `cannot sit beside a "cli" write (${cliWrites.map((t) => t.name).join(", ")}): pass the ` +
+          'project the write is scoped to through its own "command" or "flags" instead',
       });
     }
     if (s.cli !== undefined && s.style === "rest-kit") {

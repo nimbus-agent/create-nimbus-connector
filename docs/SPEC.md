@@ -70,7 +70,7 @@ content rule while the JSON Schema was being written. Read them where they are e
 | `syncInterval` | `integer` | `300` | exclusiveMinimum 0, maximum 9007199254740991 | The manifest's `syncInterval`, in seconds. The Gateway wiring multiplies it by 1000 for its `defaultIntervalMs`. |
 | `minNimbusVersion` | `string` | `"0.2.0"` | — | The manifest's `minNimbusVersion`. |
 | `env` | [object[]](#env) | `[]` | — | The environment variables the connector reads, grouped into the accessors the emitter declares. |
-| `fetchHelper` | [object](#fetchhelper) | — | — | The fetch helper the tools issue their requests through: its name, its base URL and its headers. Required unless every tool is a `cli` tool or a stub. |
+| `fetchHelper` | [object](#fetchhelper) | — | — | The fetch helper the tools issue their requests through: its name, its base URL and its headers. Required whenever a tool fetches over HTTP: a REST or search tool, or a `preState.path`. |
 | `cli` | [object](#cli) | — | — | The command line a connector's `cli` tools run, and how it is run. Required exactly when a tool has `impl: "cli"`, refused on `rest-kit`, and refused by the standalone target. [SPEC-RULES § CLI tools](./SPEC-RULES.md#cli-tools-impl-cli) |
 | `tools` | [object[]](#tools) | — | — | The tools the connector registers. `parseSpec` fills it with `[]` when it is absent. |
 | `writeScope` | [object](#writescope) | — | — | The scope kinds the connector's writes may target. Required exactly when a tool has a non-`read` `effect`. [SPEC-RULES § Write safety](./SPEC-RULES.md#write-safety-writescope-mutates-recoverable-scopetarget-and-prestate). |
@@ -126,7 +126,7 @@ content rule while the JSON Schema was being written. Read them where they are e
 | `empty` | `"object" \| "array"` | `"object"` | — | What a read returns when the command prints nothing: `{}` or `[]`. |
 | `argGuard` | `"generic" \| "aws" \| "az"` | `"generic"` | — | The shared schema a `cli` tool's plain string argument is emitted through instead of `z.string()`: `cliArg`, `awsCliArg` or `azCliArg`, each refusing a value that starts with `-`. |
 | `env` | `"process" \| "aws" \| "gcloud"` | `"process"` | — | The environment the command runs with: the process's own, the AWS credential variables trimmed (`aws`), or `gcloudEnv()` (`gcloud`). |
-| `projectArgs` | `"gcloud"` | — | — | Append `gcloudProjectArgs()` — the configured project flag — after every tool's words. |
+| `projectArgs` | `"gcloud"` | — | — | Append `gcloudProjectArgs()` — the configured project flag — after every tool's words. Refused beside a `cli` write, which must act on the project its scope check approved. |
 
 ## `tools[]`
 

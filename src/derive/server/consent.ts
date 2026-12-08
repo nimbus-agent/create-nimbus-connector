@@ -53,6 +53,7 @@ import {
   throwArgument,
 } from "../read.ts";
 import type { ArgFields } from "./args.ts";
+import { literalWord } from "./cli.ts";
 import { isThrowGuard } from "./fetch-helper.ts";
 import { hoistDefaultLiteral } from "./hoists.ts";
 import type { ToolFields } from "./tools-hand.ts";
@@ -399,11 +400,34 @@ function cliPreState(
   if (props?.length !== 1 || props[0]?.key !== "before") return undefined;
   const elements = arrayElements(callTo(awaited(props[0].value), runner, 1)?.[0]);
   if (elements === undefined || elements.length === 0) return undefined;
+  // Read twice. A default recovered from one element (`args.x ?? 1`) is unknown while the elements
+  // before it are read, so an earlier bare `args.x` passes the first pass; the second, with every
+  // default known, holds each element to it — `bareArg` refuses a bare read of a defaulted arg —
+  // and must recover nothing new.
+  const first = cliPreStateWords(elements, args, reads);
+  const second = first === undefined ? undefined : cliPreStateWords(elements, first.args, reads);
+  if (second === undefined || second.args !== first?.args) return undefined;
+  const { command, args: current } = second;
+  const readsParam = command.some((w) => cliArgRef(w) !== undefined);
+  const params = arrow.params;
+  if (readsParam ? params.length !== 1 || !isIdent(params[0], ARGS) : params.length !== 0) {
+    return undefined;
+  }
+  return { command, args: current };
+}
+
+/** One pass of `cliPreState` over the before-state argv: its words, and the args after it. */
+function cliPreStateWords(
+  elements: readonly AstNode[],
+  args: Record<string, ArgFields>,
+  reads: ReadonlySet<string>,
+): { command: string[]; args: Record<string, ArgFields> } | undefined {
   const command: string[] = [];
   let current = args;
   for (const element of elements) {
-    const word = stringLit(element);
-    if (word !== undefined) {
+    if (stringLit(element) !== undefined) {
+      const word = literalWord(element);
+      if (word === undefined) return undefined;
       command.push(word);
       continue;
     }
@@ -413,11 +437,6 @@ function cliPreState(
     if ((wrapped !== undefined) !== (read.args[read.name]?.type === "number")) return undefined;
     current = read.args;
     command.push(`\${arg.${read.name}}`);
-  }
-  const readsParam = command.some((w) => cliArgRef(w) !== undefined);
-  const params = arrow.params;
-  if (readsParam ? params.length !== 1 || !isIdent(params[0], ARGS) : params.length !== 0) {
-    return undefined;
   }
   return { command, args: current };
 }

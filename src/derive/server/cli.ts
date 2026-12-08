@@ -12,6 +12,7 @@ import {
   calleeOf,
   callTo,
   constDecl,
+  constDeclIsStringArray,
   expressionOf,
   functionName,
   identName,
@@ -74,7 +75,7 @@ function argvAround(node: AstNode | undefined, middle: string): CliArgv | undefi
   const words = (list: readonly AstNode[]): string[] | undefined => {
     const out: string[] = [];
     for (const e of list) {
-      const w = stringLit(e);
+      const w = literalWord(e);
       if (w === undefined) return undefined;
       out.push(w);
     }
@@ -87,6 +88,17 @@ function argvAround(node: AstNode | undefined, middle: string): CliArgv | undefi
   const suffix = words(rest);
   if (command === undefined || command.length === 0 || suffix === undefined) return undefined;
   return { command, suffix, ...(project ? { projectArgs: "gcloud" as const } : {}) };
+}
+
+/**
+ * A string literal argv word — refused when it contains `${`, which no literal word of a spec can:
+ * `checkCommand` and `CliSchema` refuse it, and a whole `${arg.X}` literal would read back as a
+ * REFERENCE, which re-emits as the arg's value instead of the text. Exported for consent.ts's
+ * before-state reader, which holds its words to the same rule.
+ */
+export function literalWord(node: AstNode | undefined): string | undefined {
+  const word = stringLit(node);
+  return word === undefined || word.includes("${") ? undefined : word;
 }
 
 /** Whether two argv shapes are the same — a write's against the runner's, or two writes'. */
@@ -159,8 +171,36 @@ const AWS_CLI_ENV_SOURCE = `function awsCliEnv(): Record<string, string | undefi
   return env;
 }`;
 
-function normalized(text: string): string {
-  return text.replaceAll(/\s+/g, "").replaceAll(/,(?=[\])}])/g, "");
+/**
+ * `text` with the two things Biome decides taken out — layout whitespace and trailing commas —
+ * and nothing else: a string literal is copied verbatim (whitespace inside `"AWS_PROFILE"` is part
+ * of the value), and whitespace between two word characters is kept as one space, so `const value`
+ * stays two tokens rather than reading like `constvalue`.
+ */
+export function normalizedSource(text: string): string {
+  const word = /[A-Za-z0-9_$]/;
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i] as string;
+    if (c === '"' || c === "'" || c === "`") {
+      let j = i + 1;
+      while (j < text.length && text[j] !== c) j += text[j] === "\\" ? 2 : 1;
+      out += text.slice(i, j + 1);
+      i = j + 1;
+    } else if (/\s/.test(c)) {
+      let j = i;
+      while (j < text.length && /\s/.test(text[j] as string)) j++;
+      if (word.test(out.at(-1) ?? "") && word.test(text[j] ?? "")) out += " ";
+      i = j;
+    } else if (c === "," && /^\s*[\])}]/.test(text.slice(i + 1))) {
+      i++;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
 }
 
 /** Claims `function awsCliEnv()` when it is exactly the emitted builder; reports whether it was. */
@@ -171,7 +211,9 @@ export function recognizeAwsEnv(
 ): boolean {
   const node = statements.find((s) => functionName(s) === AWS_CLI_ENV);
   if (node?.start == null || node.end == null) return false;
-  if (normalized(source.slice(node.start, node.end)) !== normalized(AWS_CLI_ENV_SOURCE)) {
+  if (
+    normalizedSource(source.slice(node.start, node.end)) !== normalizedSource(AWS_CLI_ENV_SOURCE)
+  ) {
     return false;
   }
   claims.claim([node], "cli-env");
@@ -189,7 +231,7 @@ function commandElement(
   param: string,
   locals: ReadonlyMap<string, { arg: string }>,
 ): string | undefined {
-  const word = stringLit(node);
+  const word = literalWord(node);
   if (word !== undefined) return word;
   const wrapped = callTo(node, "String", 1);
   const inner = wrapped === undefined ? node : wrapped[0];
@@ -271,11 +313,16 @@ export function recognizeCliHandler(
   if (section.rest.length < 1 + tailLength) return undefined;
 
   const argvDecl = constDecl(section.rest[0]);
-  if (argvDecl?.name !== ARGV) return undefined;
+  if (argvDecl?.name !== ARGV || !constDeclIsStringArray(section.rest[0])) return undefined;
   const command = commandElements(argvDecl.init, args, PARAM, section.locals);
   if (command === undefined) return undefined;
 
-  const lines = recognizeEntryLines(section.rest.slice(1, -tailLength), isArgvPush, section.locals);
+  const lines = recognizeEntryLines(
+    section.rest.slice(1, -tailLength),
+    isArgvPush,
+    section.locals,
+    PARAM,
+  );
   const flags = lines === undefined ? undefined : toQueryEntries(lines, args);
   if (flags === undefined) return undefined;
 

@@ -243,7 +243,9 @@ export function renderCliTool(spec: ConnectorSpec, tool: ToolSpec, consent: bool
     : [`return jsonResult(await ${cli.local}(${ARGV}));`];
   const body = [
     ...renderHoists(tool.args, PARAM, used),
-    `const ${ARGV} = [${commandElements(command, tool, PARAM, hoisted)}];`,
+    // Annotated: a command of enum args alone infers a union-literal array, which a flag's
+    // `push` of any other string does not typecheck against.
+    `const ${ARGV}: string[] = [${commandElements(command, tool, PARAM, hoisted)}];`,
     ...flagLines,
     ...run,
   ];

@@ -351,6 +351,26 @@ export type PlanOptions = {
   readonly dir?: string;
 };
 
+/**
+ * What a replacement must do to the two CLI lists. Whether the old connector spawned a CLI, and
+ * which binary, is not in the spec, so the step always names both outcomes: listed with this binary
+ * when the new one spawns, removed from both when it does not.
+ */
+function cliReconciliation(spec: ConnectorSpec): string {
+  const binary = cliBinary(spec);
+  if (binary === undefined) {
+    return (
+      `It spawns no CLI: if it did before, remove its entries from ${TOOL_CONTRACT_TEST}'s ` +
+      `CLI_BACKED and ${CLI_GUARDS_TEST}'s EXPECTED_SPAWNING.`
+    );
+  }
+  return (
+    `It spawns ${binary}: make sure ${TOOL_CONTRACT_TEST}'s CLI_BACKED lists it with ` +
+    `["${binary}"] (replacing the binary there if it changed) and ${CLI_GUARDS_TEST}'s ` +
+    "EXPECTED_SPAWNING lists it."
+  );
+}
+
 /** The manual step a replacement prints in place of every count and `WRITES` edit. */
 export function replacementStep(spec: ConnectorSpec): string {
   return (
@@ -358,10 +378,7 @@ export function replacementStep(spec: ConnectorSpec): string {
     `${LAUNCHER_DOC} are unchanged. Update its existing WRITES entry and import in ` +
     `${WRITE_SCOPE_TEST} by hand (add or remove them if it gained or lost write tools), and move ` +
     `it between ${LAUNCHER_DOC}'s eligibility counts if it changed between read-only and write.` +
-    (spec.cli === undefined
-      ? ""
-      : ` If it did not spawn a CLI before, add it to ${TOOL_CONTRACT_TEST}'s CLI_BACKED and ` +
-        `${CLI_GUARDS_TEST}'s EXPECTED_SPAWNING.`)
+    ` ${cliReconciliation(spec)}`
   );
 }
 

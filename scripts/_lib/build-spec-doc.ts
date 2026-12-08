@@ -396,7 +396,7 @@ const GLOSSES: Readonly<Record<string, string>> = {
   minNimbusVersion: "The manifest's `minNimbusVersion`.",
   env: "The environment variables the connector reads, grouped into the accessors the emitter declares.",
   fetchHelper:
-    "The fetch helper the tools issue their requests through: its name, its base URL and its headers. Required unless every tool is a `cli` tool or a stub.",
+    "The fetch helper the tools issue their requests through: its name, its base URL and its headers. Required whenever a tool fetches over HTTP: a REST or search tool, or a `preState.path`.",
   cli: 'The command line a connector\'s `cli` tools run, and how it is run. Required exactly when a tool has `impl: "cli"`, refused on `rest-kit`, and refused by the standalone target. [SPEC-RULES § CLI tools](./SPEC-RULES.md#cli-tools-impl-cli)',
   tools: "The tools the connector registers. `parseSpec` fills it with `[]` when it is absent.",
   writeScope:
@@ -467,7 +467,7 @@ const GLOSSES: Readonly<Record<string, string>> = {
   "cli.env":
     "The environment the command runs with: the process's own, the AWS credential variables trimmed (`aws`), or `gcloudEnv()` (`gcloud`).",
   "cli.projectArgs":
-    "Append `gcloudProjectArgs()` — the configured project flag — after every tool's words.",
+    "Append `gcloudProjectArgs()` — the configured project flag — after every tool's words. Refused beside a `cli` write, which must act on the project its scope check approved.",
 
   // tools[]
   "tools[].name": "The tool's name, as MCP registers it.",

@@ -148,8 +148,8 @@ describe("a cli tool's handler", () => {
     const d = derive(
       fixture("zzcli"),
       swap(
-        'const args = ["describe-widget", p.widgetId];',
-        'const args = ["describe-widget", p.widgetId];\n    args.reverse();',
+        'const args: string[] = ["describe-widget", p.widgetId];',
+        'const args: string[] = ["describe-widget", p.widgetId];\n    args.reverse();',
       ),
     );
     expect(d.ok).toBe(false);
@@ -159,8 +159,8 @@ describe("a cli tool's handler", () => {
     const d = derive(
       fixture("zzcliwrite"),
       swap(
-        '["gcloud", "zzservice", ...args, ...gcloudProjectArgs(), "--format", "json"],\n        gcloudEnv(),',
-        '["gcloud", "zzservice", ...args, ...gcloudProjectArgs(), "--format", "yaml"],\n        gcloudEnv(),',
+        'await runCliOkThrowing(["gcloud", "zzservice", ...args, "--format", "json"], gcloudEnv());\n      return jsonResult({ ok: true });\n    },\n  );\n\n  registerWriteTool(\n    "zzcliwrite_delete"',
+        'await runCliOkThrowing(["gcloud", "zzservice", ...args, "--format", "yaml"], gcloudEnv());\n      return jsonResult({ ok: true });\n    },\n  );\n\n  registerWriteTool(\n    "zzcliwrite_delete"',
       ),
     );
     expect(kinds(d)).toEqual(["cli:argv-mismatch"]);
@@ -214,7 +214,15 @@ describe("what the deriver fills in for a cli connector", () => {
               zone: { type: "string", optional: true, default: "us-east1-b" },
             },
             preState: {
-              command: ["instances", "describe", "${arg.instance}", "--zone", "${arg.zone}"],
+              command: [
+                "instances",
+                "describe",
+                "${arg.instance}",
+                "--project",
+                "${arg.project}",
+                "--zone",
+                "${arg.zone}",
+              ],
             },
           },
     );
@@ -237,16 +245,36 @@ describe("what the deriver fills in for a cli connector", () => {
               ...(t["args"] as object),
               zone: { type: "string", optional: true, default: "us-east1-b" },
             },
-            command: ["instances", "delete", "${arg.instance}", "--zone", "${arg.zone}", "--quiet"],
+            command: [
+              "instances",
+              "delete",
+              "${arg.instance}",
+              "--project",
+              "${arg.project}",
+              "--zone",
+              "${arg.zone}",
+              "--quiet",
+            ],
             preState: {
-              command: ["instances", "describe", "${arg.instance}", "--zone", "${arg.zone}"],
+              command: [
+                "instances",
+                "describe",
+                "${arg.instance}",
+                "--project",
+                "${arg.project}",
+                "--zone",
+                "${arg.zone}",
+              ],
             },
           },
     );
     const mixed = { ...raw, tools };
     roundTrips(mixed);
     // The handler reads `zone` through its hoist; `p.zone` beside the hoist is not what it writes.
-    const d = derive(mixed, swap('"--zone", zone, "--quiet"', '"--zone", p.zone, "--quiet"'));
+    const d = derive(
+      mixed,
+      swap('        zone,\n        "--quiet",', '        p.zone,\n        "--quiet",'),
+    );
     expect(d.ok).toBe(false);
   });
 
@@ -304,5 +332,119 @@ describe("what the deriver fills in for a cli connector", () => {
     };
     const d = derive(mixed, swap('label: "zzctl widgets",', 'label: "zzctl other",'));
     expect(kinds(d)).toEqual(["cli:label-mismatch"]);
+  });
+});
+
+/** Review findings on #151: each a module the deriver used to claim and regenerate differently. */
+describe("cli reads that regenerate differently are refused", () => {
+  it("keeps the whitespace inside the AWS env builder's string literals", () => {
+    const d = derive(fixture("zzcli"), swap('"AWS_PROFILE"', '"AWS_ PROFILE"'));
+    expect(d.ok).toBe(false);
+  });
+
+  it("reads a flag's value and guard only through the handler's own parameter", () => {
+    const value = derive(
+      fixture("zzcli"),
+      swap('args.push("--name-prefix", p.prefix);', 'args.push("--name-prefix", args.prefix);'),
+    );
+    expect(value.ok).toBe(false);
+    const guard = derive(
+      fixture("zzcli"),
+      swap("if (p.prefix !== undefined) {", "if (args.prefix !== undefined) {"),
+    );
+    expect(guard.ok).toBe(false);
+  });
+
+  it("refuses a literal word spelled like an argument reference, in an argv or a before-state", () => {
+    const handler = derive(
+      fixture("zzcliwrite"),
+      swap(
+        '["instances", "restart", p.instance]',
+        '["instances", "restart", p.instance, "${arg.project}"]',
+      ),
+    );
+    expect(handler.ok).toBe(false);
+    const before = derive(
+      fixture("zzcliwrite"),
+      swap('"--project", args.project])', '"--project", "${arg.project}"])'),
+    );
+    expect(before.ok).toBe(false);
+  });
+
+  it("refuses a bare before-state read of an arg a later read gives a default", () => {
+    const raw = fixture("zzcliwrite");
+    const tools = (raw["tools"] as Record<string, unknown>[]).map((t) =>
+      t["name"] !== "zzcliwrite_delete"
+        ? t
+        : {
+            ...t,
+            args: {
+              ...(t["args"] as object),
+              zone: { type: "string", optional: true, default: "us-east1-b" },
+            },
+            preState: {
+              command: [
+                "instances",
+                "describe",
+                "${arg.instance}",
+                "--project",
+                "${arg.project}",
+                "--zone",
+                "${arg.zone}",
+                "--fallback-zone",
+                "${arg.zone}",
+              ],
+            },
+          },
+    );
+    const spec = { ...raw, tools };
+    roundTrips(spec);
+    // `swap` replaces the FIRST read, leaving the later one to supply the default.
+    const d = derive(spec, swap('args.zone ?? "us-east1-b"', "args.zone"));
+    expect(d.ok).toBe(false);
+  });
+
+  it("requires the argv's string[] annotation the emitter writes", () => {
+    const d = derive(
+      fixture("zzcli"),
+      swap('const args: string[] = ["describe-widget"', 'const args = ["describe-widget"'),
+    );
+    expect(d.ok).toBe(false);
+  });
+
+  it("gives delete to a sole cli write when a REST write carries write", () => {
+    const raw = fixture("zzcliwrite");
+    const spec = {
+      ...raw,
+      env: [{ vars: ["ZZ_TOKEN"], local: "authHeader", required: true, auth: "bearer" }],
+      fetchHelper: { local: "zzPost", base: "https://zz.example.test", headers: "authHeader" },
+      tools: [
+        ...(raw["tools"] as Record<string, unknown>[]).filter(
+          (t) => t["name"] !== "zzcliwrite_restart",
+        ),
+        {
+          name: "zzcliwrite_label",
+          description: "Label a project.",
+          method: "POST",
+          effect: "write",
+          path: "/v1/labels",
+          mutates: "zzcliwrite.project.label",
+          recoverable: true,
+          scopeTarget: { kind: "project", arg: "project" },
+          args: { project: { type: "string" } },
+        },
+      ],
+    };
+    const d = roundTrips(spec);
+    if (!d.ok) return;
+    const effects = (d.spec["tools"] as { name: string; effect?: string }[]).map((t) => [
+      t.name,
+      t.effect,
+    ]);
+    expect(effects).toEqual([
+      ["zzcliwrite_list", undefined],
+      ["zzcliwrite_delete", "delete"],
+      ["zzcliwrite_label", "write"],
+    ]);
   });
 });

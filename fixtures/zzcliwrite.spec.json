@@ -10,8 +10,7 @@
     "command": ["gcloud", "zzservice"],
     "suffix": ["--format", "json"],
     "empty": "array",
-    "env": "gcloud",
-    "projectArgs": "gcloud"
+    "env": "gcloud"
   },
   "writeScope": { "kinds": ["project"] },
   "tools": [
@@ -30,7 +29,10 @@
       "recoverable": true,
       "scopeTarget": { "kind": "project", "arg": "project" },
       "command": ["instances", "restart", "${arg.instance}"],
-      "flags": [{ "name": "--zone", "arg": "zone", "omitWhen": "absent" }],
+      "flags": [
+        { "name": "--project", "arg": "project" },
+        { "name": "--zone", "arg": "zone", "omitWhen": "absent" }
+      ],
       "args": {
         "project": { "type": "string" },
         "instance": { "type": "string" },
@@ -44,9 +46,11 @@
       "effect": "delete",
       "mutates": "zzcliwrite.instance.delete",
       "recoverable": false,
-      "preState": { "command": ["instances", "describe", "${arg.instance}"] },
+      "preState": {
+        "command": ["instances", "describe", "${arg.instance}", "--project", "${arg.project}"]
+      },
       "scopeTarget": { "kind": "project", "arg": "project" },
-      "command": ["instances", "delete", "${arg.instance}", "--quiet"],
+      "command": ["instances", "delete", "${arg.instance}", "--project", "${arg.project}", "--quiet"],
       "args": {
         "project": { "type": "string" },
         "instance": { "type": "string" }
