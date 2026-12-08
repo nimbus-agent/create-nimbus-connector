@@ -2129,7 +2129,7 @@ describe("strings the emitter splices raw into generated source", () => {
   });
 
   it("still accepts ${env.X} in fetchHelper.base", () => {
-    expect(parseSpec(withEnvBase("https://${env.siteHost}/api")).fetchHelper.base).toBe(
+    expect(parseSpec(withEnvBase("https://${env.siteHost}/api")).fetchHelper!.base).toBe(
       "https://${env.siteHost}/api",
     );
   });
@@ -2139,7 +2139,7 @@ describe("strings the emitter splices raw into generated source", () => {
   // its anchored test, and reusing that anchoring here would reject every fixture base there is.
   it("accepts ${env.X} embedded in surrounding text, and more than one of them", () => {
     const base = "https://${env.siteHost}.zz.test/${env.apiVersion}/api";
-    expect(parseSpec(withEnvBase(base)).fetchHelper.base).toBe(base);
+    expect(parseSpec(withEnvBase(base)).fetchHelper!.base).toBe(base);
   });
 
   // A `${` that OPENS an env reference but never closes it as one. The removal pass leaves the
@@ -2397,7 +2397,7 @@ describe("an inline header value that mixes text with an env reference", () => {
     const spec = parseSpec(
       withHeaders({ "X-Api-Key": "${env.apiKey}", Accept: "application/json" }),
     );
-    expect(spec.fetchHelper.inlineHeaders).toEqual({
+    expect(spec.fetchHelper!.inlineHeaders).toEqual({
       "X-Api-Key": "${env.apiKey}",
       Accept: "application/json",
     });
@@ -2405,7 +2405,7 @@ describe("an inline header value that mixes text with an env reference", () => {
 
   it("leaves a plain header with no interpolation alone", () => {
     expect(
-      parseSpec(withHeaders({ Accept: "application/json" })).fetchHelper.inlineHeaders,
+      parseSpec(withHeaders({ Accept: "application/json" })).fetchHelper!.inlineHeaders,
     ).toEqual({ Accept: "application/json" });
   });
 
@@ -2624,5 +2624,187 @@ describe("write-safety fields", () => {
       expect(t.scopeTarget).toBeDefined();
       expect(t.preState !== undefined).toBe(t.recoverable === false);
     }
+  });
+});
+
+describe("cli tools — impl: cli, the cli block, command, flags and preState.command", () => {
+  const FIXTURES_DIR = join(import.meta.dir, "..", "fixtures");
+  const base = (name: "zzcli" | "zzcliwrite"): Record<string, unknown> =>
+    JSON.parse(readFileSync(join(FIXTURES_DIR, `${name}.spec.json`), "utf8")) as Record<
+      string,
+      unknown
+    >;
+  /** zzcli with its first tool (zzcli_list) replaced by `edit`'s result. */
+  const withListTool = (edit: (t: Record<string, unknown>) => Record<string, unknown>) => {
+    const s = base("zzcli");
+    const [first, ...rest] = s["tools"] as Record<string, unknown>[];
+    return { ...s, tools: [edit(first!), ...rest] };
+  };
+  /** zzcli with its second tool (zzcli_get: one required string arg, widgetId) replaced. */
+  const withGetTool = (edit: (t: Record<string, unknown>) => Record<string, unknown>) => {
+    const s = base("zzcli");
+    const [first, second] = s["tools"] as Record<string, unknown>[];
+    return { ...s, tools: [first, edit(second!)] };
+  };
+
+  it("accepts both fixtures", () => {
+    expect(() => parseSpec(base("zzcli"))).not.toThrow();
+    expect(() => parseSpec(base("zzcliwrite"))).not.toThrow();
+  });
+
+  it("requires the cli block exactly when a tool is a cli one", () => {
+    const { cli: _cli, ...noBlock } = base("zzcli");
+    expect(() => parseSpec(noBlock)).toThrow(/"cli" is required when any tool has "impl": "cli"/);
+    const noCliTool = {
+      ...base("zzcli"),
+      fetchHelper: { local: "zzGet", base: "https://zz.example.test", inlineHeaders: {} },
+      tools: [{ name: "zz_status", description: "Status.", path: "/v1/status", args: {} }],
+    };
+    expect(() => parseSpec(noCliTool)).toThrow(/"cli" is only valid on a connector with/);
+  });
+
+  it("makes fetchHelper optional only while no REST or search tool needs it", () => {
+    const withRest = {
+      ...base("zzcli"),
+      tools: [
+        ...(base("zzcli")["tools"] as unknown[]),
+        { name: "zz_status", description: "Status.", path: "/v1/status", args: {} },
+      ],
+    };
+    expect(() => parseSpec(withRest)).toThrow(
+      /"fetchHelper" is required while a REST or search tool needs it \(zz_status\)/,
+    );
+  });
+
+  it("refuses cli on rest-kit", () => {
+    expect(() => parseSpec({ ...base("zzcli"), style: "rest-kit" })).toThrow(
+      /style "rest-kit" cannot declare "cli"/,
+    );
+  });
+
+  it("refuses an HTTP field or a non-GET method on a cli tool", () => {
+    for (const field of ["path", "body"] as const) {
+      const value = field === "path" ? "/v1/x" : { a: "a" };
+      expect(() => parseSpec(withGetTool((t) => ({ ...t, [field]: value })))).toThrow(
+        new RegExp(`"${field}" describes an HTTP request`),
+      );
+    }
+    expect(() => parseSpec(withGetTool((t) => ({ ...t, method: "POST" })))).toThrow(
+      /"method" describes an HTTP request/,
+    );
+  });
+
+  it("requires command on a cli tool, and refuses command and flags elsewhere", () => {
+    expect(() => parseSpec(withGetTool(({ command: _c, ...t }) => t))).toThrow(
+      /a "cli" tool must declare "command"/,
+    );
+    const rest = {
+      ...base("zzcli"),
+      fetchHelper: { local: "zzGet", base: "https://zz.example.test", inlineHeaders: {} },
+      tools: [
+        ...(base("zzcli")["tools"] as unknown[]),
+        { name: "zz_status", description: "Status.", path: "/v1/status", args: {}, command: ["x"] },
+      ],
+    };
+    expect(() => parseSpec(rest)).toThrow(/"command" is only valid on a tool with "impl": "cli"/);
+  });
+
+  it("holds each ${arg.X} command element to a whole, declared, required, non-boolean arg", () => {
+    const cmd = (command: string[], args?: Record<string, unknown>) =>
+      withGetTool((t) => ({ ...t, command, ...(args === undefined ? {} : { args }) }));
+    expect(() => parseSpec(cmd(["describe-widget", "--id=${arg.widgetId}"]))).toThrow(
+      /opens an interpolation that is not a whole element/,
+    );
+    expect(() => parseSpec(cmd(["describe-widget", "${arg.nope}"]))).toThrow(
+      /names an arg the tool does not declare/,
+    );
+    expect(() =>
+      parseSpec(
+        cmd(["describe-widget", "${arg.widgetId}"], {
+          widgetId: { type: "string", optional: true },
+        }),
+      ),
+    ).toThrow(/names an arg that can be undefined/);
+    expect(() =>
+      parseSpec(cmd(["describe-widget", "${arg.all}"], { all: { type: "boolean" } })),
+    ).toThrow(/names a "boolean" arg/);
+    expect(() => parseSpec(cmd(["describe-widget", ""]))).toThrow(
+      /a command element cannot be empty/,
+    );
+  });
+
+  it("refuses an arg reference in cli.command or cli.suffix", () => {
+    const s = base("zzcli");
+    const cli = s["cli"] as Record<string, unknown>;
+    expect(() =>
+      parseSpec({ ...s, cli: { ...cli, command: ["zzctl", "${arg.widgetId}"] } }),
+    ).toThrow(/"cli.command" is the same for every tool/);
+    expect(() => parseSpec({ ...s, cli: { ...cli, suffix: ["${arg.widgetId}"] } })).toThrow(
+      /"cli.suffix" is the same for every tool/,
+    );
+  });
+
+  it("holds flags to query's rules, plus a leading '-' on the name and none on a mapped value", () => {
+    const flags = (f: unknown[]) => withListTool((t) => ({ ...t, flags: f }));
+    expect(() =>
+      parseSpec(flags([{ name: "name-prefix", arg: "prefix", omitWhen: "absent" }])),
+    ).toThrow(/must begin with "-"/);
+    expect(() => parseSpec(flags([{ name: "--name-prefix", arg: "prefix" }]))).toThrow(
+      /"flags" entry/,
+    );
+    expect(() =>
+      parseSpec(
+        flags([
+          {
+            name: "--state",
+            arg: "state",
+            omitWhen: "absent",
+            map: { open: "-OPEN", closed: "CLOSED" },
+          },
+        ]),
+      ),
+    ).toThrow(/begins with "-"/);
+  });
+
+  it("closes the two ways round the argument guard: a '-' enum member and a number with no non-negative min", () => {
+    expect(() =>
+      parseSpec(
+        withListTool((t) => ({
+          ...t,
+          args: {
+            ...(t["args"] as object),
+            state: { type: "string", optional: true, values: ["-open", "closed"] },
+          },
+          flags: [{ name: "--state", arg: "state", omitWhen: "absent" }],
+        })),
+      ),
+    ).toThrow(/lists "-open", which begins with "-"/);
+    expect(() =>
+      parseSpec(
+        withListTool((t) => ({
+          ...t,
+          args: { ...(t["args"] as object), pageSize: { type: "number", int: true, default: 25 } },
+        })),
+      ),
+    ).toThrow(/must declare a "min" of 0 or more/);
+  });
+
+  it("pairs preState.command with cli and preState.path with everything else, one of the two", () => {
+    const s = base("zzcliwrite");
+    const tools = s["tools"] as Record<string, unknown>[];
+    const del = tools.find((t) => t["name"] === "zzcliwrite_delete")!;
+    const withDelete = (preState: unknown) => ({
+      ...s,
+      tools: tools.map((t) => (t === del ? { ...del, preState } : t)),
+    });
+    expect(() => parseSpec(withDelete({ path: "/v1/x" }))).toThrow(
+      /reads its before-state with "preState.command", not "path"/,
+    );
+    expect(() => parseSpec(withDelete({ path: "/v1/x", command: ["x"] }))).toThrow(
+      /declares exactly one of "path"/,
+    );
+    expect(() =>
+      parseSpec(withDelete({ command: ["instances", "describe", "${arg.nope}"] })),
+    ).toThrow(/names an arg the tool does not declare/);
   });
 });

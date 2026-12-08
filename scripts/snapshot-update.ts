@@ -13,7 +13,12 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { formatterAvailable, formatterUnavailableReason, initFormatter } from "../src/format.ts";
-import { listWriteFixtures, SNAPSHOT_TARGETS, type SnapshotDiff } from "../src/golden/snapshots.ts";
+import {
+  listSnapshotFixtures,
+  listWriteFixtures,
+  SNAPSHOT_TARGETS,
+  type SnapshotDiff,
+} from "../src/golden/snapshots.ts";
 import {
   applySnapshotUpdate,
   planSnapshotUpdate,
@@ -48,7 +53,7 @@ async function main(): Promise<void> {
   const diffs: SnapshotDiff[] = [];
   for (const { target, dir } of SNAPSHOT_TARGETS) {
     console.log(`fixtures/${dir}/ (${target} target):`);
-    for (const name of names) {
+    for (const name of listSnapshotFixtures(fixturesDir, target)) {
       const plan = planSnapshotUpdate(name, fixturesDir, join(fixturesDir, dir), target);
       for (const line of plan.lines) console.log(line);
       await applySnapshotUpdate(plan); // NOSONAR S9382: fail-fast — a failed write stops the run before the next fixture is touched

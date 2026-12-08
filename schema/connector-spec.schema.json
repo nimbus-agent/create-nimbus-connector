@@ -244,6 +244,68 @@
       ],
       "additionalProperties": false
     },
+    "cli": {
+      "type": "object",
+      "properties": {
+        "local": {
+          "type": "string",
+          "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
+        },
+        "command": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "suffix": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "empty": {
+          "default": "object",
+          "type": "string",
+          "enum": [
+            "object",
+            "array"
+          ]
+        },
+        "argGuard": {
+          "default": "generic",
+          "type": "string",
+          "enum": [
+            "generic",
+            "aws",
+            "az"
+          ]
+        },
+        "env": {
+          "default": "process",
+          "type": "string",
+          "enum": [
+            "process",
+            "aws",
+            "gcloud"
+          ]
+        },
+        "projectArgs": {
+          "type": "string",
+          "enum": [
+            "gcloud"
+          ]
+        }
+      },
+      "required": [
+        "local",
+        "command"
+      ],
+      "additionalProperties": false
+    },
     "tools": {
       "type": "array",
       "items": {
@@ -429,7 +491,8 @@
               "rest",
               "get",
               "stub",
-              "search"
+              "search",
+              "cli"
             ]
           },
           "method": {
@@ -483,12 +546,66 @@
               "path": {
                 "type": "string",
                 "minLength": 1
+              },
+              "command": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
               }
             },
-            "required": [
-              "path"
-            ],
             "additionalProperties": false
+          },
+          "command": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "flags": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "arg": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "omitWhen": {
+                  "type": "string",
+                  "enum": [
+                    "absent",
+                    "empty"
+                  ]
+                },
+                "map": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": [
+                      "string",
+                      "number"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "arg"
+              ],
+              "additionalProperties": false
+            }
           },
           "body": {
             "type": "object",
@@ -602,8 +719,7 @@
     "name",
     "displayName",
     "description",
-    "serviceLabel",
-    "fetchHelper"
+    "serviceLabel"
   ],
   "additionalProperties": false
 }

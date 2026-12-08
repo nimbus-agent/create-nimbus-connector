@@ -820,6 +820,16 @@ export function arrayElements(node: AstNode | undefined): AstNode[] | undefined 
 }
 
 /**
+ * Every element of an ArrayExpression, spreads included, or undefined if any is a hole. A
+ * separate accessor so `arrayElements`' refusal stays the default: only a caller that reads each
+ * spread itself — a `cli` runner's argv, `[...words, ...args, ...words]` — asks for them.
+ */
+export function arrayElementsWithSpreads(node: AstNode | undefined): AstNode[] | undefined {
+  if (node?.type !== "ArrayExpression") return undefined;
+  return childList(node, "elements");
+}
+
+/**
  * A SpreadElement's own argument — `{ ...init, headers: {...} }`'s `init`, or an array spread's
  * equivalent. Needed for renderRestKitFetchHelper's fetch-options object
  * (`{ ...init, headers: {...} }`) and its headers object's trailing

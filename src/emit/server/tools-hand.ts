@@ -1,6 +1,7 @@
-import { type ConnectorSpec, parsePathTemplate, type ToolSpec } from "../../spec.ts";
+import { type ConnectorSpec, fetchHelperOf, parsePathTemplate, type ToolSpec } from "../../spec.ts";
 import { hoistedLocals, renderHoists, renderZodSchema } from "./args.ts";
 import { renderBodyExpr } from "./body.ts";
+import { renderCliTool } from "./cli.ts";
 import { isConsentWrite, renderWriteToolConfig } from "./consent.ts";
 import { baseExpr } from "./fetch-helper.ts";
 import { type RenderContext, renderPath } from "./path-template.ts";
@@ -77,6 +78,7 @@ function renderTool(
   consent: boolean,
 ): string {
   if (tool.impl === "search") return renderSearchTool(spec, tool);
+  if (tool.impl === "cli") return renderCliTool(spec, tool, consent);
   const schema = renderZodSchema(tool.args, spec.argsSchemaStyle);
   const head = `${JSON.stringify(tool.name)}, ${JSON.stringify(tool.description)}, ${schema}`;
   // A write tool on the servers target registers through the consent registrar, its config the
@@ -104,7 +106,7 @@ function renderTool(
   const pathCtx: RenderContext = {
     param: PARAM,
     hoisted,
-    staticStyle: spec.fetchHelper.staticPathStyle,
+    staticStyle: fetchHelperOf(spec).staticPathStyle,
     ...(query === undefined ? {} : { prefix: baseExpr(spec) }),
   };
   const pathExpr = renderPath(segments, pathCtx);
@@ -143,8 +145,8 @@ function renderTool(
   // moment the write path changes only one of them would follow.
   const callFor = (pathArg: string): string =>
     tool.method === "GET"
-      ? `jsonResult(await ${spec.fetchHelper.local}(${pathArg}))`
-      : `jsonResult(await ${spec.fetchHelper.local}Send(${pathArg}, ${JSON.stringify(tool.method)}, ${bodyExpr ?? "undefined"}))`;
+      ? `jsonResult(await ${fetchHelperOf(spec).local}(${pathArg}))`
+      : `jsonResult(await ${fetchHelperOf(spec).local}Send(${pathArg}, ${JSON.stringify(tool.method)}, ${bodyExpr ?? "undefined"}))`;
   const call = callFor(callPath);
 
   // Only hoists something actually reads are emitted — see renderHoists, and usedHoists for

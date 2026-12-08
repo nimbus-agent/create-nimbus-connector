@@ -2,6 +2,7 @@ import {
   type ConnectorSpec,
   emitsReadHelper,
   emitsWriteHelper,
+  fetchHelperOf,
   isEnvRefHeaderValue,
 } from "../../spec.ts";
 import { objectKey } from "./env.ts";
@@ -27,6 +28,8 @@ function resolveEnvRefs(tpl: string): string {
  * than restated, so the gate cannot drift from what is actually emitted.
  */
 export function renderBaseConst(spec: ConnectorSpec, consent = false): string | undefined {
+  // Every connector asks; a `cli`-only one has no fetch helper and so no base to hoist.
+  if (spec.fetchHelper === undefined) return undefined;
   const { baseConst, base } = spec.fetchHelper;
   if (baseConst === undefined) return undefined;
   const emitsHelper =
@@ -40,7 +43,7 @@ export function renderBaseConst(spec: ConnectorSpec, consent = false): string | 
  * helper cannot disagree about which form they use.
  */
 export function baseExpr(spec: ConnectorSpec): string {
-  const { baseConst, base } = spec.fetchHelper;
+  const { baseConst, base } = fetchHelperOf(spec);
   return baseConst === undefined ? resolveEnvRefs(base) : `\${${baseConst}}`;
 }
 
@@ -62,7 +65,7 @@ function hasQueryTool(spec: ConnectorSpec): boolean {
 }
 
 function headerOption(spec: ConnectorSpec): string {
-  const fh = spec.fetchHelper;
+  const fh = fetchHelperOf(spec);
   if (fh.inlineHeaders !== undefined) {
     const fields = Object.entries(fh.inlineHeaders)
       .map(([k, v]) => {
@@ -91,7 +94,7 @@ function headerOption(spec: ConnectorSpec): string {
  * as a parameter and does NOT throw on non-2xx.
  */
 function renderRestKitFetchHelper(spec: ConnectorSpec): string {
-  const fh = spec.fetchHelper;
+  const fh = fetchHelperOf(spec);
   // Both fh.base and fh.inlineHeaders values are guaranteed free of ${env.X} references
   // here — ConnectorSpecSchema's rest-kit refine rejects any such reference at parse
   // time, since rest-kit emits no env accessors and the call would be undefined. No
@@ -141,7 +144,7 @@ function renderRestKitFetchHelper(spec: ConnectorSpec): string {
 export function renderWriteHelper(spec: ConnectorSpec): string | undefined {
   if (!emitsWriteHelper(spec)) return undefined;
 
-  const fh = spec.fetchHelper;
+  const fh = fetchHelperOf(spec);
   const base = baseExpr(spec);
   const passthrough = hasQueryTool(spec);
   const url = passthrough ? "url" : `\`${base}\${path}\``;
@@ -206,7 +209,7 @@ export function renderReadHelper(spec: ConnectorSpec, consent = false): string |
 export function renderFetchHelper(spec: ConnectorSpec): string {
   if (spec.style === "rest-kit") return renderRestKitFetchHelper(spec);
 
-  const fh = spec.fetchHelper;
+  const fh = fetchHelperOf(spec);
   const pathVar = fh.normalizeLeadingSlash ? "pathPart" : "path";
   const base = baseExpr(spec);
   const passthrough = hasQueryTool(spec);

@@ -1,0 +1,41 @@
+{
+  "name": "zzcli",
+  "displayName": "ZZ CLI",
+  "description": "Synthetic fixture exercising cli read tools over a fictional zzctl. Matches no real connector.",
+  "serviceLabel": "ZZCli",
+  "style": "read-only-kit",
+  "syncInterval": 600,
+  "network": ["api.zzcli.test"],
+  "cli": {
+    "local": "zzctl",
+    "command": ["zzctl", "widgets"],
+    "suffix": ["--output", "json"],
+    "argGuard": "aws",
+    "env": "aws"
+  },
+  "tools": [
+    {
+      "name": "zzcli_list",
+      "description": "List widgets, optionally by name prefix and state.",
+      "impl": "cli",
+      "command": ["list-widgets", "--max-items", "50"],
+      "flags": [
+        { "name": "--name-prefix", "arg": "prefix", "omitWhen": "absent" },
+        { "name": "--state", "arg": "state", "omitWhen": "absent", "map": { "open": "OPEN", "closed": "CLOSED" } },
+        { "name": "--page-size", "arg": "pageSize" }
+      ],
+      "args": {
+        "prefix": { "type": "string", "optional": true },
+        "state": { "type": "string", "optional": true, "values": ["open", "closed"] },
+        "pageSize": { "type": "number", "int": true, "min": 1, "max": 100, "optional": true, "default": 25 }
+      }
+    },
+    {
+      "name": "zzcli_get",
+      "description": "Describe one widget.",
+      "impl": "cli",
+      "command": ["describe-widget", "${arg.widgetId}"],
+      "args": { "widgetId": { "type": "string" } }
+    }
+  ]
+}

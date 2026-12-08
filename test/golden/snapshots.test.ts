@@ -11,7 +11,7 @@ import {
 } from "../../src/format.ts";
 import {
   compareSnapshot,
-  listWriteFixtures,
+  listSnapshotFixtures,
   loadSnapshot,
   SNAPSHOT_TARGETS,
 } from "../../src/golden/snapshots.ts";
@@ -100,8 +100,6 @@ describe("generated write output vs. checked-in snapshots", () => {
     }
   });
 
-  const names = listWriteFixtures(fixturesDir);
-
   // The guard finding-1 exists for: `names` is derived (effect !== "read" on a fixture's
   // tools), not hardcoded, so a broken predicate — wrong glob, renamed field, schema drift —
   // would silently shrink `names` to fewer entries (or zero) while the snapshot directories still
@@ -117,6 +115,7 @@ describe("generated write output vs. checked-in snapshots", () => {
   // rather than generating no case below.
   for (const { target, dir } of SNAPSHOT_TARGETS) {
     const snapshotsDir = join(fixturesDir, dir);
+    const names = listSnapshotFixtures(fixturesDir, target);
 
     it(`derives exactly the set of directories checked in under fixtures/${dir}/`, () => {
       const onDisk = existsSync(snapshotsDir)
@@ -155,7 +154,7 @@ describe("generated write output vs. checked-in snapshots", () => {
   it("records tools.ts in every servers-target snapshot and in no standalone one", () => {
     expect(SNAPSHOT_TARGETS.map((t) => t.target).sort()).toEqual(["servers", "standalone"]);
     for (const { target, dir } of SNAPSHOT_TARGETS) {
-      for (const name of names) {
+      for (const name of listSnapshotFixtures(fixturesDir, target)) {
         const tree = loadSnapshot(join(fixturesDir, dir, name));
         expect(tree.has("src/tools.ts")).toBe(target === "servers");
       }

@@ -1,0 +1,15 @@
+{
+  "id": "com.nimbus.zzcliwrite",
+  "displayName": "ZZ CLI Write",
+  "version": "0.1.0",
+  "description": "Synthetic fixture exercising cli write tools over a fictional gcloud service. Matches no real connector.",
+  "author": "Nimbus",
+  "entrypoint": "dist/server.js",
+  "runtime": "bun",
+  "permissions": {
+    "network": []
+  },
+  "hitlRequired": ["write", "delete"],
+  "syncInterval": 600,
+  "minNimbusVersion": "0.2.0"
+}

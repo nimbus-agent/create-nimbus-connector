@@ -45,17 +45,16 @@ async function readInput(dir: string, relative: string): Promise<string | Blocke
 }
 
 /**
- * The note shown for one effect assigned to more than one tool. A named top-level function
- * rather than an inline `.map()` callback so it can be unit-tested directly: no fixture in this
- * repo's corpus derives with an ambiguous effect. The three write fixtures all round-trip
- * (test/derive/round-trip.test.ts), and none has a stub or gives one effect to two tools — the two
- * conditions `attributeEffects` flags — so an inline lambda here would be an uncalled function on
- * every real run this repo can exercise.
+ * The note shown for an effect the evidence does not settle: `attributeEffects` flags one given to
+ * more than one tool, and every effect given beside a tool with no HTTP method to suggest one — a
+ * stub, or a `cli` write. The note says that rather than "more than one tool", which is false of
+ * `zzcliwrite`: each of its effects is on one tool, and either `cli` write could carry either.
  */
 export function ambiguityNote(effect: string): string {
   return (
-    `more than one tool was assigned effect "${effect}". The emitted manifest is correct ` +
-    "either way, but at most one of them may actually be one — confirm each before generating."
+    `effect "${effect}" was attributed without evidence that settles which tool carries it — ` +
+    "a stub or a cli write has no HTTP method to say. The emitted manifest is correct either " +
+    "way; confirm each tool's effect before generating."
   );
 }
 

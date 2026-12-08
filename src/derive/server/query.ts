@@ -153,17 +153,12 @@ type SetCall = {
  */
 function setCall(
   expr: AstNode | undefined,
-  urlVar: string,
+  sink: EntrySink,
   locals: ReadonlyMap<string, PathLocal>,
 ): SetCall | undefined {
   const args = callArgs(expr);
   if (args?.length !== 2) return undefined;
-
-  const callee = calleeOf(expr);
-  if (memberName(callee) !== "set") return undefined;
-  const receiver = memberObject(callee);
-  if (memberName(receiver) !== "searchParams") return undefined;
-  if (!isIdent(memberObject(receiver), urlVar)) return undefined;
+  if (!sink(calleeOf(expr))) return undefined;
 
   const name = stringLit(args[0]);
   if (name === undefined) return undefined;
@@ -182,6 +177,28 @@ function setCall(
   }
   const value = valueRef(inner, locals);
   return value === undefined ? undefined : { name, value, wrapped };
+}
+
+/**
+ * Which call an entry line sends its value through, judged on the call's CALLEE: the query
+ * branch's `<urlVar>.searchParams.set`, or a `cli` tool's `args.push` (src/emit/server/cli.ts,
+ * which writes its flag lines through the emitter's same `renderQueryLines`). Everything else
+ * about the line — the guard, the `String(...)` wrap, a map's lookup — is read once for both.
+ */
+export type EntrySink = (callee: AstNode | undefined) => boolean;
+
+/**
+ * `<urlVar>.searchParams.set` — the receiver pinned to the `new URL` const's own binding, and the
+ * method to `set`; the receiver is a TWO-level member expression, which `methodCallTo` does not
+ * model (see `calleeOf` in read.ts).
+ */
+export function searchParamsSink(urlVar: string): EntrySink {
+  return (callee) => {
+    if (memberName(callee) !== "set") return false;
+    const receiver = memberObject(callee);
+    if (memberName(receiver) !== "searchParams") return false;
+    return isIdent(memberObject(receiver), urlVar);
+  };
 }
 
 /** `<value> !== <right>`, with `<value>` required to be the same expression the `set` call reads. */
@@ -228,7 +245,7 @@ function guardKind(
  */
 function guardedSet(
   statement: AstNode,
-  urlVar: string,
+  sink: EntrySink,
   locals: ReadonlyMap<string, PathLocal>,
 ): QueryLine | undefined {
   const s = ifStatement(statement);
@@ -237,7 +254,7 @@ function guardedSet(
   const body = blockBody(s.consequent);
   if (body?.length !== 1) return undefined;
 
-  const set = setCall(expressionOf(body[0]!), urlVar, locals);
+  const set = setCall(expressionOf(body[0]!), sink, locals);
   if (set === undefined) return undefined;
 
   const omitWhen = guardKind(s.test, set.value, locals);
@@ -265,9 +282,18 @@ export function recognizeQueryLines(
   urlVar: string,
   locals: ReadonlyMap<string, PathLocal>,
 ): QueryLine[] | undefined {
+  return recognizeEntryLines(statements, searchParamsSink(urlVar), locals);
+}
+
+/** `recognizeQueryLines` for any `EntrySink` — a `cli` tool's flags read through `args.push`. */
+export function recognizeEntryLines(
+  statements: readonly AstNode[],
+  sink: EntrySink,
+  locals: ReadonlyMap<string, PathLocal>,
+): QueryLine[] | undefined {
   const out: QueryLine[] = [];
   for (const statement of statements) {
-    const bare = setCall(expressionOf(statement), urlVar, locals);
+    const bare = setCall(expressionOf(statement), sink, locals);
     if (bare !== undefined) {
       out.push({
         name: bare.name,
@@ -277,7 +303,7 @@ export function recognizeQueryLines(
       });
       continue;
     }
-    const guarded = guardedSet(statement, urlVar, locals);
+    const guarded = guardedSet(statement, sink, locals);
     if (guarded === undefined) return undefined;
     out.push(guarded);
   }
@@ -461,7 +487,7 @@ function readPathConstTail(statements: readonly AstNode[], urlVar: string): AstN
  * const, the tail, nor the hoists: given the lines and the args it is decidable on its own, and
  * inline it was the block's only nested region.
  */
-function toQueryEntries(
+export function toQueryEntries(
   lines: readonly QueryLine[],
   args: Readonly<Record<string, ArgFields>>,
 ): QueryEntry[] | undefined {

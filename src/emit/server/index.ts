@@ -3,6 +3,17 @@ import type { GeneratedFile } from "../../types.ts";
 import type { GenerateTarget } from "../index.ts";
 import { emitBootstrap, registerToolsFn, toolNamesConst } from "./bootstrap.ts";
 import {
+  CLI_JSON_KIT,
+  cliKitNames,
+  emitsAwsEnv,
+  emitsCliRunner,
+  emitsCliWrite,
+  NIMBUS_SPAWN,
+  RUN_CLI_JSON,
+  renderAwsEnv,
+  renderCliRunner,
+} from "./cli.ts";
+import {
   CONSENT_IMPORT,
   CONSENT_KIT,
   needsReadRegistrar,
@@ -39,7 +50,8 @@ function isHandStyle(spec: ConnectorSpec): boolean {
  * import the generated package's own noUnusedLocals/noUnusedVariables reject.
  */
 function usesJsonResult(spec: ConnectorSpec): boolean {
-  return isHandStyle(spec) && spec.tools.some((t) => t.impl === "rest");
+  // A `cli` tool returns `jsonResult(...)` too: a read wraps the runner's JSON, a write `{ ok: true }`.
+  return isHandStyle(spec) && spec.tools.some((t) => t.impl === "rest" || t.impl === "cli");
 }
 
 /**
@@ -299,6 +311,26 @@ function searchAndFilterBlocks(spec: ConnectorSpec, target: GenerateTarget): Rel
   ];
 }
 
+/**
+ * The `shared/` imports a connector with a `cli` tool needs, each only while something calls it:
+ * the cli kit's names (`cliKitNames`), `nimbusSpawn` beside the runner it is handed to, and
+ * `runCliOkThrowing` for a write.
+ */
+function cliBlocks(spec: ConnectorSpec): RelativeImportBlock[] {
+  const kit = biomeNamedImportOrder(cliKitNames(spec));
+  return [
+    ...(kit.length > 0
+      ? [{ from: CLI_JSON_KIT, lines: renderNamedImport(kit, CLI_JSON_KIT) }]
+      : []),
+    ...(emitsCliRunner(spec)
+      ? [{ from: NIMBUS_SPAWN, lines: [`import { nimbusSpawn } from "${NIMBUS_SPAWN}";`] }]
+      : []),
+    ...(emitsCliWrite(spec)
+      ? [{ from: RUN_CLI_JSON, lines: [`import { runCliOkThrowing } from "${RUN_CLI_JSON}";`] }]
+      : []),
+  ];
+}
+
 /** The consent-kit import, as a block, for a connector with a write tool; empty otherwise. */
 function consentBlocks(spec: ConnectorSpec): RelativeImportBlock[] {
   return renderWriteRegistrar(spec) === undefined
@@ -348,6 +380,7 @@ function readOnlyKitImportLines(spec: ConnectorSpec, target: GenerateTarget): st
   const kit = kitImportNames(spec, false, target);
   const blocks: RelativeImportBlock[] = [
     ...consentBlocks(spec),
+    ...cliBlocks(spec),
     ...(kit.length > 0
       ? [{ from: MCP_TOOL_KIT, lines: renderNamedImport(kit, MCP_TOOL_KIT) }]
       : []),
@@ -364,6 +397,7 @@ function readOnlyKitImportLines(spec: ConnectorSpec, target: GenerateTarget): st
 function handRolledImportLines(spec: ConnectorSpec, target: GenerateTarget): string[] {
   return sortedRelativeImportLines([
     ...consentBlocks(spec),
+    ...cliBlocks(spec),
     {
       from: MCP_TOOL_KIT,
       lines: renderNamedImport(kitImportNames(spec, false, target), MCP_TOOL_KIT),
@@ -546,6 +580,7 @@ function helperSections(spec: ConnectorSpec, consent = false): string[] {
   const readHelper = renderReadHelper(spec, consent);
   const writeHelper = renderWriteHelper(spec);
   const baseConst = renderBaseConst(spec, consent);
+  const cliRunner = renderCliRunner(spec);
   return [
     // Ahead of the env accessors, where mercury's `BASE` and bitrise's `BITRISE_API` sit.
     // Undefined unless fetchHelper.baseConst asks for it.
@@ -561,6 +596,10 @@ function helperSections(spec: ConnectorSpec, consent = false): string[] {
     // renderWriteHelper).
     ...(readHelper === undefined ? [] : [readHelper]),
     ...(writeHelper === undefined ? [] : [writeHelper]),
+    // A `cli` connector's spawn environment and JSON runner: the runner names the env builder,
+    // so the builder comes first.
+    ...(emitsAwsEnv(spec) ? [renderAwsEnv()] : []),
+    ...(cliRunner === undefined ? [] : [cliRunner]),
   ];
 }
 

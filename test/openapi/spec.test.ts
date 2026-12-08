@@ -744,7 +744,7 @@ describe("the assembled spec is a spec", () => {
     expect(parsed.style).toBe("hand-rolled");
     expect(parsed.tools).toHaveLength(1);
     expect(parsed.tools[0]?.name).toBe("listWidgets");
-    expect(parsed.fetchHelper.headers).toBe(parsed.env[0]?.local);
+    expect(parsed.fetchHelper!.headers).toBe(parsed.env[0]?.local);
   });
 
   it("passes both for every auth mode, since each one builds a different env entry", () => {

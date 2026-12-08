@@ -1,5 +1,6 @@
 import {
   type ConnectorSpec,
+  fetchHelperOf,
   parsePathTemplate,
   registrarName,
   restWriteRegistrarName,
@@ -56,7 +57,7 @@ function renderTool(
   const pathExpr = renderPath(segments, {
     param: PARAM,
     hoisted,
-    staticStyle: spec.fetchHelper.staticPathStyle,
+    staticStyle: fetchHelperOf(spec).staticPathStyle,
     ...(query === undefined ? {} : { prefix: baseExpr(spec) }),
   });
 
@@ -129,7 +130,7 @@ export function renderRestKitTools(spec: ConnectorSpec, consent = false): string
   const shared = [
     `  tokenEnv: ${JSON.stringify(tokenEnvVar(spec))},`,
     `  serviceLabel: ${JSON.stringify(spec.serviceLabel)},`,
-    `  fetch: ${spec.fetchHelper.local},`,
+    `  fetch: ${fetchHelperOf(spec).local},`,
     "});",
   ];
   const factory = [

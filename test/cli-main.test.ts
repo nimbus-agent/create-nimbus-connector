@@ -1042,7 +1042,7 @@ describe("--from-openapi --op", () => {
       const spec = parseSpec(JSON.parse(stdout));
       expect(spec.name).toBe("zz-widgets");
       expect(spec.tools.map((t) => t.name)).toEqual(["listWidgets", "getWidget"]);
-      expect(spec.fetchHelper.base).toBe("https://api.zzwidgets.test/v1");
+      expect(spec.fetchHelper!.base).toBe("https://api.zzwidgets.test/v1");
       expect(spec.network).toEqual(["api.zzwidgets.test"]);
 
       // What was read, and that the printed file is a draft — neither of which the spec on

@@ -3,6 +3,7 @@ import { type AstNode, parseModule } from "./ast.ts";
 import { type Blocker, blockerFor } from "./blockers.ts";
 import { type ClaimSet, createClaimSet } from "./claims.ts";
 import { deriveManifest, type ManifestFields, MissingManifestKey } from "./manifest.ts";
+import { importSource } from "./read.ts";
 import { recognizeSearchFilter } from "./search-filter.ts";
 import type { SchemaShape } from "./server/args.ts";
 import {
@@ -11,6 +12,15 @@ import {
   recognizeBootstrap,
   recognizeServersFrame,
 } from "./server/bootstrap.ts";
+import {
+  assembleCliBlock,
+  CLI_JSON_KIT,
+  type CliRunner,
+  NIMBUS_SPAWN,
+  RUN_CLI_JSON,
+  recognizeAwsEnv,
+  recognizeCliRunner,
+} from "./server/cli.ts";
 import { type EnvEntry, recognizeEnv } from "./server/env.ts";
 import {
   type FetchHelperFields,
@@ -150,14 +160,24 @@ export function attributeEffects(
     if (typeof method === "string" && method !== "GET" && wanted.has("write")) {
       return { ...t, effect: "write" };
     }
-    // A consent stub carries no method to suggest one, so it takes whichever effect is wanted —
-    // flagged ambiguous below, as every effect is beside a stub.
-    if (consent && t.impl === "stub") {
+    // A consent stub or `cli` write carries no method to suggest one, so it takes whichever
+    // effect is wanted — flagged ambiguous below, as every effect is beside a stub.
+    if (consent && (t.impl === "stub" || t.impl === "cli")) {
       if (wanted.has("write")) return { ...t, effect: "write" };
       if (wanted.has("delete")) return { ...t, effect: "delete" };
     }
     return { ...t };
   });
+  // Every methodless candidate took "write" when both were wanted, so "delete" may be unclaimed.
+  // The LAST methodless one takes it: any choice reproduces the same set, and the result is
+  // reported as ambiguous below.
+  if (consent && wanted.has("delete") && !out.some((t) => t.effect === "delete")) {
+    const methodless = out.filter(
+      (t) => t.mutates !== undefined && (t.impl === "stub" || t.impl === "cli"),
+    );
+    const last = methodless.at(-1);
+    if (methodless.length > 1 && last !== undefined) last.effect = "delete";
+  }
   if (consent && out.some((t) => t.mutates !== undefined && t.effect === undefined)) {
     return undefined;
   }
@@ -174,7 +194,7 @@ export function attributeEffects(
   // See this function's own docstring: a stub is a free extra candidate for every effect
   // attributed above, so `n > 1` alone (which a stub never contributes to, having no `method`)
   // understates the ambiguity whenever one is present.
-  const hasStub = tools.some((t) => t.impl === "stub");
+  const hasStub = tools.some((t) => t.impl === "stub" || (consent && t.impl === "cli"));
   return {
     tools: out,
     ambiguous: [...counts].filter(([, n]) => n > 1 || hasStub).map(([e]) => e),
@@ -751,7 +771,8 @@ function crossCheckRecognizers(facts: {
   // undefined (no tool actually calls it) — a false `fetch-helper:read-helper-mismatch` block on
   // a connector this generator can regenerate. `bitrise`'s own read helper is called by its
   // SEARCH tool, not either stub, so this exclusion does not change what bitrise derives to.
-  const nonStubTools = tools.filter((t) => t.impl !== "stub");
+  // A `cli` tool issues no HTTP request either: it spawns a process (server/cli.ts).
+  const nonStubTools = tools.filter((t) => t.impl !== "stub" && t.impl !== "cli");
   const helperMismatch = [
     {
       role: "read",
@@ -762,7 +783,7 @@ function crossCheckRecognizers(facts: {
       // GET is that read.
       called:
         nonStubTools.some((t) => t.method === undefined) ||
-        tools.some((t) => t.preState !== undefined),
+        tools.some((t) => t.preState !== undefined && "path" in t.preState),
     },
     {
       role: "write",
@@ -940,6 +961,12 @@ function deriveSharedStyleSpec(
   // below cannot matter — but taking the read helper's keeps `normalizeLeadingSlash` and
   // `jsonFallbackRaw`, which only it can carry.
   const fetchHelper = recognizedHelper?.fields ?? writeHelper?.fields;
+  // A `cli` connector's runner and AWS env builder, both module-scope and both optional; the
+  // imports of the three CLI kits say whether the module is one at all, since a connector of
+  // recoverable `cli` writes has neither.
+  const cliRunner = recognizeCliRunner(frame.verifyStatements, claims);
+  const awsEnv = recognizeAwsEnv(frame.verifyStatements, claims, module.source);
+  const cliImports = frame.verifyStatements.filter((s) => CLI_IMPORTS.has(importSource(s) ?? ""));
   // fetchHelper?.local, not a non-null assertion: recognizeTools must be able to run
   // (and refuse) even when neither helper was recognized. Checked below, AFTER the
   // totality rule — see this function's own comment on that ordering — rather than
@@ -950,7 +977,13 @@ function deriveSharedStyleSpec(
     claims,
     fetchHelper?.local,
     frame.writeScope !== undefined,
+    cliRunner?.local,
+    cliImports.length > 0,
   );
+  const cliTools = (toolsResult?.tools ?? []).filter((t) => t.impl === "cli");
+  // Claimed by source once a `cli` tool is recognized; their names are held to the derived spec
+  // by `checkKitImports`, as the shared tool kit's are.
+  if (cliTools.length > 0) claims.claim(cliImports, "cli-imports");
 
   // Claim the two search-specific imports only once a search tool is positively recognized —
   // the same scoping recognizeReadOnlyFrame uses for its own frame imports (server/index.ts).
@@ -972,11 +1005,41 @@ function deriveSharedStyleSpec(
   if (unclaimed.length > 0) {
     return { ok: false, blockers: unclaimed.map((n) => moduleBlocker(n, module)) };
   }
-  if (fetchHelper === undefined) {
-    return blocked("no-fetch-helper", "neither a read nor a write helper was recognized");
-  }
+  // A connector of `cli` tools (and stubs) issues no request, and may have no fetch helper; one
+  // that imports no CLI kit cannot be one.
+  const noHelper = (): Derivation =>
+    blocked("no-fetch-helper", "neither a read nor a write helper was recognized");
+  if (fetchHelper === undefined && cliImports.length === 0) return noHelper();
   if (toolsResult === undefined) {
     return blocked("unrecognized-handler", "a reg() handler was not understood");
+  }
+  const needsHelper = toolsResult.tools.some((t) => t.impl !== "cli" && t.impl !== "stub");
+  if (fetchHelper === undefined && (needsHelper || cliTools.length === 0)) return noHelper();
+
+  let cli: Record<string, unknown> | undefined;
+  if (cliTools.length > 0) {
+    const block = assembleCliBlock({
+      runner: cliRunner,
+      awsEnv,
+      evidence: toolsResult.cliEvidence ?? [],
+      preStateReads: cliTools.some((t) => t.preState !== undefined && "command" in t.preState),
+    });
+    if ("refused" in block) return blocked(block.refused, block.detail);
+    cli = block.cli;
+  } else if (cliRunner !== undefined || awsEnv) {
+    return blocked("cli:runner-mismatch", "this module declares a cli runner no tool reads");
+  }
+  // One `spec.serviceLabel` names the fetch helper's errors and the runner's both.
+  if (cliRunner !== undefined && fetchHelper !== undefined) {
+    if (cliRunner.label !== fetchHelper.serviceLabel) {
+      return blocked(
+        "cli:label-mismatch",
+        `the cli runner's label "${cliRunner.label}" is not the fetch helper's service label`,
+      );
+    }
+  }
+  if (fetchHelper === undefined) {
+    return finishCliOnly(frame, manifest, toolsResult, cliRunner, cli ?? {});
   }
 
   const disagreement = crossCheckRecognizers({
@@ -1048,6 +1111,48 @@ function deriveSharedStyleSpec(
         // reasoning as argsSchemaStyle above.
         ...optional("staticPathStyle", staticPathStyle),
       },
+      ...optional("cli", cli),
+      tools: attribution.tools,
+    },
+    ...(attribution.ambiguous.length > 0 ? { $effectAmbiguity: attribution.ambiguous } : {}),
+  };
+}
+
+const CLI_IMPORTS = new Set([CLI_JSON_KIT, NIMBUS_SPAWN, RUN_CLI_JSON]);
+
+/**
+ * The shared-style assembly's tail for a connector with no fetch helper: every tool a `cli` tool
+ * or a stub. Nothing here has a base, a path style or a query prefix to recover, so only the
+ * fields both tails share remain. `serviceLabel` is the runner's label; a connector with no runner
+ * prints it nowhere, and the manifest's display name stands in.
+ */
+function finishCliOnly(
+  frame: Frame,
+  manifest: ManifestFields,
+  toolsResult: NonNullable<ReturnType<typeof recognizeTools>>,
+  cliRunner: CliRunner | undefined,
+  cli: Record<string, unknown>,
+): Derivation {
+  const finalized = finalizeTools(toolsResult, toolsResult.tools, manifest.hitlRequired);
+  if ("ok" in finalized) return finalized;
+  const { argsSchemaStyle, attribution } = finalized;
+  return {
+    ok: true,
+    spec: {
+      name: frame.name,
+      displayName: manifest.displayName,
+      description: manifest.description,
+      serviceLabel: cliRunner?.label ?? manifest.displayName,
+      style: frame.style,
+      ...optional("handlerStyle", toolsResult.handlerStyle),
+      ...optional("argsSchemaStyle", argsSchemaStyle),
+      network: manifest.network,
+      ...optional("id", manifest.id),
+      ...optional("filesystem", manifest.filesystem),
+      syncInterval: manifest.syncInterval,
+      minNimbusVersion: manifest.minNimbusVersion,
+      env: [],
+      cli,
       tools: attribution.tools,
     },
     ...(attribution.ambiguous.length > 0 ? { $effectAmbiguity: attribution.ambiguous } : {}),

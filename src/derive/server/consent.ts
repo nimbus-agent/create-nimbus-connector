@@ -17,7 +17,7 @@
  * handler — is read by the same recognizers a read tool goes through (server/tools-hand.ts,
  * server/tools-rest.ts), which hand the config here with the args they recovered.
  */
-import { type ArgMode, parsePathTemplate, type StaticPathStyle } from "../../spec.ts";
+import { type ArgMode, cliArgRef, parsePathTemplate, type StaticPathStyle } from "../../spec.ts";
 import type { AstNode } from "../ast.ts";
 import {
   arrayElements,
@@ -143,6 +143,8 @@ export function writeRegistrarKinds(
 /** How a write tool's before-state is read — the read helper, or rest-kit's own fetch. */
 export type PreStateReader =
   | { readonly kind: "helper"; readonly local: string }
+  /** A `cli` write's before-state, read through the connector's JSON runner. */
+  | { readonly kind: "cli"; readonly runner: string | undefined }
   | {
       readonly kind: "rest";
       readonly fetch: string;
@@ -155,7 +157,7 @@ export type WriteFields = {
   mutates: string;
   recoverable: boolean;
   scopeTarget: { kind: string; arg: string };
-  preState?: { path: string };
+  preState?: { path: string } | { command: string[] };
 };
 
 export type RecognizedWriteConfig = {
@@ -193,6 +195,12 @@ function handlerReads(tool: ToolFields): Set<string> {
     addPath(g.path);
   }
   for (const q of tool.query ?? []) out.add(q.arg);
+  // A `cli` handler reads the args its command names as words, and every flag's.
+  for (const word of tool.command ?? []) {
+    const ref = cliArgRef(word);
+    if (ref !== undefined) out.add(ref);
+  }
+  for (const f of tool.flags ?? []) out.add(f.arg);
   if (tool.method !== undefined) {
     // The default body is every arg the URL does not carry, so with no explicit mapping every arg
     // is read somewhere; with one, exactly the mapped args are.
@@ -372,6 +380,48 @@ function helperPreState(
   return path;
 }
 
+/**
+ * `capturePreState: async (args) => ({ before: await <runner>([<command>]) })` -> the command, for a
+ * `cli` write (src/emit/server/cli.ts's `renderCliCapturePreState`). An element is a literal word,
+ * or an arg read in `inlineHoists`' forms (`argRead`) — a defaulted arg as `args.<x> ?? <default>`,
+ * which is where that default can be recovered — wrapped in `String(...)` exactly when the arg is
+ * a number. The parameter is written exactly when an element reads it.
+ */
+function cliPreState(
+  node: AstNode,
+  runner: string,
+  args: Record<string, ArgFields>,
+  reads: ReadonlySet<string>,
+): { command: string[]; args: Record<string, ArgFields> } | undefined {
+  const arrow = arrowFn(node);
+  if (arrow === undefined || !arrow.isAsync || arrow.isBlock) return undefined;
+  const props = bareKeyedProps(arrow.body);
+  if (props?.length !== 1 || props[0]?.key !== "before") return undefined;
+  const elements = arrayElements(callTo(awaited(props[0].value), runner, 1)?.[0]);
+  if (elements === undefined || elements.length === 0) return undefined;
+  const command: string[] = [];
+  let current = args;
+  for (const element of elements) {
+    const word = stringLit(element);
+    if (word !== undefined) {
+      command.push(word);
+      continue;
+    }
+    const wrapped = callTo(element, "String", 1);
+    const read = argRead(wrapped === undefined ? element : wrapped[0], current, reads);
+    if (read === undefined || read.bool) return undefined;
+    if ((wrapped !== undefined) !== (read.args[read.name]?.type === "number")) return undefined;
+    current = read.args;
+    command.push(`\${arg.${read.name}}`);
+  }
+  const readsParam = command.some((w) => cliArgRef(w) !== undefined);
+  const params = arrow.params;
+  if (readsParam ? params.length !== 1 || !isIdent(params[0], ARGS) : params.length !== 0) {
+    return undefined;
+  }
+  return { command, args: current };
+}
+
 /** `` `<label> ${String(res.status)}: ${res.text.slice(0, 300)}` `` -> `<label>`. */
 function statusMessageLabel(node: AstNode | undefined): string | undefined {
   const t = templateLiteral(node);
@@ -497,6 +547,13 @@ export function recognizeWriteConfig(
   if (preStateProp === undefined) return { fields, args: scope.args };
 
   if (preStateProp.key !== "capturePreState") return undefined;
+  if (reader.kind === "cli") {
+    // No runner means the module declares none, and a before-state read cannot have been written.
+    if (reader.runner === undefined) return undefined;
+    const read = cliPreState(preStateProp.value, reader.runner, scope.args, reads);
+    if (read === undefined) return undefined;
+    return { fields: { ...fields, preState: { command: read.command } }, args: read.args };
+  }
   const path =
     reader.kind === "helper"
       ? helperPreState(preStateProp.value, reader.local, scope.args, reads)

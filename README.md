@@ -61,11 +61,12 @@ bunx create-nimbus-connector acme --standalone
 
 #### The printed steps
 
-A nimbus-mcp-servers checkout pins facts about its own connector set in three places, so that a change which silently drops a connector fails. The CLI prints each edit as exact replace/with text and never makes it:
+A nimbus-mcp-servers checkout pins facts about its own connector set in several places, so that a change which silently drops a connector fails. The CLI prints each edit as exact replace/with text and never makes it:
 
 - `scripts/connector-gates.test.ts` — the connector-directory count;
 - `docs/standalone-launcher.md` — the eligibility counts;
-- for a connector with write tools, `scripts/connector-write-scope.test.ts` — the `WRITES` entry and its import.
+- for a connector with write tools, `scripts/connector-write-scope.test.ts` — the `WRITES` entry and its import;
+- for a connector with `cli` tools, `scripts/connector-tool-contract.test.ts`'s `CLI_BACKED` entry and `scripts/cli-argument-guards.test.ts`'s `EXPECTED_SPAWNING` entry.
 
 **Apply those edits before generating another connector**: they are computed from the checkout's current files, so a second run on top of an unapplied first would print edits that no longer apply. `bun run acceptance` applies exactly the printed edits and refuses any other edit or shape.
 
@@ -75,7 +76,7 @@ A `--force` run that replaces an existing connector — its directory or its `ex
 
 ## The spec language
 
-Every tool is a single HTTP request against a path built from a small template DSL (`${env.X}`, `${arg.X}`, `${arg.X|enc}`, `${arg.X|num}`, `${arg.X|bool}`). No pagination, no multi-step or multi-fetch tools. A tool that can't be expressed under that constraint sets `"impl": "stub"` and gets a typed handler that throws `"<tool> not implemented"` rather than being silently dropped or guessed at. Around that core the language reaches writes and HITL, three registration styles, OAuth client-credentials, conditional query parameters, and substring-search tools with a filter file of their own.
+Every tool is a single HTTP request against a path built from a small template DSL (`${env.X}`, `${arg.X}`, `${arg.X|enc}`, `${arg.X|num}`, `${arg.X|bool}`). No pagination, no multi-step or multi-fetch tools. The one other kind of tool runs a command line instead (`"impl": "cli"`, for connectors that shell out to a cloud CLI; servers target only). A tool that can't be expressed under that constraint sets `"impl": "stub"` and gets a typed handler that throws `"<tool> not implemented"` rather than being silently dropped or guessed at. Around that core the language reaches writes and HITL, three registration styles, OAuth client-credentials, conditional query parameters, and substring-search tools with a filter file of their own.
 
 Two rules shape all of it. **Fields the emitters cannot render are a hard validation error, never an automatic downgrade** — a spec that would silently generate something other than what it describes is rejected instead. And **spec surface is a cost**: a field that changes only appearance is refused, and the resulting difference is recorded as a documented irreducible diff. A generator whose input is harder to write than its output is a failed generator.
 

@@ -4,6 +4,7 @@ import {
   bareKeyedProps,
   callArgs,
   calleeOf,
+  identName,
   isIdent,
   memberName,
   memberObject,
@@ -46,6 +47,15 @@ export type SchemaShape = { readonly propertyCount: number; readonly oneLine: bo
 
 const BASE_TYPES = new Set(["string", "number", "boolean"]);
 
+export type ArgGuard = "generic" | "aws" | "az";
+
+/** The guard schemas a `cli` tool's string args are emitted through, by spec value. */
+const GUARDS: ReadonlyMap<string, ArgGuard> = new Map([
+  ["cliArg", "generic"],
+  ["awsCliArg", "aws"],
+  ["azCliArg", "az"],
+]);
+
 /** `recognizeArgs`'s result: the args record it always produced, plus the inline/expanded
  * evidence this tool's own schema carries — see `recognizeArgs`'s docstring. */
 export type ArgsResult = {
@@ -58,6 +68,14 @@ export type ArgsResult = {
    * NOT treated symmetrically.
    */
   schemaStyle?: "inline" | "expanded";
+  /**
+   * The `cli` argument guard a plain string arg was written through — `cliArg`, `awsCliArg` or
+   * `azCliArg` in place of `z.string()` (src/emit/server/args.ts's `stringBase`) — as the spec's
+   * `cli.argGuard`. Omitted when no arg uses one. A schema mixing two guards, a guard and a bare
+   * `z.string()`, a guard outside a `cli` tool or a bare `z.string()` inside one is no spec's
+   * output and is refused — `recognizeArgs`' `cli` flag says which tool is being read.
+   */
+  guard?: ArgGuard;
 };
 
 /**
@@ -81,7 +99,7 @@ export function schemaShapeOf(result: ArgsResult): SchemaShape {
  * silently dropping `.email()` would derive a spec that regenerates a DIFFERENT schema and then
  * report the byte mismatch as a mystery, instead of naming the modifier as the blocker.
  */
-export function recognizeArgs(node: AstNode): ArgsResult | undefined {
+export function recognizeArgs(node: AstNode, cli = false): ArgsResult | undefined {
   const args = callArgs(node);
   if (args?.length !== 1) return undefined;
   // A computed member (`z[object](...)`) can have an Identifier `property` too — the KEY
@@ -109,11 +127,22 @@ export function recognizeArgs(node: AstNode): ArgsResult | undefined {
   if (props === undefined) return undefined;
 
   const out: Record<string, ArgFields> = {};
+  const guards = new Set<ArgGuard | "z.string">();
   for (const property of props) {
     const parsed = recognizeOne(property.value);
     if (parsed === undefined) return undefined;
-    out[property.key] = parsed;
+    const { guard: argGuard, ...fields } = parsed;
+    out[property.key] = fields;
+    if (argGuard !== undefined) guards.add(argGuard);
+    else if (fields.type === "string" && fields.values === undefined) guards.add("z.string");
   }
+  // One guard for every plain string arg — `renderZodSchema` is handed one `stringBase` per tool —
+  // and a guard exactly on a `cli` tool: `renderCliTool` passes one, and no other renderer does.
+  // A guard elsewhere, or a bare `z.string()` on a `cli` tool, re-emits as the other spelling.
+  if (guards.size > 1) return undefined;
+  if (guards.has("z.string") === cli && guards.size > 0) return undefined;
+  const [only] = guards;
+  const guard = only === undefined || only === "z.string" ? undefined : only;
 
   // An empty object has no first property to compare against — "inline" and "expanded" both
   // spell it `z.object({})` (renderZodSchema's own empty-object special case), so it carries no
@@ -124,7 +153,11 @@ export function recognizeArgs(node: AstNode): ArgsResult | undefined {
     schemaStyle = startLine(objectNode) === startLine(first.value) ? "inline" : "expanded";
   }
 
-  return { args: out, ...(schemaStyle === undefined ? {} : { schemaStyle }) };
+  return {
+    args: out,
+    ...(schemaStyle === undefined ? {} : { schemaStyle }),
+    ...(guard === undefined ? {} : { guard }),
+  };
 }
 
 type Modifier = { name: string; args: AstNode[] };
@@ -134,7 +167,7 @@ type Modifier = { name: string; args: AstNode[] };
  * call (`z.number()`) lands LAST — or undefined when any step is not a plain `.name(...)` member
  * call, or the innermost receiver is not `z`.
  */
-function unwindModifiers(node: AstNode): Modifier[] | undefined {
+function unwindModifiers(node: AstNode): { modifiers: Modifier[]; root: string } | undefined {
   const modifiers: Modifier[] = [];
   let current: AstNode | undefined = node;
 
@@ -150,8 +183,11 @@ function unwindModifiers(node: AstNode): Modifier[] | undefined {
     current = memberObject(callee);
   }
 
-  // The innermost receiver must be `z`.
-  return isIdent(current, "z") ? modifiers : undefined;
+  // The innermost receiver is `z`, or one of the `cli` guards — which is a schema already, so it
+  // carries the modifiers directly and has no base call of its own.
+  const root = identName(current);
+  if (root === undefined || (root !== "z" && !GUARDS.has(root))) return undefined;
+  return { modifiers, root };
 }
 
 /** `.optional()` / `.int()` — the two flag modifiers, both of which take no arguments. */
@@ -221,14 +257,21 @@ function baseFields(base: Modifier): ArgFields | undefined {
   return { type: base.name as ArgFields["type"] };
 }
 
-function recognizeOne(node: AstNode): ArgFields | undefined {
-  const modifiers = unwindModifiers(node);
-  if (modifiers === undefined) return undefined;
+function recognizeOne(node: AstNode): (ArgFields & { guard?: ArgGuard }) | undefined {
+  const unwound = unwindModifiers(node);
+  if (unwound === undefined) return undefined;
+  const { modifiers, root } = unwound;
 
-  // The innermost call is the base type — `unwindModifiers` pushes it last.
-  const base = modifiers.pop();
-  if (base === undefined) return undefined;
-  const out = baseFields(base);
+  let out: (ArgFields & { guard?: ArgGuard }) | undefined;
+  const guard = GUARDS.get(root);
+  if (guard !== undefined) {
+    out = { type: "string", guard };
+  } else {
+    // The innermost call is the base type — `unwindModifiers` pushes it last.
+    const base = modifiers.pop();
+    if (base === undefined) return undefined;
+    out = baseFields(base);
+  }
   if (out === undefined) return undefined;
   // `renderOne` writes no bound on an enum (the schema refuses min/max beside `values`), so a
   // bounded one is no spec's output; the check after the loop refuses it.

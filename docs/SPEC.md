@@ -70,7 +70,8 @@ content rule while the JSON Schema was being written. Read them where they are e
 | `syncInterval` | `integer` | `300` | exclusiveMinimum 0, maximum 9007199254740991 | The manifest's `syncInterval`, in seconds. The Gateway wiring multiplies it by 1000 for its `defaultIntervalMs`. |
 | `minNimbusVersion` | `string` | `"0.2.0"` | — | The manifest's `minNimbusVersion`. |
 | `env` | [object[]](#env) | `[]` | — | The environment variables the connector reads, grouped into the accessors the emitter declares. |
-| `fetchHelper` **(required)** | [object](#fetchhelper) | — | — | The fetch helper the tools issue their requests through: its name, its base URL and its headers. |
+| `fetchHelper` | [object](#fetchhelper) | — | — | The fetch helper the tools issue their requests through: its name, its base URL and its headers. Required unless every tool is a `cli` tool or a stub. |
+| `cli` | [object](#cli) | — | — | The command line a connector's `cli` tools run, and how it is run. Required exactly when a tool has `impl: "cli"`, refused on `rest-kit`, and refused by the standalone target. [SPEC-RULES § CLI tools](./SPEC-RULES.md#cli-tools-impl-cli) |
 | `tools` | [object[]](#tools) | — | — | The tools the connector registers. `parseSpec` fills it with `[]` when it is absent. |
 | `writeScope` | [object](#writescope) | — | — | The scope kinds the connector's writes may target. Required exactly when a tool has a non-`read` `effect`. [SPEC-RULES § Write safety](./SPEC-RULES.md#write-safety-writescope-mutates-recoverable-scopetarget-and-prestate). |
 
@@ -115,6 +116,18 @@ content rule while the JSON Schema was being written. Read them where they are e
 | `jsonFallbackRaw` | `boolean` | `false` | — | Return `{ raw: text }` for a response body that does not parse as JSON, instead of letting `JSON.parse` throw. |
 | `staticPathStyle` | `"quoted" \| "template"` | `"quoted"` | — | How a fully-static path renders at a call site: quoted, or a backtick template literal. |
 
+## `cli`
+
+| Field | Type | Default | Rules | What it is |
+| --- | --- | --- | --- | --- |
+| `local` **(required)** | `string` | — | matches `^[A-Za-z_$][A-Za-z0-9_$]*$` | The JSON runner the emitter declares, through which a `cli` read (and a before-state read) runs. |
+| `command` **(required)** | `string[]` | — | minItems 1, items minLength 1 | The program and the words before every tool's own (`["aws", "ec2"]`). Literal words only; no `${arg.X}`. |
+| `suffix` | `string[]` | `[]` | items minLength 1 | Words after every tool's own, typically the output-format flag (`["--output", "json"]`). Literal words only. |
+| `empty` | `"object" \| "array"` | `"object"` | — | What a read returns when the command prints nothing: `{}` or `[]`. |
+| `argGuard` | `"generic" \| "aws" \| "az"` | `"generic"` | — | The shared schema a `cli` tool's plain string argument is emitted through instead of `z.string()`: `cliArg`, `awsCliArg` or `azCliArg`, each refusing a value that starts with `-`. |
+| `env` | `"process" \| "aws" \| "gcloud"` | `"process"` | — | The environment the command runs with: the process's own, the AWS credential variables trimmed (`aws`), or `gcloudEnv()` (`gcloud`). |
+| `projectArgs` | `"gcloud"` | — | — | Append `gcloudProjectArgs()` — the configured project flag — after every tool's words. |
+
 ## `tools[]`
 
 | Field | Type | Default | Rules | What it is |
@@ -125,13 +138,15 @@ content rule while the JSON Schema was being written. Read them where they are e
 | `path` | `string` | — | — | The request path, a template over `${env.X}` and `${arg.X}` with an optional `\|raw`, `\|enc`, `\|num` or `\|bool` mode. |
 | `query` | [object[]](#toolsquery) | — | minItems 1 | Query-string parameters built beside `path`, each emitted as a `searchParams.set` call — the only way to express a parameter that is sent conditionally. [SPEC-RULES § Conditional query parameters](./SPEC-RULES.md#conditional-query-parameters-query). |
 | `pathWhen` | [object[]](#toolspathwhen) | — | minItems 1 | Guards evaluated in order before `path`, each selecting a different endpoint when its named argument is absent. `path` is the final unguarded return. [SPEC-RULES § Conditional endpoints](./SPEC-RULES.md#conditional-endpoints-pathwhen). |
-| `impl` | `"rest" \| "get" \| "stub" \| "search"` | `"rest"` | — | What the tool does: a REST request, a handler that throws `"<tool> not implemented"`, or a substring search over one endpoint's rows. `get` is the Stage A spelling of `rest`, normalised at parse time. |
+| `impl` | `"rest" \| "get" \| "stub" \| "search" \| "cli"` | `"rest"` | — | What the tool does: a REST request, a CLI command run as a child process (`cli`), a handler that throws `"<tool> not implemented"`, or a substring search over one endpoint's rows. `get` is the Stage A spelling of `rest`, normalised at parse time. |
 | `method` | `"GET" \| "POST" \| "PUT" \| "PATCH" \| "DELETE"` | `"GET"` | — | The HTTP verb, and nothing more. |
 | `effect` | `"read" \| "write" \| "delete"` | `"read"` | — | The author's declaration of intent. The manifest's `hitlRequired` is the deduplicated set of non-`read` effects, and is deliberately not derived from `method`. |
 | `mutates` | `string` | — | matches `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$` | The mutation's id, dotted lowercase (`item.create`). Required on a write or delete tool, refused on a read tool. |
 | `recoverable` | `boolean` | — | — | Whether the mutation can be undone from a captured before-state. `false` requires `preState`; `true` refuses it. Required on a write or delete tool. |
 | `scopeTarget` | [object](#toolsscopetarget) | — | — | Which scope the write touches: a `writeScope` kind and the string argument that names it. Required on a write or delete tool. |
 | `preState` | [object](#toolsprestate) | — | — | How the prior state is read before the write runs. Required when `recoverable` is `false`, refused when it is `true`. |
+| `command` | `string[]` | — | minItems 1, items minLength 1 | A `cli` tool's own words, between `cli.command` and `cli.suffix`. A word is a literal or exactly `${arg.X}`, naming a declared, required, non-boolean argument. [SPEC-RULES § CLI tools](./SPEC-RULES.md#cli-tools-impl-cli) |
+| `flags` | [object[]](#toolsflags) | — | minItems 1 | A `cli` tool's conditional flags, in the shape of `tools[].query`: each a flag name and the argument after it, pushed onto the argv. |
 | `body` | `Record<string, string>` | — | keys minLength 1, values minLength 1 | Argument name → the field name the request body sends it as. Omitted sends every argument the URL does not already carry. |
 | `rows` | `string` | — | matches `^[A-Za-z_$][A-Za-z0-9_$]*$` | The property a search tool plucks from the response envelope. Omitted means the response is itself the array. |
 | `maxLimit` | `integer` | `100` | exclusiveMinimum 0, maximum 9007199254740991 | A search tool's per-connector result cap. |
@@ -184,7 +199,17 @@ content rule while the JSON Schema was being written. Read them where they are e
 
 | Field | Type | Default | Rules | What it is |
 | --- | --- | --- | --- | --- |
-| `path` **(required)** | `string` | — | minLength 1 | A GET path in the same template language as `path`, beginning with `/`. Its `${arg.X}` references must name declared arguments. |
+| `path` | `string` | — | minLength 1 | A GET path in the same template language as `path`, beginning with `/`. Its `${arg.X}` references must name declared arguments. |
+| `command` | `string[]` | — | minItems 1, items minLength 1 | A `cli` tool's before-state read: words in the language of `tools[].command`, run through `cli.local`. Exactly one of `path` and `command`. |
+
+## `tools[].flags[]`
+
+| Field | Type | Default | Rules | What it is |
+| --- | --- | --- | --- | --- |
+| `name` **(required)** | `string` | — | minLength 1 | The flag, starting with `-` (`--zone`). |
+| `arg` **(required)** | `string` | — | minLength 1 | The tool's argument supplying the flag's value. |
+| `omitWhen` | `"absent" \| "empty"` | — | — | As `tools[].query[].omitWhen`: guards the `args.push`. |
+| `map` | `Record<string, string \| number>` | — | — | As `tools[].query[].map`. A mapped value may not start with `-`. |
 
 ## `tools[].filter`
 

@@ -376,3 +376,16 @@ describe("servers target (the nimbus-mcp-servers layout)", () => {
     }
   });
 });
+
+describe("a cli spec on the standalone target", () => {
+  it("is refused by name, pointing at the target that can build it", () => {
+    const raw = JSON.parse(
+      readFileSync(join(import.meta.dir, "..", "..", "fixtures", "zzcli.spec.json"), "utf8"),
+    ) as unknown;
+    const cli = parseSpec(raw);
+    expect(() => generate(cli, { target: "standalone" })).toThrow(
+      /zzcli declares "cli", which the standalone target cannot build/,
+    );
+    expect(() => generate(cli, { target: "servers" })).not.toThrow();
+  });
+});
