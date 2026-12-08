@@ -1240,6 +1240,35 @@ describe("servers-target write tools typecheck against the consent registrar", (
     ["zzwriteonly", fixtureDoc("zzwriteonly")],
     ["zzwriterest", fixtureDoc("zzwriterest")],
     ["zzrok", readOnlyKit],
+    // A hand-rolled getter and sender sharing one `JsonApiConfig`, its `headers` a named env
+    // accessor passed by reference — zzrok covers the inline-headers arrow.
+    [
+      "zzjson",
+      {
+        name: "zzjson",
+        displayName: "ZZ Json",
+        description: "d.",
+        serviceLabel: "ZZ Json",
+        style: "hand-rolled",
+        env: [{ vars: ["ZZJSON_TOKEN"], local: "authHeaders", auth: "bearer" }],
+        fetchHelper: { local: "zzGet", base: "https://api.zzjson.test", headers: "authHeaders" },
+        writeScope: { kinds: ["item"] },
+        tools: [
+          { name: "zzjson_item_list", description: "List items.", path: "/v1/items" },
+          {
+            name: "zzjson_item_create",
+            description: "Create an item.",
+            method: "POST",
+            effect: "write",
+            mutates: "item.create",
+            recoverable: true,
+            scopeTarget: { kind: "item", arg: "title" },
+            path: "/v1/items",
+            args: { title: { type: "string", min: 1 } },
+          },
+        ],
+      },
+    ],
     [
       "zzrestquery",
       restWith([

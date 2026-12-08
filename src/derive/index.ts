@@ -961,7 +961,9 @@ function deriveSharedStyleSpec(
   // otherwise. A json-api module is handed to the checks below as a read and a write helper with
   // no passthrough and no awaited headers — which is what the shared client is — so the presence
   // check holds its getter and sender to the tools exactly as it holds the hand-written pair.
-  const jsonApi = recognizeJsonApiHelpers(frame.verifyStatements, claims);
+  // Servers only: the SDK has no shared JSON client, so standalone output never imports it, and a
+  // standalone module that does is left unclaimed to block by name.
+  const jsonApi = servers ? recognizeJsonApiHelpers(frame.verifyStatements, claims) : undefined;
   const asHelper = (present: boolean) =>
     present && jsonApi !== undefined
       ? { fields: jsonApi.fields, passthrough: false, awaitedHeaders: false }
@@ -1001,6 +1003,8 @@ function deriveSharedStyleSpec(
     frame.writeScope !== undefined,
     cliRunner?.local,
     cliImports.length > 0,
+    // Read only when a write call's path is itself a method name — see `fetchCall`.
+    jsonApi === undefined ? "legacy" : "json-api",
   );
   const cliTools = (toolsResult?.tools ?? []).filter((t) => t.impl === "cli");
   // Claimed by source once a `cli` tool is recognized; their names are held to the derived spec

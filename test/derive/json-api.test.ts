@@ -272,3 +272,64 @@ describe("a shared-client module that is not this generator's output is refused"
     expect(kinds(d)).toEqual(["fetch-helper:query-passthrough-mismatch"]);
   });
 });
+
+describe("the review's three corner cases", () => {
+  it("reads a write whose path is itself a method name by the module's own helper form", () => {
+    // `path: "POST"` is a valid spec, and `<local>Send("POST", "DELETE", undefined)` is then a
+    // json-api call AND a hand-written one; only the helper the module declares can say which.
+    const methodPath = {
+      ...BOTH,
+      tools: [BOTH.tools[0], { ...BOTH.tools[2], path: "POST", body: {} }],
+    };
+    expect(emit(methodPath).get("src/tools.ts")!).toContain(
+      'zzGetSend("DELETE", "POST", undefined)',
+    );
+    roundTrips(methodPath);
+    const handWritten = {
+      ...methodPath,
+      fetchHelper: { ...methodPath.fetchHelper, handWritten: true },
+    };
+    expect(emit(handWritten).get("src/tools.ts")!).toContain(
+      'zzGetSend("POST", "DELETE", undefined)',
+    );
+    roundTrips(handWritten);
+  });
+
+  it("refuses an escaped ${env. in a base template's text, which the spec's base cannot say", () => {
+    // The escape is the point: `\${env.siteHost}` is literal text in the URL, not an accessor call.
+    const d = derive(
+      fixture("datadog"),
+      swap(
+        "base: () => `https://${siteHost()}`,",
+        "base: () => `https://\\${env.siteHost}/${siteHost()}`,",
+      ),
+    );
+    expect(d.ok).toBe(false);
+  });
+
+  it("refuses the shared client in a standalone module, whose target has no such module", () => {
+    const sentry = parseSpec(fixture("sentry"));
+    const files = formatAll(generate(sentry, { target: "standalone" }));
+    const get = (p: string) => files.find((f) => displayPath(f.path) === p)?.content;
+    const server = get("src/server.ts")!;
+    const start = server.indexOf("async function sentryGet(");
+    expect(start).toBeGreaterThan(-1);
+    const helper = server.slice(start, server.indexOf("\n}\n", start) + 3);
+    const shared = server
+      .replace(
+        'import { z } from "zod";\n',
+        'import { z } from "zod";\nimport { createJsonGetter } from "../../../shared/env-json-api.ts";\n',
+      )
+      .replace(
+        helper,
+        'const sentryGet = createJsonGetter({ base: apiRoot, label: "Sentry", headers });\n',
+      );
+    expect(shared).not.toBe(server);
+    const d = deriveSpec({
+      server: shared,
+      manifest: get("nimbus.extension.json")!,
+      readme: get("README.md"),
+    });
+    expect(d.ok).toBe(false);
+  });
+});

@@ -283,13 +283,14 @@ function recognizeRegShape(
   write: WriteCall | undefined,
   helperLocal: string,
   cliRunner: string | undefined,
+  form?: SendForm,
 ): ToolShape | undefined {
-  if (write !== undefined) return recognizeWriteShape(write, helperLocal, cliRunner);
+  if (write !== undefined) return recognizeWriteShape(write, helperLocal, cliRunner, form);
   if (call === undefined) return undefined;
   const parts = regCallParts(call);
   if (parts === undefined) return recognizeSearchShape(call, helperLocal);
   return (
-    recognizeOne(parts, helperLocal) ??
+    recognizeOne(parts, helperLocal, form) ??
     recognizeSearchShape(call, helperLocal) ??
     recognizeCliShape(parts) ??
     recognizeStubShape(parts)
@@ -354,10 +355,11 @@ function recognizeWriteShape(
   write: WriteCall,
   helperLocal: string,
   cliRunner: string | undefined,
+  form?: SendForm,
 ): ToolShape | undefined {
   const cli = recognizeCliShape(write.parts, { config: write.config, runner: cliRunner });
   if (cli !== undefined) return cli;
-  const inner = recognizeOne(write.parts, helperLocal) ?? recognizeStubShape(write.parts);
+  const inner = recognizeOne(write.parts, helperLocal, form) ?? recognizeStubShape(write.parts);
   if (!inner?.isBlock) return undefined;
   const fields = inner.fields as ToolFields;
   const config = recognizeWriteConfig(write.config, fields, { kind: "helper", local: helperLocal });
@@ -405,7 +407,7 @@ type FetchCall = {
  * artifact rather than a byte mismatch, and invisible to the totality rule because the statement
  * was claimed, just claimed wrongly. deriveRestKitSpec already performs the equivalent refusal.
  */
-function fetchCall(call: AstNode, helperLocal: string): FetchCall | undefined {
+function fetchCall(call: AstNode, helperLocal: string, form?: SendForm): FetchCall | undefined {
   const callee = calleeOf(call);
   const args = callArgs(call);
   if (args === undefined) return undefined;
@@ -416,10 +418,17 @@ function fetchCall(call: AstNode, helperLocal: string): FetchCall | undefined {
   if (isIdent(callee, `${helperLocal}Send`)) {
     if (args.length !== 3 || args[0] === undefined || args[1] === undefined) return undefined;
     if (args[2] === undefined) return undefined;
-    // The shared sender takes the method first; no path the emitter writes is a method name.
-    const first = stringLit(args[0]);
+    // The shared sender takes the method first. A leading method name says which order the call is
+    // in — unless the path is one too (`path: "POST"` is a valid spec), when only the module's own
+    // helper form (`form`) can say. Inferring rather than imposing it otherwise is what lets the
+    // assembly name a call in the other helper's order (`fetch-helper:send-form-mismatch`).
+    const isMethod = (node: AstNode) => WRITE_METHODS.has(stringLit(node) ?? "");
     const sendForm: SendForm =
-      first !== undefined && WRITE_METHODS.has(first) ? "json-api" : "legacy";
+      isMethod(args[0]) && isMethod(args[1]) && form !== undefined
+        ? form
+        : isMethod(args[0])
+          ? "json-api"
+          : "legacy";
     const [pathNode, methodNode] =
       sendForm === "json-api" ? [args[1], args[0]] : [args[0], args[1]];
     const method = stringLit(methodNode);
@@ -484,9 +493,10 @@ function jsonResultCall(node: AstNode | undefined): AstNode | undefined {
 function fetchFromJsonResult(
   node: AstNode | undefined,
   helperLocal: string,
+  form?: SendForm,
 ): FetchCall | undefined {
   const helperCall = jsonResultCall(node);
-  return helperCall === undefined ? undefined : fetchCall(helperCall, helperLocal);
+  return helperCall === undefined ? undefined : fetchCall(helperCall, helperLocal, form);
 }
 
 /**
@@ -503,6 +513,7 @@ export function pathFromJsonResult(
   node: AstNode | undefined,
   locals: ReadonlyMap<string, PathLocal>,
   helperLocal: string,
+  form?: SendForm,
 ):
   | {
       path: string;
@@ -512,7 +523,7 @@ export function pathFromJsonResult(
       sendForm?: SendForm;
     }
   | undefined {
-  const fetched = fetchFromJsonResult(node, helperLocal);
+  const fetched = fetchFromJsonResult(node, helperLocal, form);
   if (fetched === undefined) return undefined;
   const recognized = recognizePath(fetched.path, locals);
   if (recognized === undefined) return undefined;
@@ -549,6 +560,7 @@ function recognizeQueryTool(
   body: AstNode,
   helperLocal: string,
   preamble: RegPreamble,
+  form?: SendForm,
 ): ToolShape | undefined {
   const query = recognizeQueryBlock(body, preamble.args, "binds-path");
   if (query?.returned === undefined) return undefined;
@@ -559,7 +571,7 @@ function recognizeQueryTool(
   // the tail's own `const path` declares, not merely any identifier: `renderTool` substitutes
   // the literal `"path"` for the inline path expression (`callPath`), so a call fetching
   // anything else is a shape it cannot write.
-  const fetched = fetchFromJsonResult(query.returned, helperLocal);
+  const fetched = fetchFromJsonResult(query.returned, helperLocal, form);
   if (fetched === undefined || !isIdent(fetched.path, PATH_LOCAL)) return undefined;
 
   const queryArgs = mergeHoistedArgs(preamble.args, query.hoistMeta);
@@ -615,6 +627,7 @@ function recognizeConditionalTool(
   arrow: Arrow,
   helperLocal: string,
   preamble: RegPreamble,
+  form?: SendForm,
 ): ToolShape | undefined {
   const statements = blockBody(arrow.body);
   if (statements === undefined) return undefined;
@@ -638,7 +651,7 @@ function recognizeConditionalTool(
   const readQuery: QueryRunReader = (run) => {
     const block = recognizeQueryRun(run, preamble.args, "binds-path", section.locals);
     if (block?.returned === undefined) return undefined;
-    const fetched = fetchFromJsonResult(block.returned, helperLocal);
+    const fetched = fetchFromJsonResult(block.returned, helperLocal, form);
     if (fetched === undefined || !isIdent(fetched.path, PATH_LOCAL)) return undefined;
     if (fetched.method !== undefined || fetched.bodyNode !== undefined) return undefined;
     return { path: block.path, query: block.query, basePrefix: block.basePrefix };
@@ -646,7 +659,7 @@ function recognizeConditionalTool(
   const ladder = recognizeConditionalPath(
     section.rest,
     param,
-    (node) => pathFromJsonResult(node, section.locals, helperLocal),
+    (node) => pathFromJsonResult(node, section.locals, helperLocal, form),
     readQuery,
   );
   if (ladder === undefined) return undefined;
@@ -673,7 +686,11 @@ function recognizeConditionalTool(
   };
 }
 
-function recognizeOne(parts: RegCallParts, helperLocal: string): ToolShape | undefined {
+function recognizeOne(
+  parts: RegCallParts,
+  helperLocal: string,
+  form?: SendForm,
+): ToolShape | undefined {
   const { name, description, schemaNode, handlerNode } = parts;
 
   const arrow = arrowFn(handlerNode);
@@ -685,7 +702,7 @@ function recognizeOne(parts: RegCallParts, helperLocal: string): ToolShape | und
 
   // The concise, expression-bodied form: `async (...) => jsonResult(await helper(path))`.
   if (!arrow.isBlock) {
-    const recovered = pathFromJsonResult(arrow.body, new Map(), helperLocal);
+    const recovered = pathFromJsonResult(arrow.body, new Map(), helperLocal, form);
     if (recovered === undefined) return undefined;
     const { staticStyle, bodyNode, sendForm, ...pathFields } = recovered;
     // No hoists exist in this form at all, so no body field can reference one — and the emitter
@@ -717,7 +734,7 @@ function recognizeOne(parts: RegCallParts, helperLocal: string): ToolShape | und
   // The guard ladder first — see `recognizeConditionalTool`. It refuses anything whose first
   // statement after the hoists is not a rung, so an ordinary block tool reaches the reader below
   // unchanged, and `recognizeHoistedBlock` would have refused a ladder in any case.
-  const conditional = recognizeConditionalTool(arrow, helperLocal, preamble);
+  const conditional = recognizeConditionalTool(arrow, helperLocal, preamble, form);
   if (conditional !== undefined) return conditional;
 
   // The block form: zero or more hoisted-argument consts, then a single `return jsonResult(...)`.
@@ -731,10 +748,10 @@ function recognizeOne(parts: RegCallParts, helperLocal: string): ToolShape | und
   // with no hoists and no `jsonResult` at all.
   const block = recognizeHoistedBlock(arrow.body);
   if (block === undefined) {
-    return recognizeQueryTool(arrow.body, helperLocal, preamble);
+    return recognizeQueryTool(arrow.body, helperLocal, preamble, form);
   }
 
-  const recovered = pathFromJsonResult(block.returned, block.locals, helperLocal);
+  const recovered = pathFromJsonResult(block.returned, block.locals, helperLocal, form);
   if (recovered === undefined) return undefined;
   const { staticStyle, bodyNode, sendForm, ...pathFields } = recovered;
 
@@ -884,6 +901,7 @@ export function recognizeTools(
   consent = false,
   cliRunner?: string,
   hasCli = false,
+  form?: SendForm,
 ): ToolsResult | undefined {
   // A `cli` connector may have no fetch helper at all. The empty string names no identifier, so
   // every HTTP recognizer below refuses — exactly what a module with no helper should get.
@@ -910,7 +928,7 @@ export function recognizeTools(
 
   const shapes: ToolShape[] = [];
   for (const { call, write } of regs) {
-    const shape = recognizeRegShape(call, write, helper, cliRunner);
+    const shape = recognizeRegShape(call, write, helper, cliRunner, form);
     if (shape === undefined) return undefined;
     shapes.push(shape);
   }

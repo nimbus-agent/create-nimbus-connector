@@ -1602,6 +1602,9 @@ function jsonApiBase(
   if (t === undefined || t.expressions.length === 0) return undefined;
   const parts: string[] = [];
   for (const [i, quasi] of t.quasis.entries()) {
+    // An escaped `\${env.X}` in the text is literal characters the URL carries, which the spec's
+    // `${env.X}` syntax cannot say: written into `base` it would regenerate as an accessor call.
+    if (quasi.includes("${env.")) return undefined;
     parts.push(quasi);
     if (i === t.expressions.length) break;
     const expr = t.expressions[i];
