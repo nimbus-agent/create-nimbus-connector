@@ -613,7 +613,8 @@ function helperSections(spec: ConnectorSpec, consent = false): string[] {
     // requireProcessEnv(cfg.tokenEnv), so an accessor would never be called; calling
     // renderEnvAccessors unconditionally would emit dead code.
     // On the shared client the accessors read through its own `requiredEnv` / `optionalEnv`.
-    ...(isHandStyle(spec) && spec.env.length > 0 ? [renderEnvAccessors(spec, jsonApi)] : []),
+    // Empty when the one entry is the one the config hands to `envAuthHeaders` instead.
+    ...(isHandStyle(spec) ? [renderEnvAccessors(spec, jsonApi)] : []).filter((s) => s !== ""),
     // Both helpers are conditional, on the same rule stated twice: emit it only if the
     // emitted module calls it. The read helper is skipped when no non-stub GET tool exists
     // (see renderReadHelper); the write helper is skipped when no non-GET tool exists (see

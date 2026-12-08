@@ -203,13 +203,16 @@ describe("a shared-client module that is not this generator's output is refused"
     [
       "config keys reordered",
       swap(
-        '  label: "ZZ Json",\n  headers: authHeaders,',
-        '  headers: authHeaders,\n  label: "ZZ Json",',
+        '  label: "ZZ Json",\n  headers: envAuthHeaders({ env: "ZZJSON_TOKEN" }),',
+        '  headers: envAuthHeaders({ env: "ZZJSON_TOKEN" }),\n  label: "ZZ Json",',
       ),
     ],
     [
       "a fourth config key",
-      swap("  headers: authHeaders,\n};", "  headers: authHeaders,\n  snippetMax: 100,\n};"),
+      swap(
+        '  headers: envAuthHeaders({ env: "ZZJSON_TOKEN" }),\n};',
+        '  headers: envAuthHeaders({ env: "ZZJSON_TOKEN" }),\n  snippetMax: 100,\n};',
+      ),
     ],
     ["a label that is not a literal", swap('label: "ZZ Json",', "label: String(1),")],
     ["an untyped shared config", swap("const apiConfig: JsonApiConfig = {", "const apiConfig = {")],
@@ -231,7 +234,10 @@ describe("a shared-client module that is not this generator's output is refused"
     ],
     [
       "an async header factory",
-      swap("headers: authHeaders,", "headers: async () => authHeaders(),"),
+      swap(
+        'headers: envAuthHeaders({ env: "ZZJSON_TOKEN" }),',
+        'headers: async () => envAuthHeaders({ env: "ZZJSON_TOKEN" })(),',
+      ),
     ],
     [
       "a write call in the hand-written helper's order",
@@ -505,8 +511,8 @@ describe("the shared client's env readers, read back", () => {
     [
       "the readers imported out of order",
       "sentry",
-      "import { createJsonGetter, optionalEnv, requiredEnv }",
-      "import { createJsonGetter, requiredEnv, optionalEnv }",
+      "  optionalEnv,\n  requiredEnv,\n",
+      "  requiredEnv,\n  optionalEnv,\n",
     ],
     [
       "a reader imported under another name",
@@ -528,5 +534,135 @@ describe("the shared client's env readers, read back", () => {
     };
     const d = derive(handWritten, swap(SENTRY_ORG_INLINE, SENTRY_ORG_KIT));
     expect(d.ok).toBe(false);
+  });
+});
+
+describe("the shared client's envAuthHeaders, read back", () => {
+  const bearer = (entry: Record<string, unknown>) => ({
+    ...BOTH,
+    env: [{ vars: ["ZZJSON_TOKEN"], local: "authHeaders", ...entry }],
+  });
+
+  it.each([
+    ["a bearer token", { auth: "bearer" }, '{ env: "ZZJSON_TOKEN" }'],
+    [
+      "a scheme word",
+      { auth: "bearer", authScheme: "Token" },
+      '{ env: "ZZJSON_TOKEN", scheme: "Token" }',
+    ],
+    [
+      "a bare token in Authorization",
+      { auth: "headers", headerNames: ["Authorization"] },
+      '{ env: "ZZJSON_TOKEN", scheme: "" }',
+    ],
+    [
+      "a bare token in its own header",
+      { auth: "headers", headerNames: ["X-Api-Key"] },
+      '{ env: "ZZJSON_TOKEN", scheme: "", header: "X-Api-Key" }',
+    ],
+    [
+      "extra headers",
+      { auth: "bearer", extraHeaders: { "Notion-Version": "2022-06-28", Foo: "bar" } },
+      '{ env: "ZZJSON_TOKEN", extra: { "Notion-Version": "2022-06-28", Foo: "bar" } }',
+    ],
+  ])("writes %s as one call and reads it back", (_label, entry, call) => {
+    const tools = emit(bearer(entry)).get("src/tools.ts")!;
+    // Compared without whitespace or trailing commas: Biome wraps the longer call for width.
+    const flat = (t: string) => t.replace(/\s+/g, "").replace(/,([}\)])/g, "$1");
+    expect(flat(tools)).toContain(flat(`headers: envAuthHeaders(${call})`));
+    expect(tools).not.toContain("function authHeaders");
+    expect(roundTrips(bearer(entry)).ok).toBe(true);
+  });
+
+  it("keeps the accessor for an entry the helper cannot build", () => {
+    // A default (the helper throws where optionalEnv falls back), a tokenLocal split, two vars.
+    for (const entry of [
+      { auth: "bearer", default: "anon" },
+      { auth: "bearer", tokenLocal: "apiToken" },
+      { vars: ["ZZJSON_A", "ZZJSON_B"], auth: "headers", headerNames: ["X-A", "X-B"] },
+    ]) {
+      const tools = emit(bearer(entry)).get("src/tools.ts")!;
+      expect(tools).not.toContain("envAuthHeaders");
+      expect(roundTrips(bearer(entry)).ok).toBe(true);
+    }
+  });
+
+  it("names the recovered accessor clear of the ones the module declares", () => {
+    const spec = {
+      ...BOTH,
+      env: [
+        { vars: ["ZZJSON_TOKEN"], local: "tok", auth: "bearer" },
+        { vars: ["ZZJSON_HOST"], local: "authHeaders", required: true },
+      ],
+      fetchHelper: { ...BOTH.fetchHelper, base: "https://${env.authHeaders}", headers: "tok" },
+    };
+    const d = roundTrips(spec);
+    expect(d.ok).toBe(true);
+    if (!d.ok) return;
+    expect((d.spec["fetchHelper"] as Record<string, unknown>)["headers"]).toBe("authHeaders2");
+  });
+
+  it("refuses an accessor the config names that the emitter would have inlined", () => {
+    const accessor = [
+      "function authHeaders(): Record<string, string> {",
+      '  const t = requiredEnv("ZZJSON_TOKEN");',
+      '  return { Authorization: `Bearer ${t}`, Accept: "application/json" };',
+      "}",
+      "",
+      "const apiConfig",
+    ].join("\n");
+    const edit = (t: string) =>
+      swap(
+        "const apiConfig",
+        accessor,
+      )(
+        swap(
+          "  envAuthHeaders,\n",
+          "",
+        )(
+          swap(
+            "  type JsonApiConfig,\n",
+            "  type JsonApiConfig,\n  requiredEnv,\n",
+          )(swap('headers: envAuthHeaders({ env: "ZZJSON_TOKEN" }),', "headers: authHeaders,")(t)),
+        ),
+      );
+    expect(derive(BOTH).ok).toBe(true);
+    expect(kinds(derive(BOTH, edit))).toEqual(["env:auth-headers-accessor"]);
+  });
+
+  const call = 'envAuthHeaders({ env: "ZZJSON_TOKEN" })';
+  it.each([
+    ["the default scheme spelled out", '{ env: "ZZJSON_TOKEN", scheme: "Bearer" }'],
+    [
+      "the default header spelled out",
+      '{ env: "ZZJSON_TOKEN", scheme: "", header: "Authorization" }',
+    ],
+    ["a custom header with a scheme", '{ env: "ZZJSON_TOKEN", scheme: "Token", header: "X-Key" }'],
+    ["a custom header with the default scheme", '{ env: "ZZJSON_TOKEN", header: "X-Key" }'],
+    ["keys out of order", '{ scheme: "Token", env: "ZZJSON_TOKEN" }'],
+    ["an unknown key", '{ env: "ZZJSON_TOKEN", snippetMax: "1" }'],
+    ["an empty extra", '{ env: "ZZJSON_TOKEN", extra: {} }'],
+    ["an extra value that is not a literal", '{ env: "ZZJSON_TOKEN", extra: { Foo: String(1) } }'],
+    ["a quoted key the emitter writes bare", '{ env: "ZZJSON_TOKEN", extra: { "Foo": "bar" } }'],
+    ["an env that is not a literal", "{ env: String(1) }"],
+    ["an empty env", '{ env: "" }'],
+    ["a second argument", '{ env: "ZZJSON_TOKEN" }, 1'],
+  ])("refuses %s", (_label, args) => {
+    expect(derive(BOTH, swap(call, `envAuthHeaders(${args})`)).ok).toBe(false);
+  });
+
+  it("refuses the import without envAuthHeaders, or with it unused", () => {
+    expect(derive(BOTH, swap("  envAuthHeaders,\n", "")).ok).toBe(false);
+    const accessorForm = {
+      ...BOTH,
+      env: [{ vars: ["ZZJSON_TOKEN"], local: "authHeaders", auth: "bearer", default: "x" }],
+    };
+    expect(derive(accessorForm).ok).toBe(true);
+    expect(
+      derive(
+        accessorForm,
+        swap("  createJsonSender,\n", "  createJsonSender,\n  envAuthHeaders,\n"),
+      ).ok,
+    ).toBe(false);
   });
 });

@@ -1160,8 +1160,10 @@ per-shape matrix and the probes behind these.
   import its env accessors — `envAuthHeaders` (27), `requiredEnv` (14), `requiredBaseUrl` or
   `optionalBaseUrl` (12), `optionalEnv` (3) — which the generator did not write, and the import
   is refused whole. Since 0.18.0 it writes `requiredEnv` and `optionalEnv` (as a binding's read
-  inside its accessor; see `docs/SPEC-RULES.md`'s *The servers target's fetch helpers*), not yet
-  `envAuthHeaders` or the base-URL readers; the counts above have not been re-measured since.
+  inside its accessor; see `docs/SPEC-RULES.md`'s *The servers target's fetch helpers*), and
+  `envAuthHeaders` inline in the client's config, not yet the base-URL readers (`requiredBaseUrl`
+  strips every trailing slash and refuses credentials in the URL, a behaviour change rather than a
+  spelling); the counts above have not been re-measured since.
 
   **Two bootstrap forms are read as case 2**, the divergence recorded here as the rule requires: a
   block-bodied read-only callback holding only the register call, `(reg) => { registerX(reg); }`,

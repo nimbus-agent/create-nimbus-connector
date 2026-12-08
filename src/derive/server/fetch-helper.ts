@@ -1568,7 +1568,97 @@ export type RecognizedJsonApiHelpers = {
    * entries it derived, as it holds the passthrough line to the tools.
    */
   readonly envReaders: readonly string[];
+  /**
+   * The env entry the config's `envAuthHeaders({ … })` call stands for, when it makes one in place
+   * of an accessor; `fields.headers` then names it by `AUTH_HEADERS_LOCAL`, since the module never
+   * says what the accessor was called. The assembly adds it to the derived env.
+   */
+  readonly authHeaders?: AuthHeadersEntry;
 };
+
+/**
+ * What an `envAuthHeaders` call carries back as an env entry — src/emit/server/env.ts's
+ * `renderAuthHeadersCall`, read in reverse: no `scheme` is bearer, a non-empty one its
+ * `authScheme`, `scheme: ""` the bare token of `auth: "headers"` in `header` (or `Authorization`).
+ */
+export type AuthHeadersEntry = {
+  readonly vars: readonly [string];
+  readonly local: string;
+  readonly auth: "bearer" | "headers";
+  readonly authScheme?: string;
+  readonly headerNames?: readonly [string];
+  readonly extraHeaders?: Readonly<Record<string, string>>;
+};
+
+/**
+ * The name a derived spec gives the accessor an `envAuthHeaders` call replaced, which the module no
+ * longer spells anywhere: any name regenerates the same bytes, because the emitter writes none.
+ */
+export const AUTH_HEADERS_LOCAL = "authHeaders";
+
+/** One `key: "literal"` of the call's object, by its expected key, never shorthand or computed. */
+function literalProp(property: AstNode | undefined, key: string): string | undefined {
+  if (property === undefined || isComputedProperty(property) || isShorthandProperty(property)) {
+    return undefined;
+  }
+  const parts = objectProperty(property);
+  if (parts === undefined || !isIdent(parts.key, key)) return undefined;
+  return stringLit(parts.value);
+}
+
+/**
+ * `envAuthHeaders({ env, scheme?, header?, extra? })`, in that order, each optional key written only
+ * when it moves off the helper's default — so `scheme: "Bearer"`, `header: "Authorization"` and an
+ * empty `extra` are all refused, as is any `header` beside a non-empty scheme (bearer is always
+ * `Authorization`) or without a `scheme: ""` (a custom header always carries the bare token).
+ */
+function authHeadersCall(node: AstNode): AuthHeadersEntry | undefined {
+  const args = callTo(node, "envAuthHeaders", 1);
+  const properties = objectExpressionProperties(args?.[0]);
+  if (properties === undefined || properties.length === 0) return undefined;
+  const env = literalProp(properties[0], "env");
+  if (env === undefined || env === "") return undefined;
+  let i = 1;
+  const optionalProp = (key: string): string | undefined => {
+    const value = literalProp(properties[i], key);
+    if (value !== undefined) i++;
+    return value;
+  };
+  const scheme = optionalProp("scheme");
+  const header = optionalProp("header");
+  let extraHeaders: Record<string, string> | undefined;
+  const extraNode = properties[i];
+  if (extraNode !== undefined) {
+    if (isComputedProperty(extraNode) || isShorthandProperty(extraNode)) return undefined;
+    const parts = objectProperty(extraNode);
+    if (parts === undefined || !isIdent(parts.key, "extra")) return undefined;
+    const entries = quoteMinimalProps(parts.value);
+    if (entries === undefined || entries.length === 0) return undefined;
+    extraHeaders = {};
+    for (const entry of entries) {
+      const value = stringLit(entry.value);
+      if (value === undefined) return undefined;
+      extraHeaders[entry.key] = value;
+    }
+    i++;
+  }
+  if (i !== properties.length) return undefined;
+  const extra = extraHeaders === undefined ? {} : { extraHeaders };
+  const vars = [env] as const;
+  if (scheme === "") {
+    if (header === "Authorization") return undefined;
+    const name = header ?? "Authorization";
+    return { vars, local: AUTH_HEADERS_LOCAL, auth: "headers", headerNames: [name], ...extra };
+  }
+  if (header !== undefined || scheme === "Bearer") return undefined;
+  return {
+    vars,
+    local: AUTH_HEADERS_LOCAL,
+    auth: "bearer",
+    ...(scheme === undefined ? {} : { authScheme: scheme }),
+    ...extra,
+  };
+}
 
 /** `key: <value>` where the shorthand is written exactly when the value is the key's own name. */
 function configValue(property: AstNode | undefined, key: string): AstNode | undefined {
@@ -1630,9 +1720,14 @@ function jsonApiBase(
  */
 function jsonApiHeaders(
   node: AstNode,
-): { headers: string } | { inlineHeaders: Record<string, string> } | undefined {
+):
+  | { headers: string; authHeaders?: AuthHeadersEntry }
+  | { inlineHeaders: Record<string, string> }
+  | undefined {
   const name = identName(node);
   if (name !== undefined) return { headers: name };
+  const authHeaders = authHeadersCall(node);
+  if (authHeaders !== undefined) return { headers: AUTH_HEADERS_LOCAL, authHeaders };
   const arrow = arrowFn(node);
   if (arrow === undefined || arrow.isAsync || arrow.isBlock || arrow.params.length !== 0) {
     return undefined;
@@ -1645,7 +1740,13 @@ function jsonApiHeaders(
 function jsonApiConfigFields(
   node: AstNode | undefined,
   statements: readonly AstNode[],
-): { fields: Omit<FetchHelperFields, "local">; constStatement?: AstNode } | undefined {
+):
+  | {
+      fields: Omit<FetchHelperFields, "local">;
+      constStatement?: AstNode;
+      authHeaders?: AuthHeadersEntry;
+    }
+  | undefined {
   const properties = objectExpressionProperties(node);
   if (properties?.length !== 3) return undefined;
   const baseNode = configValue(properties[0], "base");
@@ -1656,8 +1757,12 @@ function jsonApiConfigFields(
   }
   const base = jsonApiBase(baseNode, statements);
   const serviceLabel = stringLit(labelNode);
-  const headers = jsonApiHeaders(headersNode);
-  if (base === undefined || serviceLabel === undefined || headers === undefined) return undefined;
+  const recognized = jsonApiHeaders(headersNode);
+  if (base === undefined || serviceLabel === undefined || recognized === undefined) {
+    return undefined;
+  }
+  const { authHeaders, ...headers } =
+    "authHeaders" in recognized ? recognized : { ...recognized, authHeaders: undefined };
   return {
     fields: {
       base: base.base,
@@ -1666,6 +1771,7 @@ function jsonApiConfigFields(
       ...headers,
     },
     ...(base.constStatement === undefined ? {} : { constStatement: base.constStatement }),
+    ...(authHeaders === undefined ? {} : { authHeaders }),
   };
 }
 
@@ -1691,6 +1797,7 @@ function jsonApiImport(
   statements: readonly AstNode[],
   read: boolean,
   write: boolean,
+  authHeaders: boolean,
 ): { statement: AstNode; envReaders: string[] } | undefined {
   const imports = statements.filter((s) => importSource(s) === ENV_JSON_API);
   const only = imports[0];
@@ -1698,6 +1805,7 @@ function jsonApiImport(
   const expected = [
     ...(read ? [{ name: "createJsonGetter", isType: false }] : []),
     ...(write ? [{ name: "createJsonSender", isType: false }] : []),
+    ...(authHeaders ? [{ name: "envAuthHeaders", isType: false }] : []),
     ...(read && write ? [{ name: "JsonApiConfig", isType: true }] : []),
   ];
   const names = importNames(only);
@@ -1759,8 +1867,9 @@ export function recognizeJsonApiHelpers(
   }
 
   const config = jsonApiConfigFields(configNode, statements);
-  const imported = jsonApiImport(statements, read, write);
-  if (config === undefined || imported === undefined) return undefined;
+  if (config === undefined) return undefined;
+  const imported = jsonApiImport(statements, read, write, config.authHeaders !== undefined);
+  if (imported === undefined) return undefined;
 
   claimed.push(
     imported.statement,
@@ -1768,5 +1877,11 @@ export function recognizeJsonApiHelpers(
   );
   if (config.constStatement !== undefined) claimed.push(config.constStatement);
   claims.claim(claimed, "json-api-helpers");
-  return { fields: { local, ...config.fields }, read, write, envReaders: imported.envReaders };
+  return {
+    fields: { local, ...config.fields },
+    read,
+    write,
+    envReaders: imported.envReaders,
+    ...(config.authHeaders === undefined ? {} : { authHeaders: config.authHeaders }),
+  };
 }

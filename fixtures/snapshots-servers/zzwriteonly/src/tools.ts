@@ -1,17 +1,12 @@
 import { z } from "zod";
 import { type ConsentServer, createWriteToolRegistrar } from "../../../shared/consent-kit.ts";
-import { createJsonSender, requiredEnv } from "../../../shared/env-json-api.ts";
+import { createJsonSender, envAuthHeaders } from "../../../shared/env-json-api.ts";
 import { mcpJsonResult as jsonResult } from "../../../shared/mcp-tool-kit.ts";
-
-function headers(): Record<string, string> {
-  const t = requiredEnv("ZZWRITEONLY_TOKEN");
-  return { Authorization: `Bearer ${t}`, Accept: "application/json" };
-}
 
 const zzGetSend = createJsonSender({
   base: "https://api.zzwriteonly.test",
   label: "ZZ Write Only",
-  headers,
+  headers: envAuthHeaders({ env: "ZZWRITEONLY_TOKEN" }),
 });
 
 export const ZZWRITEONLY_TOOL_NAMES = ["zzwriteonly_item_create"] as const;
