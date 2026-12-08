@@ -337,6 +337,14 @@ itself when `base` is exactly `${env.X}`, the string when it is static, and othe
 the accessors, `` () => `https://${siteHost()}` ``, so the env is read per request as it was before.
 `headers` is the env accessor by reference, or an arrow returning `inlineHeaders`.
 
+**The env accessors read through the same module.** On the shared client, a read guarded on its
+own is `const <binding> = requiredEnv("<VAR>")`, and a defaulted one
+`const <binding> = optionalEnv("<VAR>", "<default>")`. Both trim, and `requiredEnv` throws the
+same `"<VAR> is not set"` the inline read and guard did, so nothing changes at runtime. A guard
+over several vars at once (an `auth: "headers"` entry with two `headerNames`) stays inline: its one
+message names every var, which no single `requiredEnv` call says. The accessor itself, its name and
+its bindings are unchanged; the module imports each reader only when an accessor calls it.
+
 **These keep the hand-written `fetch` helpers** (`usesJsonApiKit` in `src/spec.ts`), because
 the shared client cannot carry them:
 

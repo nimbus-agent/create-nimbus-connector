@@ -36,6 +36,16 @@ without it. `rest-kit` and the standalone target are unchanged. `search` and `qs
 argument (one with a `default`, or a `boolean`) of either name is now refused at parse time. See
 `docs/SPEC-RULES.md`'s *Conditional query parameters*.
 
+### Breaking: env accessors on the shared client read through `requiredEnv` / `optionalEnv`
+
+On the servers target, a connector on the shared JSON client now reads its env through that module's
+own readers: `const t = requiredEnv("X_TOKEN")` in place of the inline read and its one-var guard,
+and `optionalEnv("X_URL", "<default>")` in place of `process.env["X_URL"]?.trim() || "<default>"`.
+**Regenerating such a connector changes its `src/tools.ts`**; behaviour does not change (both trim,
+and the error message is the same). A guard over several vars keeps its inline form. `handWritten`
+connectors, `rest-kit` and the standalone target are unchanged. `requiredEnv` and `optionalEnv` are
+newly reserved identifiers.
+
 *Nothing pending.*
 
 ## [0.17.0](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.16.0...create-nimbus-connector-v0.17.0) (2026-12-08)

@@ -49,20 +49,40 @@ function wrapped(e: EnvEntry, expr: string): string {
   return `\`${e.prefix ?? ""}\${${expr}}${e.suffix ?? ""}\``;
 }
 
-function readLines(e: EnvEntry): string[] {
+/**
+ * Whether an entry's reads go through the shared module's own readers (`kit`, on a module that
+ * fetches through `shared/env-json-api.ts`): a defaulted read as `optionalEnv(name, fallback)`, and
+ * a read guarded on its own as `requiredEnv(name)`, which trims, and throws `"<name> is not set"`,
+ * exactly as the read and its guard below do. A guard over several vars at once keeps the inline
+ * form: its one message names them all, which `requiredEnv` cannot say.
+ */
+function kitReads(e: EnvEntry, kit: boolean): "optional" | "required" | undefined {
+  if (!kit) return undefined;
+  if (e.default !== undefined) return "optional";
+  return needsGuard(e) && e.vars.length === 1 ? "required" : undefined;
+}
+
+function needsGuard(e: EnvEntry): boolean {
+  return e.default === undefined && (e.required || e.auth !== undefined);
+}
+
+function readLines(e: EnvEntry, kit = false): string[] {
+  const form = kitReads(e, kit);
   return e.vars.map((v, i) => {
     const b = bindingOf(e, i);
-    const read = `process.env[${JSON.stringify(v)}]?.trim()`;
+    const name = JSON.stringify(v);
+    if (form === "optional")
+      return `  const ${b} = optionalEnv(${name}, ${JSON.stringify(e.default)});`;
+    if (form === "required") return `  const ${b} = requiredEnv(${name});`;
+    const read = `process.env[${name}]?.trim()`;
     return e.default !== undefined
       ? `  const ${b} = ${read} || ${JSON.stringify(e.default)};`
       : `  const ${b} = ${read};`;
   });
 }
 
-function guardLines(e: EnvEntry): string[] {
-  if (e.default !== undefined) return [];
-  const needsGuard = e.required || e.auth !== undefined;
-  if (!needsGuard) return [];
+function guardLines(e: EnvEntry, kit = false): string[] {
+  if (!needsGuard(e) || kitReads(e, kit) === "required") return [];
   const conds = e.vars
     .map((_, i) => {
       const b = bindingOf(e, i);
@@ -265,9 +285,11 @@ function renderClientCredentials(e: EnvEntry, serviceLabel: string): string {
  * user "ZENDESK_EMAIL and ZENDESK_API_TOKEN must be set" when only one is missing is worse
  * diagnostics, and it is not what any of the four corpus connectors wrote.
  */
-function renderBasic(e: EnvEntry): string {
+function renderBasic(e: EnvEntry, kit = false): string {
   const readAndGuard = e.vars.flatMap((v, i) => {
     const b = bindingOf(e, i);
+    // Each credential is guarded on its own, so each is one `requiredEnv` on the kit.
+    if (kit) return [`  const ${b} = requiredEnv(${JSON.stringify(v)});`];
     // Built here rather than inline, for the reason renderTokenFunction's missingTokenMessage
     // is: a template literal nested inside a JSON.stringify() inside the emitted line's own
     // template is unreadable.
@@ -328,13 +350,13 @@ function renderBasic(e: EnvEntry): string {
  * Counted mechanically over all 95 connector directories, not by eye; the script and its
  * output are in the task-10 report's fix-round-2 section.
  */
-function renderSplitAccessor(e: EnvEntry): string {
+function renderSplitAccessor(e: EnvEntry, kit = false): string {
   const call = `${e.tokenLocal}()`;
   const props = [...authProps(e, [call]), ...extraProps(e)];
   return [
     `function ${e.tokenLocal}(): string {`,
-    ...readLines(e),
-    ...guardLines(e),
+    ...readLines(e, kit),
+    ...guardLines(e, kit),
     `  return ${bindingOf(e, 0)};`,
     "}",
     "",
@@ -350,15 +372,15 @@ function renderSplitAccessor(e: EnvEntry): string {
  * named. It defaults so every other call site — including every existing test — is
  * unaffected.
  */
-export function renderEnvAccessor(e: EnvEntry, serviceLabel = "Connector"): string {
+export function renderEnvAccessor(e: EnvEntry, serviceLabel = "Connector", kit = false): string {
   if (e.auth === "client-credentials") return renderClientCredentials(e, serviceLabel);
-  if (e.tokenLocal !== undefined) return renderSplitAccessor(e);
-  if (e.auth === "basic") return renderBasic(e);
+  if (e.tokenLocal !== undefined) return renderSplitAccessor(e, kit);
+  if (e.auth === "basic") return renderBasic(e, kit);
   const returnType = e.auth === undefined ? "string" : "Record<string, string>";
   return [
     `function ${e.local}(): ${returnType} {`,
-    ...readLines(e),
-    ...guardLines(e),
+    ...readLines(e, kit),
+    ...guardLines(e, kit),
     ...returnLines(e),
     "}",
   ].join("\n");
@@ -370,8 +392,23 @@ export function renderEnvAccessor(e: EnvEntry, serviceLabel = "Connector"): stri
  * — two declarations of `trimTrailingSlash` in one module is a redeclaration error, and no
  * corpus connector emits it twice.
  */
-export function renderEnvAccessors(spec: ConnectorSpec): string {
-  const accessors = spec.env.map((e) => renderEnvAccessor(e, spec.serviceLabel));
+export function renderEnvAccessors(spec: ConnectorSpec, kit = false): string {
+  const accessors = spec.env.map((e) => renderEnvAccessor(e, spec.serviceLabel, kit));
   const needsTrim = spec.env.some((e) => e.transform === "trimTrailingSlashFn");
   return (needsTrim ? [TRIM_TRAILING_SLASH_FN, ...accessors] : accessors).join("\n\n");
+}
+
+/**
+ * The `shared/env-json-api.ts` readers the accessors call when `kit` holds — `optionalEnv`,
+ * `requiredEnv`, each only when some read uses it — for the module's one import from that file.
+ * A `client-credentials` entry never reaches here: `usesJsonApiKit` keeps such a spec off the kit.
+ */
+export function envKitImportNames(spec: ConnectorSpec, kit: boolean): string[] {
+  const forms = new Set(
+    spec.env.map((e) => (e.auth === "basic" && kit ? "required" : kitReads(e, kit))),
+  );
+  return [
+    ...(forms.has("optional") ? ["optionalEnv"] : []),
+    ...(forms.has("required") ? ["requiredEnv"] : []),
+  ];
 }

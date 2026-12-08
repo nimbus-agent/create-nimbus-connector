@@ -1,13 +1,10 @@
 import { z } from "zod";
 import { type ConsentServer, createWriteToolRegistrar } from "../../../shared/consent-kit.ts";
-import { createJsonSender } from "../../../shared/env-json-api.ts";
+import { createJsonSender, requiredEnv } from "../../../shared/env-json-api.ts";
 import { mcpJsonResult as jsonResult } from "../../../shared/mcp-tool-kit.ts";
 
 function headers(): Record<string, string> {
-  const t = process.env["ZZWRITEONLY_TOKEN"]?.trim();
-  if (t === undefined || t === "") {
-    throw new Error("ZZWRITEONLY_TOKEN is not set");
-  }
+  const t = requiredEnv("ZZWRITEONLY_TOKEN");
   return { Authorization: `Bearer ${t}`, Accept: "application/json" };
 }
 

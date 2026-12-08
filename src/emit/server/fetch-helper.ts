@@ -6,7 +6,7 @@ import {
   isEnvRefHeaderValue,
   usesJsonApiKit,
 } from "../../spec.ts";
-import { objectKey } from "./env.ts";
+import { envKitImportNames, objectKey } from "./env.ts";
 
 /** Replace ${env.X} with X() inside a base or header template. */
 function resolveEnvRefs(tpl: string): string {
@@ -260,8 +260,9 @@ export function renderJsonApiHelpers(spec: ConnectorSpec, consent: boolean): str
 }
 
 /**
- * The names the module imports from `shared/env-json-api.ts`, in Biome's order, or none when it
- * does not fetch through it.
+ * The names the module imports from `shared/env-json-api.ts`, in Biome's order (case-insensitive),
+ * or none when it does not fetch through it: the clients, the config type they share, then the env
+ * readers the accessors call (`envKitImportNames`).
  */
 export function jsonApiImportNames(spec: ConnectorSpec, consent: boolean): string[] {
   if (!jsonApiHelpers(spec, consent)) return [];
@@ -271,6 +272,7 @@ export function jsonApiImportNames(spec: ConnectorSpec, consent: boolean): strin
     ...(read ? ["createJsonGetter"] : []),
     ...(write ? ["createJsonSender"] : []),
     ...(read && write ? ["type JsonApiConfig"] : []),
+    ...envKitImportNames(spec, true),
   ];
 }
 
