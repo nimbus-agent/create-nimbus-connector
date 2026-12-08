@@ -114,6 +114,7 @@ content rule while the JSON Schema was being written. Read them where they are e
 | `inlineHeaders` | `Record<string, string>` | — | — | A literal header object. A value that is exactly `${env.NAME}` is resolved to that accessor's call; every other value is JSON-quoted as written. |
 | `normalizeLeadingSlash` | `boolean` | `false` | — | Give the helper a `pathPart` local that prepends `/` to a path that does not start with one. |
 | `jsonFallbackRaw` | `boolean` | `false` | — | Return `{ raw: text }` for a response body that does not parse as JSON, instead of letting `JSON.parse` throw. |
+| `handWritten` | `boolean` | `false` | — | Servers target: keep the hand-written `fetch` helpers instead of nimbus-mcp-servers' shared JSON client (`createJsonGetter` / `createJsonSender`) — the bytes this generator wrote before 0.17.0. The standalone target always writes them. |
 | `staticPathStyle` | `"quoted" \| "template"` | `"quoted"` | — | How a fully-static path renders at a call site: quoted, or a backtick template literal. |
 
 ## `cli`

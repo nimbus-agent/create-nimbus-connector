@@ -255,7 +255,13 @@ const BEARER_SPEC = {
   serviceLabel: "ZZ Bearer",
   network: ["api.zzbearer.test"],
   env: [{ vars: ["ZZBEARER_TOKEN"], local: "authHeaders", auth: "bearer" }],
-  fetchHelper: { local: "zzGet", base: "https://api.zzbearer.test", headers: "authHeaders" },
+  fetchHelper: {
+    local: "zzGet",
+    base: "https://api.zzbearer.test",
+    headers: "authHeaders",
+    // The hand-written helpers, whose `await` this file's cross-checks corrupt.
+    handWritten: true,
+  },
 };
 
 /** The bootstrap, `src/tools.ts` (the module every corruption below edits) and the manifest. */

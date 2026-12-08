@@ -4,6 +4,7 @@ import {
   emitsWriteHelper,
   fetchHelperOf,
   isEnvRefHeaderValue,
+  usesJsonApiKit,
 } from "../../spec.ts";
 import { objectKey } from "./env.ts";
 
@@ -64,21 +65,24 @@ function hasQueryTool(spec: ConnectorSpec): boolean {
   );
 }
 
+/** `fetchHelper.inlineHeaders` as an object literal, `{ Accept: "…", "X-Key": key() }`. */
+function inlineHeadersObject(inlineHeaders: Readonly<Record<string, string>>): string {
+  const fields = Object.entries(inlineHeaders)
+    .map(([k, v]) => {
+      const key = objectKey(k);
+      // isEnvRefHeaderValue lives in src/spec.ts and is what FetchHelperSchema refuses a
+      // MIXED value with — the same call, not a second copy of the pattern, so the branch
+      // taken here and the value the schema admits cannot come apart.
+      const inner = isEnvRefHeaderValue(v) ? resolveEnvRefs(v).slice(2, -1) : JSON.stringify(v);
+      return `${key}: ${inner}`;
+    })
+    .join(", ");
+  return `{ ${fields} }`;
+}
+
 function headerOption(spec: ConnectorSpec): string {
   const fh = fetchHelperOf(spec);
-  if (fh.inlineHeaders !== undefined) {
-    const fields = Object.entries(fh.inlineHeaders)
-      .map(([k, v]) => {
-        const key = objectKey(k);
-        // isEnvRefHeaderValue lives in src/spec.ts and is what FetchHelperSchema refuses a
-        // MIXED value with — the same call, not a second copy of the pattern, so the branch
-        // taken here and the value the schema admits cannot come apart.
-        const inner = isEnvRefHeaderValue(v) ? resolveEnvRefs(v).slice(2, -1) : JSON.stringify(v);
-        return `${key}: ${inner}`;
-      })
-      .join(", ");
-    return `headers: { ${fields} }`;
-  }
+  if (fh.inlineHeaders !== undefined) return `headers: ${inlineHeadersObject(fh.inlineHeaders)}`;
   // A client-credentials accessor is `async` (it awaits the cached token exchange), so its
   // call must be awaited — every call site of headerOption is itself inside an `async`
   // function ($fh.local and $fh.localSend), so `await` is always valid here. Every other
@@ -178,6 +182,96 @@ export function renderWriteHelper(spec: ConnectorSpec): string | undefined {
     "  }",
     "}",
   ].join("\n");
+}
+
+/**
+ * The module-scope config name when a connector builds both the getter and the sender: the two
+ * share one `JsonApiConfig` object, as nimbus-mcp-servers' own connectors write it (bitrise,
+ * netlify). Reserved in src/validate.ts.
+ */
+export const JSON_API_CONFIG = "apiConfig";
+
+/**
+ * Whether this module fetches through the target's shared JSON client — `usesJsonApiKit` on the
+ * servers target, which is what `consent` means here (the standalone target passes false).
+ */
+export function jsonApiHelpers(spec: ConnectorSpec, consent: boolean): boolean {
+  return consent && usesJsonApiKit(spec);
+}
+
+/** `key: value`, or the shorthand `key` when the value is that same identifier. */
+function property(key: string, value: string): string {
+  return key === value ? key : `${key}: ${value}`;
+}
+
+/**
+ * The `base` of a `JsonApiConfig`: the hoisted const, the env accessor itself when the base is
+ * exactly one `${env.X}`, the string when it is fully static, and otherwise an arrow returning the
+ * resolved template — a function, because the shared client resolves a function base per request,
+ * which is when the hand-written helper read its env too.
+ */
+function jsonApiBase(spec: ConnectorSpec): string {
+  const { baseConst, base } = fetchHelperOf(spec);
+  if (baseConst !== undefined) return baseConst;
+  const sole = /^\$\{env\.(\w+)\}$/.exec(base);
+  if (sole?.[1] !== undefined) return sole[1];
+  if (!base.includes("${env.")) return JSON.stringify(base);
+  return `() => \`${resolveEnvRefs(base)}\``;
+}
+
+/** The `JsonApiConfig` literal: base, the service label, and the header factory. */
+function jsonApiConfig(spec: ConnectorSpec): string {
+  const fh = fetchHelperOf(spec);
+  // An env accessor IS a header factory (`() => Record<string, string>`), passed by reference; an
+  // inline header object becomes one. `usesJsonApiKit` has already refused the async accessor.
+  const headers =
+    fh.inlineHeaders === undefined
+      ? (fh.headers as string)
+      : `() => (${inlineHeadersObject(fh.inlineHeaders)})`;
+  return [
+    "{",
+    `${property("base", jsonApiBase(spec))},`,
+    `label: ${JSON.stringify(spec.serviceLabel)},`,
+    `${property("headers", headers)},`,
+    "}",
+  ].join("\n");
+}
+
+/**
+ * The servers target's fetch helpers through `shared/env-json-api.ts`: the getter, the sender, or
+ * both sharing one config. Each only when something calls it, for the reason `renderReadHelper` and
+ * `renderWriteHelper` give.
+ */
+export function renderJsonApiHelpers(spec: ConnectorSpec, consent: boolean): string | undefined {
+  const read = emitsReadHelper(spec, consent);
+  const write = emitsWriteHelper(spec);
+  if (!read && !write) return undefined;
+  const { local } = fetchHelperOf(spec);
+  if (read && write) {
+    return [
+      `const ${JSON_API_CONFIG}: JsonApiConfig = ${jsonApiConfig(spec)};`,
+      "",
+      `const ${local} = createJsonGetter(${JSON_API_CONFIG});`,
+      `const ${local}Send = createJsonSender(${JSON_API_CONFIG});`,
+    ].join("\n");
+  }
+  const factory = read ? "createJsonGetter" : "createJsonSender";
+  return `const ${read ? local : `${local}Send`} = ${factory}(${jsonApiConfig(spec)});`;
+}
+
+/**
+ * The names the module imports from `shared/env-json-api.ts`, in Biome's order, or none when it
+ * does not fetch through it.
+ */
+export function jsonApiImportNames(spec: ConnectorSpec, consent: boolean): string[] {
+  if (!jsonApiHelpers(spec, consent)) return [];
+  const read = emitsReadHelper(spec, consent);
+  const write = emitsWriteHelper(spec);
+  return [
+    ...(read ? ["createJsonGetter"] : []),
+    ...(write ? ["createJsonSender"] : []),
+    ...(read && write ? ["type JsonApiConfig"] : []),
+  ];
 }
 
 /**

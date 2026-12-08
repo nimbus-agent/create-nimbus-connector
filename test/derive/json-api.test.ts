@@ -1,0 +1,335 @@
+import { beforeAll, describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { initParser } from "../../src/derive/ast.ts";
+import { type Derivation, deriveSpec } from "../../src/derive/index.ts";
+import { generate } from "../../src/emit/index.ts";
+import { formatAll, initFormatter } from "../../src/format.ts";
+import { parseSpec, usesJsonApiKit } from "../../src/spec.ts";
+import { displayPath } from "../../src/types.ts";
+
+/**
+ * The servers target's shared JSON client — `createJsonGetter` / `createJsonSender` from
+ * nimbus-mcp-servers' `shared/env-json-api.ts` (src/emit/server/fetch-helper.ts's
+ * `renderJsonApiHelpers`) — and its reader (src/derive/server/fetch-helper.ts's
+ * `recognizeJsonApiHelpers`). The round trip proves the fixtures' forms derive; this file covers
+ * the form no fixture has (a getter and a sender sharing `apiConfig`), the `handWritten` opt-out,
+ * and the checks: each one a single edit to a generated `tools.ts` the derivation must refuse.
+ */
+
+const FIXTURES = join(import.meta.dir, "..", "..", "fixtures");
+
+beforeAll(async () => {
+  await initParser();
+  await initFormatter();
+});
+
+function fixture(name: string): Record<string, unknown> {
+  return JSON.parse(readFileSync(join(FIXTURES, `${name}.spec.json`), "utf8")) as Record<
+    string,
+    unknown
+  >;
+}
+
+function emit(raw: unknown): Map<string, string> {
+  const files = formatAll(generate(parseSpec(raw)));
+  return new Map(files.map((f) => [displayPath(f.path), f.content]));
+}
+
+function derive(raw: unknown, edit: (tools: string) => string = (t) => t): Derivation {
+  const files = emit(raw);
+  return deriveSpec({
+    server: files.get("src/server.ts")!,
+    manifest: files.get("nimbus.extension.json")!,
+    tools: edit(files.get("src/tools.ts")!),
+    readme: files.get("README.md"),
+  });
+}
+
+/** `text` with `from` replaced once, failing loudly when `from` is not there. */
+function swap(from: string, to: string): (text: string) => string {
+  return (text) => {
+    if (!text.includes(from)) throw new Error(`not in the emitted module: ${from}`);
+    return text.replace(from, to);
+  };
+}
+
+function kinds(d: Derivation): string[] {
+  return d.ok ? [] : d.blockers.map((b) => b.kind);
+}
+
+/** Emit, derive, re-emit: every file byte-identical. */
+function roundTrips(raw: unknown): Derivation {
+  const original = emit(raw);
+  const derivation = derive(raw);
+  if (!derivation.ok) throw new Error(`did not derive: ${kinds(derivation).join(", ")}`);
+  const again = emit(derivation.spec);
+  expect([...again.keys()].sort()).toEqual([...original.keys()].sort());
+  for (const [path, content] of original) expect(again.get(path)).toBe(content);
+  return derivation;
+}
+
+/** A connector with a read and a write, so the getter and the sender share `apiConfig`. */
+const BOTH = {
+  name: "zzjson",
+  displayName: "ZZ Json",
+  description: "Synthetic connector reading and writing through the shared JSON client.",
+  serviceLabel: "ZZ Json",
+  style: "hand-rolled",
+  env: [{ vars: ["ZZJSON_TOKEN"], local: "authHeaders", auth: "bearer" }],
+  fetchHelper: { local: "zzGet", base: "https://api.zzjson.test", headers: "authHeaders" },
+  writeScope: { kinds: ["item"] },
+  tools: [
+    { name: "zzjson_item_list", description: "List items.", path: "/v1/items" },
+    {
+      name: "zzjson_item_create",
+      description: "Create an item.",
+      method: "POST",
+      effect: "write",
+      mutates: "zzjson.item.create",
+      recoverable: true,
+      scopeTarget: { kind: "item", arg: "title" },
+      path: "/v1/items",
+      args: { title: { type: "string", min: 1 } },
+    },
+    {
+      name: "zzjson_item_delete",
+      description: "Delete an item.",
+      method: "DELETE",
+      effect: "delete",
+      mutates: "zzjson.item.delete",
+      recoverable: true,
+      scopeTarget: { kind: "item", arg: "id" },
+      path: "/v1/items/${arg.id|enc}",
+      args: { id: { type: "string", min: 1 } },
+    },
+  ],
+};
+
+describe("the shared JSON client on the servers target", () => {
+  it("shares one apiConfig between the getter and the sender, and round-trips", () => {
+    const tools = emit(BOTH).get("src/tools.ts")!;
+    expect(tools).toContain("const apiConfig: JsonApiConfig = {");
+    expect(tools).toContain("const zzGet = createJsonGetter(apiConfig);");
+    expect(tools).toContain("const zzGetSend = createJsonSender(apiConfig);");
+    // The sender takes the method first, the body as a value, and `undefined` for none.
+    expect(tools).toContain('zzGetSend("POST", "/v1/items", { title: p.title })');
+    expect(tools).toContain(
+      'zzGetSend("DELETE", `/v1/items/${encodeURIComponent(p.id)}`, undefined)',
+    );
+    roundTrips(BOTH);
+  });
+
+  it("writes the base as an arrow over its accessors when it is neither static nor one accessor", () => {
+    const datadog = emit(fixture("datadog")).get("src/tools.ts")!;
+    expect(datadog).toContain("base: () => `https://${siteHost()}`,");
+    // …and as the accessor itself when the base is exactly one, which sentry's is.
+    expect(emit(fixture("sentry")).get("src/tools.ts")!).toContain("base: apiRoot,");
+  });
+
+  it("keeps the hand-written helpers for the four things the shared client cannot carry", () => {
+    for (const name of ["grafana", "zzquery", "zzwrite"]) {
+      const spec = parseSpec(fixture(name));
+      expect({ name, uses: usesJsonApiKit(spec) }).toEqual({ name, uses: false });
+      expect(emit(fixture(name)).get("src/tools.ts")!).not.toContain("env-json-api");
+    }
+    // `handWritten` asks for them outright, and only the servers target ever wrote anything else.
+    const sentry = fixture("sentry");
+    const handWritten = {
+      ...sentry,
+      fetchHelper: { ...(sentry["fetchHelper"] as object), handWritten: true },
+    };
+    expect(emit(handWritten).get("src/tools.ts")!).toContain("async function sentryGet(path");
+  });
+
+  it("refuses handWritten on rest-kit, whose registrar has no hand-written helper to keep", () => {
+    const discord = fixture("discord");
+    expect(() =>
+      parseSpec({
+        ...discord,
+        fetchHelper: { ...(discord["fetchHelper"] as object), handWritten: true },
+      }),
+    ).toThrow(/\.handWritten apply only to style "hand-rolled"/);
+  });
+});
+
+describe("reading hand-written helpers back on the servers target", () => {
+  it("records handWritten when the spec would otherwise select the shared client, and round-trips", () => {
+    const sentry = fixture("sentry");
+    const handWritten = {
+      ...sentry,
+      fetchHelper: { ...(sentry["fetchHelper"] as object), handWritten: true },
+    };
+    const d = roundTrips(handWritten);
+    if (!d.ok) return;
+    expect((d.spec["fetchHelper"] as { handWritten?: boolean }).handWritten).toBe(true);
+  });
+
+  it("does not record it where the spec keeps the hand-written helpers anyway", () => {
+    const d = roundTrips(fixture("zzquery"));
+    if (!d.ok) return;
+    expect(d.spec["fetchHelper"]).not.toHaveProperty("handWritten");
+  });
+});
+
+describe("a shared-client module that is not this generator's output is refused", () => {
+  // Each row is ONE edit to BOTH's generated tools.ts.
+  it.each([
+    [
+      "config keys reordered",
+      swap(
+        '  label: "ZZ Json",\n  headers: authHeaders,',
+        '  headers: authHeaders,\n  label: "ZZ Json",',
+      ),
+    ],
+    [
+      "a fourth config key",
+      swap("  headers: authHeaders,\n};", "  headers: authHeaders,\n  snippetMax: 100,\n};"),
+    ],
+    ["a label that is not a literal", swap('label: "ZZ Json",', "label: String(1),")],
+    ["an untyped shared config", swap("const apiConfig: JsonApiConfig = {", "const apiConfig = {")],
+    [
+      "the getter given its own config",
+      swap(
+        "createJsonGetter(apiConfig)",
+        'createJsonGetter({ base: "https://api.zzjson.test", label: "ZZ Json", headers: authHeaders })',
+      ),
+    ],
+    [
+      "a sender named for another helper",
+      swap("const zzGetSend = createJsonSender(", "const otherSend = createJsonSender("),
+    ],
+    ["an import missing the config type", swap("  type JsonApiConfig,\n", "")],
+    [
+      "a static base spelled as an arrow",
+      swap('base: "https://api.zzjson.test",', 'base: () => "https://api.zzjson.test",'),
+    ],
+    [
+      "an async header factory",
+      swap("headers: authHeaders,", "headers: async () => authHeaders(),"),
+    ],
+    [
+      "a write call in the hand-written helper's order",
+      swap(
+        'zzGetSend("POST", "/v1/items", { title: p.title })',
+        'zzGetSend("/v1/items", "POST", { title: p.title })',
+      ),
+    ],
+    [
+      "a stringified body",
+      swap(
+        'zzGetSend("POST", "/v1/items", { title: p.title })',
+        'zzGetSend("POST", "/v1/items", JSON.stringify({ title: p.title }))',
+      ),
+    ],
+  ])("%s", (_name, edit) => {
+    const d = derive(BOTH, edit);
+    expect(d.ok).toBe(false);
+  });
+
+  it("names a whole hand-written write call made against the shared sender", () => {
+    // Both halves of the hand-written call — its order AND its stringified body — so the call is
+    // recognized as a write and only the cross-check against the helper form can refuse it.
+    const d = derive(
+      BOTH,
+      swap(
+        'zzGetSend("POST", "/v1/items", { title: p.title })',
+        'zzGetSend("/v1/items", "POST", JSON.stringify({ title: p.title }))',
+      ),
+    );
+    expect(kinds(d)).toEqual(["fetch-helper:send-form-mismatch"]);
+  });
+
+  it("refuses a shared-client module whose spec selects the hand-written helpers", () => {
+    // The getter is the shared client, but the tool builds a query URL — a spec that re-emits the
+    // hand-written helpers. Built from zzquery's own output by swapping its read helper out.
+    const files = emit(fixture("zzquery"));
+    const tools = files.get("src/tools.ts")!;
+    const helper = tools.slice(
+      tools.indexOf("async function zzGet("),
+      tools.indexOf("\n}\n", tools.indexOf("async function zzGet(")) + 3,
+    );
+    const shared = tools
+      .replace(
+        'import { z } from "zod";\n',
+        'import { z } from "zod";\nimport { createJsonGetter } from "../../../shared/env-json-api.ts";\n',
+      )
+      .replace(
+        helper,
+        'const zzGet = createJsonGetter({\n  base: "https://api.zzquery.test",\n  label: "ZZ Query",\n  headers,\n});\n',
+      );
+    expect(shared).not.toBe(tools);
+    const d = deriveSpec({
+      server: files.get("src/server.ts")!,
+      manifest: files.get("nimbus.extension.json")!,
+      tools: shared,
+      readme: files.get("README.md"),
+    });
+    // Refused by the passthrough check, which runs first and is the same disagreement seen from
+    // the read helper: a query tool needs a helper that passes an absolute URL through, and the
+    // shared client always prefixes its base. `fetch-helper:json-api-mismatch` holds the rest.
+    expect(d.ok).toBe(false);
+    expect(kinds(d)).toEqual(["fetch-helper:query-passthrough-mismatch"]);
+  });
+});
+
+describe("the review's three corner cases", () => {
+  it("reads a write whose path is itself a method name by the module's own helper form", () => {
+    // `path: "POST"` is a valid spec, and `<local>Send("POST", "DELETE", undefined)` is then a
+    // json-api call AND a hand-written one; only the helper the module declares can say which.
+    const methodPath = {
+      ...BOTH,
+      tools: [BOTH.tools[0], { ...BOTH.tools[2], path: "POST", body: {} }],
+    };
+    expect(emit(methodPath).get("src/tools.ts")!).toContain(
+      'zzGetSend("DELETE", "POST", undefined)',
+    );
+    roundTrips(methodPath);
+    const handWritten = {
+      ...methodPath,
+      fetchHelper: { ...methodPath.fetchHelper, handWritten: true },
+    };
+    expect(emit(handWritten).get("src/tools.ts")!).toContain(
+      'zzGetSend("POST", "DELETE", undefined)',
+    );
+    roundTrips(handWritten);
+  });
+
+  it("refuses an escaped ${env. in a base template's text, which the spec's base cannot say", () => {
+    // The escape is the point: `\${env.siteHost}` is literal text in the URL, not an accessor call.
+    const d = derive(
+      fixture("datadog"),
+      swap(
+        "base: () => `https://${siteHost()}`,",
+        "base: () => `https://\\${env.siteHost}/${siteHost()}`,",
+      ),
+    );
+    expect(d.ok).toBe(false);
+  });
+
+  it("refuses the shared client in a standalone module, whose target has no such module", () => {
+    const sentry = parseSpec(fixture("sentry"));
+    const files = formatAll(generate(sentry, { target: "standalone" }));
+    const get = (p: string) => files.find((f) => displayPath(f.path) === p)?.content;
+    const server = get("src/server.ts")!;
+    const start = server.indexOf("async function sentryGet(");
+    expect(start).toBeGreaterThan(-1);
+    const helper = server.slice(start, server.indexOf("\n}\n", start) + 3);
+    const shared = server
+      .replace(
+        'import { z } from "zod";\n',
+        'import { z } from "zod";\nimport { createJsonGetter } from "../../../shared/env-json-api.ts";\n',
+      )
+      .replace(
+        helper,
+        'const sentryGet = createJsonGetter({ base: apiRoot, label: "Sentry", headers });\n',
+      );
+    expect(shared).not.toBe(server);
+    const d = deriveSpec({
+      server: shared,
+      manifest: get("nimbus.extension.json")!,
+      readme: get("README.md"),
+    });
+    expect(d.ok).toBe(false);
+  });
+});

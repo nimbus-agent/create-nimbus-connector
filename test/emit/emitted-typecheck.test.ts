@@ -199,6 +199,29 @@ export function mcpJsonResult(_data: unknown): unknown {
 }
 `;
 
+/**
+ * Stand-in for nimbus-mcp-servers' `shared/env-json-api.ts`, written from the contract
+ * src/emit/server/fetch-helper.ts's `renderJsonApiHelpers` relies on — NOT a copy of the real
+ * (AGPL-3.0-only) file. Typed as strictly as that contract is: a SYNCHRONOUS header factory (which
+ * is why a client-credentials accessor keeps the hand-written helpers), a base that is a string or
+ * a function returning one, and a sender whose body argument is required — so an emitted call that
+ * drops it, or passes the path first and a method second in the wrong types, fails here.
+ */
+const ENV_JSON_API_STANDIN = `export interface JsonApiConfig {
+  readonly base: string | (() => string);
+  readonly label: string;
+  readonly headers: () => Record<string, string>;
+}
+export function createJsonGetter(_config: JsonApiConfig): (path: string) => Promise<unknown> {
+  throw new Error("stub");
+}
+export function createJsonSender(
+  _config: JsonApiConfig,
+): (method: string, path: string, body: unknown) => Promise<unknown> {
+  throw new Error("stub");
+}
+`;
+
 const MCP_SEARCH_TOOL_STANDIN = `export type SearchFilter = (item: unknown, query: string) => boolean;
 export function searchToolInputSchema(_maxLimit: number): unknown {
   throw new Error("stub");
@@ -501,6 +524,7 @@ describe("a search-only connector imports only what it calls", () => {
     mkdirSync(join(dir, "shared"), { recursive: true });
     mkdirSync(join(dir, "connectors", "mercury", "src"), { recursive: true });
     writeFileSync(join(dir, "shared", "mcp-tool-kit.ts"), MCP_TOOL_KIT_STANDIN, "utf8");
+    writeFileSync(join(dir, "shared", "env-json-api.ts"), ENV_JSON_API_STANDIN, "utf8");
     writeFileSync(join(dir, "shared", "mcp-search-tool.ts"), MCP_SEARCH_TOOL_STANDIN, "utf8");
     writeFileSync(
       join(dir, "shared", "run-read-only-mcp-connector.ts"),
@@ -593,6 +617,7 @@ describe("a generated package containing a stub filter typechecks", () => {
     mkdirSync(join(dir, "shared"), { recursive: true });
     mkdirSync(join(dir, "connectors", "mercury", "src"), { recursive: true });
     writeFileSync(join(dir, "shared", "mcp-tool-kit.ts"), MCP_TOOL_KIT_STANDIN, "utf8");
+    writeFileSync(join(dir, "shared", "env-json-api.ts"), ENV_JSON_API_STANDIN, "utf8");
     writeFileSync(join(dir, "shared", "mcp-search-tool.ts"), MCP_SEARCH_TOOL_STANDIN, "utf8");
     writeFileSync(join(dir, "shared", "search-filter.ts"), SEARCH_FILTER_SHARED_STANDIN, "utf8");
     writeFileSync(
@@ -689,6 +714,7 @@ describe("a generated package containing a bespoke fieldsOf extractor typechecks
     mkdirSync(join(dir, "shared"), { recursive: true });
     mkdirSync(join(dir, "connectors", "zzextract", "src"), { recursive: true });
     writeFileSync(join(dir, "shared", "mcp-tool-kit.ts"), MCP_TOOL_KIT_STANDIN, "utf8");
+    writeFileSync(join(dir, "shared", "env-json-api.ts"), ENV_JSON_API_STANDIN, "utf8");
     writeFileSync(join(dir, "shared", "mcp-search-tool.ts"), MCP_SEARCH_TOOL_STANDIN, "utf8");
     writeFileSync(join(dir, "shared", "search-filter.ts"), SEARCH_FILTER_SHARED_STANDIN, "utf8");
     writeFileSync(
@@ -799,6 +825,7 @@ describe("a generated package with a conditional query parameter typechecks", ()
     mkdirSync(join(dir, "connectors", "discord", "src"), { recursive: true });
     mkdirSync(join(dir, "node_modules"), { recursive: true });
     writeFileSync(join(dir, "shared", "mcp-tool-kit.ts"), QUERY_TOOL_KIT_STANDIN, "utf8");
+    writeFileSync(join(dir, "shared", "env-json-api.ts"), ENV_JSON_API_STANDIN, "utf8");
     writeFileSync(
       join(dir, "shared", "run-read-only-mcp-connector.ts"),
       RUN_READ_ONLY_STANDIN,
@@ -911,6 +938,7 @@ describe("a generated package with a pathWhen guard ladder typechecks", () => {
     mkdirSync(join(dir, "connectors", "zzcond", "src"), { recursive: true });
     mkdirSync(join(dir, "node_modules"), { recursive: true });
     writeFileSync(join(dir, "shared", "mcp-tool-kit.ts"), QUERY_TOOL_KIT_STANDIN, "utf8");
+    writeFileSync(join(dir, "shared", "env-json-api.ts"), ENV_JSON_API_STANDIN, "utf8");
     writeFileSync(
       join(dir, "shared", "run-read-only-mcp-connector.ts"),
       RUN_READ_ONLY_STANDIN,
@@ -1212,6 +1240,35 @@ describe("servers-target write tools typecheck against the consent registrar", (
     ["zzwriteonly", fixtureDoc("zzwriteonly")],
     ["zzwriterest", fixtureDoc("zzwriterest")],
     ["zzrok", readOnlyKit],
+    // A hand-rolled getter and sender sharing one `JsonApiConfig`, its `headers` a named env
+    // accessor passed by reference — zzrok covers the inline-headers arrow.
+    [
+      "zzjson",
+      {
+        name: "zzjson",
+        displayName: "ZZ Json",
+        description: "d.",
+        serviceLabel: "ZZ Json",
+        style: "hand-rolled",
+        env: [{ vars: ["ZZJSON_TOKEN"], local: "authHeaders", auth: "bearer" }],
+        fetchHelper: { local: "zzGet", base: "https://api.zzjson.test", headers: "authHeaders" },
+        writeScope: { kinds: ["item"] },
+        tools: [
+          { name: "zzjson_item_list", description: "List items.", path: "/v1/items" },
+          {
+            name: "zzjson_item_create",
+            description: "Create an item.",
+            method: "POST",
+            effect: "write",
+            mutates: "item.create",
+            recoverable: true,
+            scopeTarget: { kind: "item", arg: "title" },
+            path: "/v1/items",
+            args: { title: { type: "string", min: 1 } },
+          },
+        ],
+      },
+    ],
     [
       "zzrestquery",
       restWith([
@@ -1263,6 +1320,7 @@ describe("servers-target write tools typecheck against the consent registrar", (
       const shared: [string, string][] = [
         ["mcp-tool-kit.ts", CONSENT_TOOL_KIT_STANDIN],
         ["consent-kit.ts", CONSENT_KIT_STANDIN],
+        ["env-json-api.ts", ENV_JSON_API_STANDIN],
         ["rest-tool-kit.ts", CONSENT_REST_TOOL_KIT_STANDIN],
         ["run-read-only-mcp-connector.ts", CONSENT_RUN_READ_ONLY_STANDIN],
         ["connector-server.ts", CONSENT_CONNECTOR_SERVER_STANDIN],

@@ -451,6 +451,8 @@ const GLOSSES: Readonly<Record<string, string>> = {
     "Give the helper a `pathPart` local that prepends `/` to a path that does not start with one.",
   "fetchHelper.jsonFallbackRaw":
     "Return `{ raw: text }` for a response body that does not parse as JSON, instead of letting `JSON.parse` throw.",
+  "fetchHelper.handWritten":
+    "Servers target: keep the hand-written `fetch` helpers instead of nimbus-mcp-servers' shared JSON client (`createJsonGetter` / `createJsonSender`) — the bytes this generator wrote before 0.17.0. The standalone target always writes them.",
   "fetchHelper.staticPathStyle":
     "How a fully-static path renders at a call site: quoted, or a backtick template literal.",
 

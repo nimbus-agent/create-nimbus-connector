@@ -196,6 +196,14 @@ export const RESERVED_IDENTIFIERS: readonly string[] = [
   "gcloudEnv",
   "gcloudProjectArgs",
   "awsCliEnv",
+  // The servers target's shared JSON client (src/emit/server/fetch-helper.ts's
+  // `renderJsonApiHelpers`): the getter and sender factories and the config type imported from
+  // nimbus-mcp-servers' shared/env-json-api.ts, and `apiConfig`, the module-scope config a
+  // connector with both a read and a write declares once for the two.
+  "createJsonGetter",
+  "createJsonSender",
+  "JsonApiConfig",
+  "apiConfig",
 ];
 
 function claim(seen: Map<string, string>, name: string, owner: string): void {

@@ -287,7 +287,7 @@ describe("a server url cannot become code in the generated package", () => {
   // The ordinary case, so the two rules above cannot pass by refusing or rewriting everything.
   it("leaves an ordinary server url untouched all the way into emitted source", () => {
     const { spec } = mustAssemble(LIST_WIDGETS);
-    expect(emittedServer(spec)).toContain("`https://api.zzwidgets.test/v1${path}`");
+    expect(emittedServer(spec)).toContain('base: "https://api.zzwidgets.test/v1"');
   });
 });
 

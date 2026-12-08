@@ -3,7 +3,7 @@ import { hoistedLocals, renderHoists, renderZodSchema } from "./args.ts";
 import { renderBodyExpr } from "./body.ts";
 import { renderCliTool } from "./cli.ts";
 import { isConsentWrite, renderWriteToolConfig } from "./consent.ts";
-import { baseExpr } from "./fetch-helper.ts";
+import { baseExpr, jsonApiHelpers } from "./fetch-helper.ts";
 import { type RenderContext, renderPath } from "./path-template.ts";
 import { renderQueryBlock, renderQueryLines, usedHoists } from "./query.ts";
 import { renderSearchTool } from "./search.ts";
@@ -133,7 +133,13 @@ function renderTool(
   // they ARE in scope here and the full map is passed: a defaulted arg appearing in both
   // the path and the body renders the same const in both, rather than the defaulted value
   // in the URL and the raw `undefined` arg in the body.
-  const body = tool.method === "GET" ? undefined : renderBodyExpr(tool, { param: PARAM, hoisted });
+  // The shared JSON sender (`jsonApiHelpers`) takes the method first and the body as a value it
+  // stringifies itself; the hand-written `<local>Send` takes the path first and a string.
+  const jsonApi = jsonApiHelpers(spec, consent);
+  const body =
+    tool.method === "GET"
+      ? undefined
+      : renderBodyExpr(tool, { param: PARAM, hoisted }, jsonApi ? "value" : "string");
   const bodyExpr = body?.expr;
   // With a query the path is the `path` const the block below declares, not the inline
   // expression — but WHICH helper receives it is still the method's decision. Substituting
@@ -146,7 +152,9 @@ function renderTool(
   const callFor = (pathArg: string): string =>
     tool.method === "GET"
       ? `jsonResult(await ${fetchHelperOf(spec).local}(${pathArg}))`
-      : `jsonResult(await ${fetchHelperOf(spec).local}Send(${pathArg}, ${JSON.stringify(tool.method)}, ${bodyExpr ?? "undefined"}))`;
+      : jsonApi
+        ? `jsonResult(await ${fetchHelperOf(spec).local}Send(${JSON.stringify(tool.method)}, ${pathArg}, ${bodyExpr ?? "undefined"}))`
+        : `jsonResult(await ${fetchHelperOf(spec).local}Send(${pathArg}, ${JSON.stringify(tool.method)}, ${bodyExpr ?? "undefined"}))`;
   const call = callFor(callPath);
 
   // Only hoists something actually reads are emitted — see renderHoists, and usedHoists for

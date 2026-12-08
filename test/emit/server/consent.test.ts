@@ -292,7 +292,7 @@ describe("the servers target registers every write tool through the consent regi
       preState: { path: "/v1/items/${arg.title|enc}" },
     }));
     const spec = parseSpec({ ...raw, tools });
-    expect(emitTools(spec).content).toContain("async function zzGet(");
+    expect(emitTools(spec).content).toContain("const zzGet = createJsonGetter(");
     // Standalone write emission is unchanged, so nothing there reads a before-state.
     expect(emitServer(spec, "standalone").content).not.toContain("async function zzGet(");
   });

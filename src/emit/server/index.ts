@@ -20,12 +20,20 @@ import {
   renderWriteRegistrar,
 } from "./consent.ts";
 import { renderEnvAccessors } from "./env.ts";
-import { renderBaseConst, renderReadHelper, renderWriteHelper } from "./fetch-helper.ts";
+import {
+  jsonApiHelpers,
+  jsonApiImportNames,
+  renderBaseConst,
+  renderJsonApiHelpers,
+  renderReadHelper,
+  renderWriteHelper,
+} from "./fetch-helper.ts";
 import { renderHandRolledTools } from "./tools-hand.ts";
 import { renderRestKitTools } from "./tools-rest.ts";
 
 const KIT = "@nimbus-dev/sdk/connector-kit";
 const MCP_TOOL_KIT = "../../../shared/mcp-tool-kit.ts";
+const ENV_JSON_API = "../../../shared/env-json-api.ts";
 const RUN_READ_ONLY = "../../../shared/run-read-only-mcp-connector.ts";
 const SEARCH_TOOL = "../../../shared/mcp-search-tool.ts";
 const REST_TOOL_KIT = "../../../shared/rest-tool-kit.ts";
@@ -331,6 +339,14 @@ function cliBlocks(spec: ConnectorSpec): RelativeImportBlock[] {
   ];
 }
 
+/** The `shared/env-json-api.ts` import, as a block, when the module fetches through it. */
+function jsonApiBlocks(spec: ConnectorSpec): RelativeImportBlock[] {
+  const names = jsonApiImportNames(spec, true);
+  return names.length === 0
+    ? []
+    : [{ from: ENV_JSON_API, lines: renderNamedImport(names, ENV_JSON_API) }];
+}
+
 /** The consent-kit import, as a block, for a connector with a write tool; empty otherwise. */
 function consentBlocks(spec: ConnectorSpec): RelativeImportBlock[] {
   return renderWriteRegistrar(spec) === undefined
@@ -381,6 +397,7 @@ function readOnlyKitImportLines(spec: ConnectorSpec, target: GenerateTarget): st
   const blocks: RelativeImportBlock[] = [
     ...consentBlocks(spec),
     ...cliBlocks(spec),
+    ...jsonApiBlocks(spec),
     ...(kit.length > 0
       ? [{ from: MCP_TOOL_KIT, lines: renderNamedImport(kit, MCP_TOOL_KIT) }]
       : []),
@@ -398,6 +415,7 @@ function handRolledImportLines(spec: ConnectorSpec, target: GenerateTarget): str
   return sortedRelativeImportLines([
     ...consentBlocks(spec),
     ...cliBlocks(spec),
+    ...jsonApiBlocks(spec),
     {
       from: MCP_TOOL_KIT,
       lines: renderNamedImport(kitImportNames(spec, false, target), MCP_TOOL_KIT),
@@ -577,8 +595,13 @@ function renderSearchSchemaGlue(): string {
  * accessors and the fetch helpers.
  */
 function helperSections(spec: ConnectorSpec, consent = false): string[] {
-  const readHelper = renderReadHelper(spec, consent);
-  const writeHelper = renderWriteHelper(spec);
+  // On the servers target a spec the shared JSON client can carry fetches through it instead of the
+  // two hand-written helpers (`usesJsonApiKit`).
+  const jsonApi = jsonApiHelpers(spec, consent);
+  const readHelper = jsonApi
+    ? renderJsonApiHelpers(spec, consent)
+    : renderReadHelper(spec, consent);
+  const writeHelper = jsonApi ? undefined : renderWriteHelper(spec);
   const baseConst = renderBaseConst(spec, consent);
   const cliRunner = renderCliRunner(spec);
   return [
