@@ -82,7 +82,16 @@ function fieldValue(
  * where none belongs. An explicit `body` mapping is unaffected by either exclusion — naming
  * a path or query arg there is a deliberate author choice and is always respected verbatim.
  */
-export function renderBodyExpr(tool: ToolSpec, ctx: RenderContext): BodyExpr | undefined {
+/**
+ * `form`: `"string"` wraps the object in `JSON.stringify(...)` for a helper that sends a string —
+ * the hand-written write helper and rest-kit's init; `"value"` leaves the object bare for the
+ * shared JSON sender, which stringifies it itself.
+ */
+export function renderBodyExpr(
+  tool: ToolSpec,
+  ctx: RenderContext,
+  form: "string" | "value" = "string",
+): BodyExpr | undefined {
   if (tool.method === "GET") return undefined;
 
   let pairs: ReadonlyArray<readonly [string, string]>;
@@ -117,5 +126,6 @@ export function renderBodyExpr(tool: ToolSpec, ctx: RenderContext): BodyExpr | u
       return key === value ? key : `${key}: ${value}`;
     })
     .join(", ");
-  return { expr: `JSON.stringify({ ${fields} })`, hoistsUsed };
+  const object = `{ ${fields} }`;
+  return { expr: form === "value" ? object : `JSON.stringify(${object})`, hoistsUsed };
 }

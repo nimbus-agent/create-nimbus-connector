@@ -1,4 +1,10 @@
-import { capitalize, type StaticPathStyle, titleIdentifier } from "../spec.ts";
+import {
+  type ConnectorSpec,
+  capitalize,
+  type StaticPathStyle,
+  titleIdentifier,
+  usesJsonApiKit,
+} from "../spec.ts";
 import { type AstNode, parseModule } from "./ast.ts";
 import { type Blocker, blockerFor } from "./blockers.ts";
 import { type ClaimSet, createClaimSet } from "./claims.ts";
@@ -27,6 +33,7 @@ import {
   type RecognizedFetchHelper,
   type RecognizedWriteHelper,
   recognizeFetchHelper,
+  recognizeJsonApiHelpers,
   recognizeRestFetchHelper,
   recognizeWriteHelper,
 } from "./server/fetch-helper.ts";
@@ -947,23 +954,35 @@ function deriveSharedStyleSpec(
   manifest: ManifestFields,
   module: ModuleSource,
   filterSource: string | undefined,
+  servers: boolean,
 ): Derivation {
   const { entries: env, tokenServiceLabels } = recognizeEnv(frame.verifyStatements, claims);
-  const recognizedHelper = recognizeFetchHelper(frame.verifyStatements, claims);
+  // The servers target's shared JSON client first (`usesJsonApiKit`); the hand-written helpers
+  // otherwise. A json-api module is handed to the checks below as a read and a write helper with
+  // no passthrough and no awaited headers — which is what the shared client is — so the presence
+  // check holds its getter and sender to the tools exactly as it holds the hand-written pair.
+  const jsonApi = recognizeJsonApiHelpers(frame.verifyStatements, claims);
+  const asHelper = (present: boolean) =>
+    present && jsonApi !== undefined
+      ? { fields: jsonApi.fields, passthrough: false, awaitedHeaders: false }
+      : undefined;
+  const recognizedHelper =
+    jsonApi === undefined
+      ? recognizeFetchHelper(frame.verifyStatements, claims)
+      : asHelper(jsonApi.read);
   // The write helper, held against the read helper when there is one — see `agreesWithReadHelper`
   // (server/fetch-helper.ts) for why the read helper is the authority rather than a second source.
-  const writeHelper = recognizeWriteHelper(
-    frame.verifyStatements,
-    claims,
-    recognizedHelper?.fields,
-  );
+  const writeHelper =
+    jsonApi === undefined
+      ? recognizeWriteHelper(frame.verifyStatements, claims, recognizedHelper?.fields)
+      : asHelper(jsonApi.write);
   // The read helper first, and the write helper only as a fallback: `renderReadHelper` emits
   // nothing for a connector whose every tool is a write (zzwriteonly), and for THAT module the
   // write helper is the only place `local`, `base`, `serviceLabel` and the headers appear at all.
   // Where both exist they have already been checked equal, so which one is spread into the spec
   // below cannot matter — but taking the read helper's keeps `normalizeLeadingSlash` and
   // `jsonFallbackRaw`, which only it can carry.
-  const fetchHelper = recognizedHelper?.fields ?? writeHelper?.fields;
+  const fetchHelper = jsonApi?.fields ?? recognizedHelper?.fields ?? writeHelper?.fields;
   // A `cli` connector's runner and AWS env builder, both module-scope and both optional; the
   // imports of the three CLI kits say whether the module is one at all, since a connector of
   // recoverable `cli` writes has neither.
@@ -1045,6 +1064,15 @@ function deriveSharedStyleSpec(
     return finishCliOnly(frame, manifest, toolsResult, cliRunner, cli ?? {});
   }
 
+  // Every write call in the argument order its helper takes — see `SendForm`.
+  const sendForm = jsonApi === undefined ? "legacy" : "json-api";
+  if ((toolsResult.sendForms ?? []).some((f) => f !== sendForm)) {
+    return blocked(
+      "fetch-helper:send-form-mismatch",
+      `a write call's arguments are not in the order this module's ${sendForm} write helper takes`,
+    );
+  }
+
   const disagreement = crossCheckRecognizers({
     env,
     fetchHelper,
@@ -1086,37 +1114,53 @@ function deriveSharedStyleSpec(
   const { staticPathStyle, argsSchemaStyle, attribution } = finalized;
 
   const { serviceLabel, ...helper } = fetchHelper;
+  const spec = {
+    name: frame.name,
+    ...optional("title", title),
+    displayName: manifest.displayName,
+    description: manifest.description,
+    serviceLabel,
+    style: frame.style,
+    // handlerStyle is top-level (ConnectorSpecSchema), not per-tool — recognizeTools
+    // recovers it from the SET of recognized tools; see its docstring for the rule.
+    // Omitted lets the schema's `.default("concise")` apply.
+    ...optional("handlerStyle", toolsResult.handlerStyle),
+    // Emitted only when it differs from ConnectorSpecSchema's "inline" default, so a
+    // connector using the default stays byte-comparable with the hand-written fixtures.
+    ...optional("argsSchemaStyle", argsSchemaStyle),
+    network: manifest.network,
+    ...optional("id", manifest.id),
+    ...optional("filesystem", manifest.filesystem),
+    syncInterval: manifest.syncInterval,
+    minNimbusVersion: manifest.minNimbusVersion,
+    env,
+    fetchHelper: {
+      ...helper,
+      // Emitted only when it differs from FetchHelperSchema's "quoted" default — same
+      // reasoning as argsSchemaStyle above.
+      ...optional("staticPathStyle", staticPathStyle),
+    },
+    ...optional("cli", cli),
+    tools: attribution.tools,
+  };
+  // The helper form is the spec's to decide, not the module's. A json-api module whose spec would
+  // re-emit the hand-written helpers (a query tool, a client-credentials accessor) is not this
+  // generator's output. A servers module with hand-written helpers whose spec would otherwise
+  // select the shared client is `fetchHelper.handWritten` — recorded, so it regenerates as written
+  // (0.16.0 and earlier wrote every servers connector that way). Standalone has only the one form.
+  const selects = usesJsonApiKit(spec as unknown as ConnectorSpec);
+  if (jsonApi !== undefined && !selects) {
+    return blocked(
+      "fetch-helper:json-api-mismatch",
+      "this module fetches through the shared JSON client, but its spec selects the hand-written helpers",
+    );
+  }
+  if (jsonApi === undefined && servers && selects) {
+    spec.fetchHelper = { ...spec.fetchHelper, handWritten: true as const };
+  }
   return {
     ok: true,
-    spec: {
-      name: frame.name,
-      ...optional("title", title),
-      displayName: manifest.displayName,
-      description: manifest.description,
-      serviceLabel,
-      style: frame.style,
-      // handlerStyle is top-level (ConnectorSpecSchema), not per-tool — recognizeTools
-      // recovers it from the SET of recognized tools; see its docstring for the rule.
-      // Omitted lets the schema's `.default("concise")` apply.
-      ...optional("handlerStyle", toolsResult.handlerStyle),
-      // Emitted only when it differs from ConnectorSpecSchema's "inline" default, so a
-      // connector using the default stays byte-comparable with the hand-written fixtures.
-      ...optional("argsSchemaStyle", argsSchemaStyle),
-      network: manifest.network,
-      ...optional("id", manifest.id),
-      ...optional("filesystem", manifest.filesystem),
-      syncInterval: manifest.syncInterval,
-      minNimbusVersion: manifest.minNimbusVersion,
-      env,
-      fetchHelper: {
-        ...helper,
-        // Emitted only when it differs from FetchHelperSchema's "quoted" default — same
-        // reasoning as argsSchemaStyle above.
-        ...optional("staticPathStyle", staticPathStyle),
-      },
-      ...optional("cli", cli),
-      tools: attribution.tools,
-    },
+    spec,
     ...(attribution.ambiguous.length > 0 ? { $effectAmbiguity: attribution.ambiguous } : {}),
   };
 }
@@ -1169,10 +1213,11 @@ function assemble(
   manifest: ManifestFields,
   module: ModuleSource,
   filterSource: string | undefined,
+  servers: boolean,
 ): Derivation {
   return frame.style === "rest-kit"
     ? deriveRestKitSpec(frame, claims, manifest, module)
-    : deriveSharedStyleSpec(frame, claims, manifest, module, filterSource);
+    : deriveSharedStyleSpec(frame, claims, manifest, module, filterSource, servers);
 }
 
 /** `register<X>Tools`, as `registerToolsFn` (src/emit/server/bootstrap.ts) builds it. */
@@ -1304,7 +1349,7 @@ function deriveServersSpec(
     return blocked(frame.refused, `src/tools.ts was read and refused: ${frame.refused}`);
   }
   const module = { source: files.tools, file: "src/tools.ts" };
-  const derivation = assemble(frame, claims, manifest, module, files.filter);
+  const derivation = assemble(frame, claims, manifest, module, files.filter, true);
   const checked = checkKitImports(checkConsent(derivation, frame), statements);
   return checkServersNames(checked, bootstrap, frame.toolNames);
 }
@@ -1422,7 +1467,7 @@ function deriveFromSources(files: SourceFiles): Derivation {
     if (frame === undefined) {
       return blocked(frameFailureKind(statements), "src/server.ts is not a recognized frame");
     }
-    return assemble(frame, claims, manifest, { source: files.server }, files.filter);
+    return assemble(frame, claims, manifest, { source: files.server }, files.filter, false);
   }
   return deriveServersSpec(statements, files, manifest);
 }

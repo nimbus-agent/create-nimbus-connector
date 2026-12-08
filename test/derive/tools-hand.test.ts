@@ -167,6 +167,8 @@ describe("recognizeTools", () => {
       staticPathStyles: [undefined],
       schemaShapes: [{ propertyCount: 1, oneLine: true }],
       basePrefixes: [undefined],
+      // The hand-written write helper's argument order — see `SendForm`.
+      sendForms: ["legacy"],
     });
   });
 

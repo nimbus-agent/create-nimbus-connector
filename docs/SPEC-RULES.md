@@ -255,7 +255,7 @@ and every member's length is already fixed); and a `default` that is not one of 
 - **`method`** (`"GET" | "POST" | "PUT" | "PATCH" | "DELETE"`, default `"GET"`) is the HTTP verb, nothing more.
 - **`effect`** (`"read" | "write" | "delete"`, default `"read"`) is the author's declaration of intent, and drives the manifest's `hitlRequired` array (the deduplicated set of non-`read` effects, emitted in the corpus's fixed capability order — `write` before `delete`, the order used by all 23 Nimbus manifests declaring both and by none in reverse). It is deliberately **not** derived from `method` — in the Nimbus corpus a POST is not necessarily a write: `dagster` POSTs GraphQL *queries* and `ramp` POSTs to *exchange an OAuth token*. A REST GET may not carry a write or delete effect (a hard validation error); a write or delete effect may pair with any non-GET method, including `DELETE` with `effect: "write"` — deleting a webhook subscription is not destructive to user data, and `effect` is the author's judgement rather than something read off the verb.
 - **`body`** (`Record<string, string>`, arg name → API field name) is optional even on a write tool. **By default the body is every arg the URL does not already carry** — that is, every arg not referenced in the tool's `path` *and* not named by a `query` entry, since either one puts the value on the wire already and mirroring it into the body would send it twice. `PATCH /items/${arg.id}` with args `{id, title}` sends `{title}`; a `DELETE` whose only arg is its path id, or is its one `query` entry, sends no body at all. An explicit `body` mapping overrides the default entirely, and is respected verbatim even where it names a path or `query` arg — doing that is a deliberate author choice, so neither exclusion applies to it.
-- **A request with no body still carries `Content-Type: application/json`.** The hand-rolled write helper (`renderWriteHelper` in `src/emit/server/fetch-helper.ts`, emitted as `<fetchHelper.local>Send`) sets that header on every call, and omits only the `body` itself — so the bodyless `DELETE` above is sent with the header and nothing to describe. rest-kit writes do not go through that helper at all: the registrar callback emits only `{ method }` or `{ method, body }`, and the rest-kit fetch helper sets `Authorization` plus the spec's `inlineHeaders` and no `Content-Type`.
+- **Whether a request with no body carries `Content-Type: application/json` depends on the helper.** The hand-written write helper (`renderWriteHelper` in `src/emit/server/fetch-helper.ts`, emitted as `<fetchHelper.local>Send`, and the only one on the standalone target) sets that header on every call and omits only the `body` itself — so the bodyless `DELETE` above is sent with the header and nothing to describe. The servers target's shared JSON sender (see *The servers target's fetch helpers* below) sends neither. rest-kit writes do not go through that helper at all: the registrar callback emits only `{ method }` or `{ method, body }`, and the rest-kit fetch helper sets `Authorization` plus the spec's `inlineHeaders` and no `Content-Type`.
 - **`impl: "get"` is a deprecated alias for `"rest"`**, so specs written before `method` existed still parse; it is normalised at parse time.
 
 **An unset optional boolean renders `false` in the URL but is omitted from a JSON body.** This looks like an inconsistency and is deliberate, so it is pinned by tests rather than left to be "fixed" later. It is reachable only when a spec gives an explicit `body` mapping re-including an arg the path already references. A query string carries text and the corpus decided what that text is — `newrelic` emits `p.only_open === true ? "true" : "false"`, and changing it drops a byte-exact fixture. A JSON body carries types, and every API distinguishes a `false` the caller asserted from a key the caller never sent; emitting `false` for an unset optional would fabricate an assertion the author never made, and would be wrong exactly where the server's own default is `true`.
@@ -316,6 +316,43 @@ Two things worth knowing about `read-only-kit`:
 
 - **The name is a bootstrap convention, not a restriction.** It does not prevent a connector from declaring write tools, and nine corpus connectors use it while declaring `hitlRequired: ["write"]`. Generated READMEs say so explicitly, because the name invites the opposite assumption. What a connector may actually do is what its `nimbus.extension.json` declares.
 - **Standalone packages inline the helper.** `runReadOnlyMcpConnector` imports `@modelcontextprotocol/sdk` directly and so cannot move into `@nimbus-dev/sdk`, whose zero runtime dependencies are load-bearing. The monorepo target imports it from `../../shared/`; the standalone target emits an equivalent local definition, and the call site is byte-identical either way.
+
+## The servers target's fetch helpers: the shared JSON client and `handWritten`
+
+On the servers target a `hand-rolled` or `read-only-kit` connector fetches through
+nimbus-mcp-servers' `shared/env-json-api.ts`, the way the live connectors there do: the read helper
+is `const <local> = createJsonGetter({ base, label, headers })`, the write helper
+`const <local>Send = createJsonSender({ … })`, and a connector with both declares one
+`const apiConfig: JsonApiConfig` the two share. A write call passes the method first and the body as
+an object, `<local>Send("POST", path, { title: p.title })`, because the sender stringifies it. The
+config's `label` is `serviceLabel`; its `base` is `baseConst` when there is one, the env accessor
+itself when `base` is exactly `${env.X}`, the string when it is static, and otherwise an arrow over
+the accessors, `` () => `https://${siteHost()}` ``, so the env is read per request as it was before.
+`headers` is the env accessor by reference, or an arrow returning `inlineHeaders`.
+
+**Four things keep the hand-written `fetch` helpers** (`usesJsonApiKit` in `src/spec.ts`), because
+the shared client cannot carry them:
+
+- a `query` entry on any tool or `pathWhen` guard — the query branch builds an absolute URL, and the
+  shared client always prefixes its base;
+- `normalizeLeadingSlash` or `jsonFallbackRaw`, which change the helper's own body;
+- a `client-credentials` headers accessor, which is async, and a `HeaderFactory` is not;
+- `fetchHelper.handWritten: true`, which asks for them outright.
+
+**`handWritten` is how a connector generated by 0.16.0 or earlier keeps its bytes.** Every
+servers-target connector was written with the hand-written helpers until then, and the deriver
+records `handWritten: true` when it reads them from a spec that would otherwise select the shared
+client, so `--from-connector` regenerates an old connector as it was. `rest-kit` refuses it (its
+registrar has no hand-written helper), and the standalone target ignores it: the SDK has no shared
+JSON client, so standalone always writes the hand-written helpers.
+
+**The two forms behave differently**, which is why moving between them is a breaking change for a
+connector, not a reformat. Read from the shared module's own source, for the write helper: a
+non-2xx error reads `<label> <METHOD> <path> <status>: <snippet>` rather than
+`<label> <status>: <snippet>`; a response that is empty or not JSON returns `{}` rather than `null`;
+a redirect is refused rather than followed; and a request with no body carries no `Content-Type`. The
+read helper keeps its error message, and follows a redirect only to the same origin (or the same
+host's `https`), at most three hops.
 
 ## Search tools: `impl: "search"`, `rows`, `maxLimit` and `filter`
 

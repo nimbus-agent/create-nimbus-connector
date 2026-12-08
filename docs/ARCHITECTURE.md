@@ -110,7 +110,7 @@ server/index.ts         imports, wiring, glue, assembly
 server/bootstrap.ts     the servers target's src/server.ts and the register<Title>Tools wrapper
 server/consent.ts       the write-tool registrar and the write-safety declarations
 server/env.ts           credential accessors, the auth modes
-server/fetch-helper.ts  the read and write helpers
+server/fetch-helper.ts  the read and write helpers: hand-written, or (servers target) the shared JSON client
 server/args.ts          zod argument schemas
 server/path-template.ts renderPath — the DSL's renderer (the parser is in src/spec.ts)
 server/query.ts         conditional query-string parameters (query + omitWhen)

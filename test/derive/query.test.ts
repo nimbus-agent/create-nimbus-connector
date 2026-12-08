@@ -117,7 +117,14 @@ const HAND_SPEC = {
   syncInterval: 600,
   minNimbusVersion: "0.2.0",
   env: [{ vars: ["ZZQUERYHAND_TOKEN"], local: "headers", auth: "bearer" }],
-  fetchHelper: { local: "zzGet", base: "https://api.zzqueryhand.test", headers: "headers" },
+  // `handWritten`: the passthrough-line checks below need the hand-written read helper even when the
+  // spec is cut down to its one plain tool, which would otherwise fetch through the shared client.
+  fetchHelper: {
+    local: "zzGet",
+    base: "https://api.zzqueryhand.test",
+    headers: "headers",
+    handWritten: true,
+  },
   tools: [
     { ...SPEC.tools[0]!, name: "zzqueryhand_list" },
     { name: "zzqueryhand_ping", description: "Ping.", path: "/v1/ping" },

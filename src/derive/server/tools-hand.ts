@@ -170,6 +170,8 @@ type ToolShape = {
   cli?: CliEvidence;
   /** Per `pathWhen` guard: the prefix its query path still carries — see `ConditionalPath`. */
   guardPrefixes?: (BasePrefix | undefined)[];
+  /** A write tool's call order — see `SendForm`. */
+  sendForm?: SendForm;
 };
 
 /** `handlerStyle` omitted lets ConnectorSpecSchema's `.default("concise")` apply. `staticPathStyles`/
@@ -194,6 +196,8 @@ export type ToolsResult = {
   guardPrefixes?: readonly ((BasePrefix | undefined)[] | undefined)[];
   /** Every `cli` tool's evidence, in tool order — see `CliEvidence`. */
   cliEvidence?: readonly CliEvidence[];
+  /** Every write call's form, deduplicated; absent when no tool calls the write helper. */
+  sendForms?: readonly SendForm[];
 };
 
 /** What one `cli` tool says about the connector's `cli` block — see `ToolShape.cli`. */
@@ -370,6 +374,15 @@ function recognizeWriteShape(
 
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
+/**
+ * Which write helper a write call is written for: the hand-written `<local>Send(path, "METHOD",
+ * JSON.stringify(body))`, or the shared JSON sender's `<local>Send("METHOD", path, body)` (src/emit/
+ * server/fetch-helper.ts's `renderJsonApiHelpers`). Both typecheck against either helper — the two
+ * leading arguments are strings — so the assembly holds every call to the helper form the module
+ * declares rather than trusting the order alone.
+ */
+export type SendForm = "legacy" | "json-api";
+
 type FetchCall = {
   path: AstNode;
   method?: "POST" | "PUT" | "PATCH" | "DELETE";
@@ -381,6 +394,8 @@ type FetchCall = {
    * which exist yet at this point.
    */
   bodyNode?: AstNode;
+  /** Set exactly when `method` is: the write helper's argument order — see `SendForm`. */
+  sendForm?: SendForm;
 };
 
 /**
@@ -399,13 +414,21 @@ function fetchCall(call: AstNode, helperLocal: string): FetchCall | undefined {
     return args.length === 1 && args[0] !== undefined ? { path: args[0] } : undefined;
   }
   if (isIdent(callee, `${helperLocal}Send`)) {
-    if (args.length !== 3 || args[0] === undefined || args[2] === undefined) return undefined;
-    const method = stringLit(args[1]);
+    if (args.length !== 3 || args[0] === undefined || args[1] === undefined) return undefined;
+    if (args[2] === undefined) return undefined;
+    // The shared sender takes the method first; no path the emitter writes is a method name.
+    const first = stringLit(args[0]);
+    const sendForm: SendForm =
+      first !== undefined && WRITE_METHODS.has(first) ? "json-api" : "legacy";
+    const [pathNode, methodNode] =
+      sendForm === "json-api" ? [args[1], args[0]] : [args[0], args[1]];
+    const method = stringLit(methodNode);
     if (method === undefined || !WRITE_METHODS.has(method)) return undefined;
     return {
-      path: args[0],
+      path: pathNode,
       method: method as "POST" | "PUT" | "PATCH" | "DELETE",
       bodyNode: args[2],
+      sendForm,
     };
   }
   return undefined;
@@ -430,9 +453,11 @@ function fetchCall(call: AstNode, helperLocal: string): FetchCall | undefined {
 function readBody(
   bodyNode: AstNode | undefined,
   tool: BodyTool,
+  sendForm: SendForm | undefined,
 ): { body?: Record<string, string> } | undefined {
   if (bodyNode === undefined) return tool.method === "GET" ? {} : undefined;
-  return recognizeBodyExpr(bodyNode, tool, true);
+  // The shared sender stringifies the body itself, so its call passes the object bare.
+  return recognizeBodyExpr(bodyNode, tool, true, sendForm === "json-api" ? "value" : "string");
 }
 
 function awaitedCall(node: AstNode | undefined): AstNode | undefined {
@@ -484,6 +509,7 @@ export function pathFromJsonResult(
       staticStyle?: StaticPathStyle;
       method?: "POST" | "PUT" | "PATCH" | "DELETE";
       bodyNode?: AstNode;
+      sendForm?: SendForm;
     }
   | undefined {
   const fetched = fetchFromJsonResult(node, helperLocal);
@@ -495,6 +521,7 @@ export function pathFromJsonResult(
     ...(recognized.staticStyle === undefined ? {} : { staticStyle: recognized.staticStyle }),
     ...(fetched.method === undefined ? {} : { method: fetched.method }),
     ...(fetched.bodyNode === undefined ? {} : { bodyNode: fetched.bodyNode }),
+    ...(fetched.sendForm === undefined ? {} : { sendForm: fetched.sendForm }),
   };
 }
 
@@ -542,12 +569,11 @@ function recognizeQueryTool(
   // src/derive/index.ts, takes it off later) — harmless for the default body's exclusion set,
   // which reads only the path's ARG placeholders, and `defaultBodyArgs` refuses rather than
   // throws on a prefix that will not parse.
-  const readBodyResult = readBody(fetched.bodyNode, {
-    args: queryArgs,
-    path: query.path,
-    query: query.query,
-    method: fetched.method ?? "GET",
-  });
+  const readBodyResult = readBody(
+    fetched.bodyNode,
+    { args: queryArgs, path: query.path, query: query.query, method: fetched.method ?? "GET" },
+    fetched.sendForm,
+  );
   if (readBodyResult === undefined) return undefined;
 
   return {
@@ -565,6 +591,7 @@ function recognizeQueryTool(
     votesHandlerStyle: false,
     schemaShape: preamble.schemaShape,
     basePrefix: query.basePrefix,
+    ...(fetched.sendForm === undefined ? {} : { sendForm: fetched.sendForm }),
   };
 }
 
@@ -660,14 +687,14 @@ function recognizeOne(parts: RegCallParts, helperLocal: string): ToolShape | und
   if (!arrow.isBlock) {
     const recovered = pathFromJsonResult(arrow.body, new Map(), helperLocal);
     if (recovered === undefined) return undefined;
-    const { staticStyle, bodyNode, ...pathFields } = recovered;
+    const { staticStyle, bodyNode, sendForm, ...pathFields } = recovered;
     // No hoists exist in this form at all, so no body field can reference one — and the emitter
     // agrees: a body that reads a hoisted const adds it to `used`, which forces the block form.
-    const body = readBody(bodyNode, {
-      args: argsResult.args,
-      path: pathFields.path,
-      method: pathFields.method ?? "GET",
-    });
+    const body = readBody(
+      bodyNode,
+      { args: argsResult.args, path: pathFields.path, method: pathFields.method ?? "GET" },
+      sendForm,
+    );
     if (body === undefined) return undefined;
     return {
       fields: { name, description, args: argsResult.args, ...pathFields, ...body },
@@ -676,6 +703,7 @@ function recognizeOne(parts: RegCallParts, helperLocal: string): ToolShape | und
       votesHandlerStyle: true,
       staticStyle,
       schemaShape,
+      ...(sendForm === undefined ? {} : { sendForm }),
     };
   }
 
@@ -708,7 +736,7 @@ function recognizeOne(parts: RegCallParts, helperLocal: string): ToolShape | und
 
   const recovered = pathFromJsonResult(block.returned, block.locals, helperLocal);
   if (recovered === undefined) return undefined;
-  const { staticStyle, bodyNode, ...pathFields } = recovered;
+  const { staticStyle, bodyNode, sendForm, ...pathFields } = recovered;
 
   // Gap A / Gap B: renderZodSchema never encodes `local` or `default` in the schema text
   // itself (recognizeArgs, above, cannot see either), so both are only visible at the hoist
@@ -718,11 +746,11 @@ function recognizeOne(parts: RegCallParts, helperLocal: string): ToolShape | und
 
   // After the merge, deliberately: two of `fieldValue`'s three cases turn on an arg's `default`
   // and `local`, neither of which the schema text carries.
-  const body = readBody(bodyNode, {
-    args: mergedArgs,
-    path: pathFields.path,
-    method: pathFields.method ?? "GET",
-  });
+  const body = readBody(
+    bodyNode,
+    { args: mergedArgs, path: pathFields.path, method: pathFields.method ?? "GET" },
+    sendForm,
+  );
   if (body === undefined) return undefined;
 
   return {
@@ -732,6 +760,7 @@ function recognizeOne(parts: RegCallParts, helperLocal: string): ToolShape | und
     votesHandlerStyle: true,
     staticStyle,
     schemaShape,
+    ...(sendForm === undefined ? {} : { sendForm }),
   };
 }
 
@@ -904,6 +933,13 @@ export function recognizeTools(
     ...(hasBlockWithoutHoists ? { handlerStyle: "block" as const } : {}),
     ...(shapes.some((s) => s.cli !== undefined)
       ? { cliEvidence: shapes.flatMap((s) => (s.cli === undefined ? [] : [s.cli])) }
+      : {}),
+    ...(shapes.some((s) => s.sendForm !== undefined)
+      ? {
+          sendForms: [
+            ...new Set(shapes.flatMap((s) => (s.sendForm === undefined ? [] : [s.sendForm]))),
+          ],
+        }
       : {}),
   };
 }

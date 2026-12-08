@@ -1005,7 +1005,14 @@ const ZZ_BOTH_SPEC = {
   serviceLabel: "ZZ Both",
   style: "hand-rolled",
   env: [{ vars: ["ZZBOTH_TOKEN"], local: "headers", auth: "bearer" }],
-  fetchHelper: { local: "zzGet", base: "https://api.zzboth.test", headers: "headers" },
+  // The hand-written helpers this file reads (`handWritten`): on the servers target a spec like this
+  // one otherwise fetches through the shared JSON client — see json-api.test.ts.
+  fetchHelper: {
+    local: "zzGet",
+    base: "https://api.zzboth.test",
+    headers: "headers",
+    handWritten: true,
+  },
   tools: [
     { name: "zzboth_item_list", description: "List items.", path: "/v1/items", args: {} },
     {

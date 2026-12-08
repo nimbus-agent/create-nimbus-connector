@@ -184,6 +184,13 @@ function fieldName(key: AstNode): string | undefined {
   return quoted;
 }
 
+/**
+ * How `renderBodyExpr` wrapped the object: `JSON.stringify(...)` for a helper that sends a string,
+ * bare for the shared JSON sender, which stringifies it itself. The caller knows which from the
+ * call the body was passed to, and a body in the other form is refused.
+ */
+export type BodyForm = "string" | "value";
+
 /** One observed body field: the API name it fills, and the spec arg it reads. */
 type BodyPair = { readonly field: string; readonly arg: string };
 
@@ -194,10 +201,19 @@ type BodyPair = { readonly field: string; readonly arg: string };
  * undefined for an empty pair list and the call site writes the literal `undefined` third argument
  * instead, so `JSON.stringify({})` is a shape it never writes.
  */
-function bodyPairs(node: AstNode, tool: BodyTool, hoistsInScope: boolean): BodyPair[] | undefined {
-  const args = methodCallTo(node, "JSON", "stringify", 1);
-  if (args?.length !== 1) return undefined;
-  const properties = objectExpressionProperties(args[0]);
+function bodyPairs(
+  node: AstNode,
+  tool: BodyTool,
+  hoistsInScope: boolean,
+  form: BodyForm,
+): BodyPair[] | undefined {
+  let object: AstNode | undefined = node;
+  if (form === "string") {
+    const args = methodCallTo(node, "JSON", "stringify", 1);
+    if (args?.length !== 1) return undefined;
+    object = args[0];
+  }
+  const properties = objectExpressionProperties(object);
   if (properties === undefined || properties.length === 0) return undefined;
 
   const out: BodyPair[] = [];
@@ -237,6 +253,7 @@ export function recognizeBodyExpr(
   node: AstNode,
   tool: BodyTool,
   hoistsInScope: boolean,
+  form: BodyForm = "string",
 ): { body?: Record<string, string> } | undefined {
   // Mirrors renderBodyExpr's own first line. Unreachable through tools-hand.ts — a GET routes
   // through the read helper, whose call has no body argument to read — but stated here rather
@@ -255,7 +272,7 @@ export function recognizeBodyExpr(
     return expected.length === 0 ? {} : { body: {} };
   }
 
-  const pairs = bodyPairs(node, tool, hoistsInScope);
+  const pairs = bodyPairs(node, tool, hoistsInScope, form);
   if (pairs === undefined) return undefined;
 
   const isDefault =

@@ -2153,6 +2153,12 @@ export const FetchHelperSchema = z
     normalizeLeadingSlash: z.boolean().default(false),
     jsonFallbackRaw: z.boolean().default(false),
     /**
+     * Keep the hand-written `fetch` helpers on the servers target, where a spec otherwise fetches
+     * through nimbus-mcp-servers' shared JSON client (`usesJsonApiKit`). The way to keep the
+     * bytes a connector generated before 0.17.0 had; the standalone target always writes them.
+     */
+    handWritten: z.boolean().default(false),
+    /**
      * How a fully-static path renders in a fetch-helper call. A per-connector convention:
      * 17 corpus connectors quote it, 8 use a backtick template literal, none mix.
      */
@@ -2419,10 +2425,11 @@ export const ConnectorSpecSchema = z
       s.fetchHelper === undefined ||
       (s.fetchHelper.headers === undefined &&
         s.fetchHelper.normalizeLeadingSlash === false &&
-        s.fetchHelper.jsonFallbackRaw === false),
+        s.fetchHelper.jsonFallbackRaw === false &&
+        s.fetchHelper.handWritten === false),
     {
       message:
-        'fetchHelper.headers, .normalizeLeadingSlash and .jsonFallbackRaw apply only to style "hand-rolled" — the rest-kit helper ignores them',
+        'fetchHelper.headers, .normalizeLeadingSlash, .jsonFallbackRaw and .handWritten apply only to style "hand-rolled" — the rest-kit helper ignores them',
     },
   )
   .refine(
@@ -2640,6 +2647,38 @@ export function emitsReadHelper(spec: ConnectorSpec, consent = false): boolean {
  */
 export function emitsWriteHelper(spec: ConnectorSpec): boolean {
   return spec.style !== "rest-kit" && spec.tools.some((t) => t.method !== "GET");
+}
+
+/**
+ * Whether the servers target's fetch helpers are the target's shared JSON client —
+ * `createJsonGetter` / `createJsonSender` from nimbus-mcp-servers' `shared/env-json-api.ts`, the
+ * module its own connectors fetch through — rather than the hand-written `fetch` helpers this
+ * generator used to write, which are the very shape that module replaced. The standalone target
+ * never does: the SDK ships no such module.
+ *
+ * The shared client takes the base, a service label and a synchronous header factory, prepends the
+ * base to every path and throws on a non-2xx. So a spec keeps the hand-written helpers when it asks
+ * for something that contract cannot carry:
+ * - `normalizeLeadingSlash` or `jsonFallbackRaw`, which change the helper's own body;
+ * - a `query` tool (its own or a `pathWhen` guard's), whose handler builds an ABSOLUTE URL the
+ *   shared client would prefix with the base a second time;
+ * - a `client-credentials` header accessor, which is `async` and so is not a header factory.
+ *
+ * And `handWritten`, which asks for the hand-written helpers outright.
+ *
+ * In `src/spec.ts` rather than the emitter so the deriver can hold a recognized helper to the same
+ * question without importing an emitter.
+ */
+export function usesJsonApiKit(spec: ConnectorSpec): boolean {
+  const fh = spec.fetchHelper;
+  if (fh === undefined || spec.style === "rest-kit" || fh.handWritten === true) return false;
+  if (fh.normalizeLeadingSlash === true || fh.jsonFallbackRaw === true) return false;
+  const query = spec.tools.some(
+    (t) => t.query !== undefined || (t.pathWhen ?? []).some((g) => g.query !== undefined),
+  );
+  if (query) return false;
+  const headers = spec.env.find((e) => e.local === fh.headers);
+  return headers?.auth !== "client-credentials";
 }
 
 /**

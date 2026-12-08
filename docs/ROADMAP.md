@@ -1152,6 +1152,12 @@ per-shape matrix and the probes behind these.
   `<ID>_TOOL_NAMES` (5), and a tail of other shared or local modules. A blocker is the *first* one
   only, so clearing one reveals the next rather than deriving the connector.
 
+  **The env-json-api count did not move when the generator began writing that module's JSON client
+  (0.17.0).** Re-measured on the same tree afterwards: 0 of 100, the same histogram. 35 of the 36 also
+  import its env accessors — `envAuthHeaders` (27), `requiredEnv` (14), `requiredBaseUrl` or
+  `optionalBaseUrl` (12), `optionalEnv` (3) — which the generator does not write yet, and the import
+  is refused whole.
+
   **Two bootstrap forms are read as case 2**, the divergence recorded here as the rule requires: a
   block-bodied read-only callback holding only the register call, `(reg) => { registerX(reg); }`,
   and a renamed server binding, `const { server: mcp, start } = …` passed to the register call. Each

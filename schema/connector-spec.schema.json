@@ -229,6 +229,10 @@
           "default": false,
           "type": "boolean"
         },
+        "handWritten": {
+          "default": false,
+          "type": "boolean"
+        },
         "staticPathStyle": {
           "default": "quoted",
           "type": "string",
