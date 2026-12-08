@@ -2852,6 +2852,21 @@ describe("cli tools — impl: cli, the cli block, command, flags and preState.co
     ).toThrow(/"preState.command" must read the scope it captures/);
   });
 
+  it("refuses a map on the flag that carries a cli write's scope target", () => {
+    expect(() =>
+      parseSpec(
+        writeWith("zzcliwrite_restart", (t) => ({
+          ...t,
+          args: { ...(t["args"] as object), project: { type: "string", values: ["a", "b"] } },
+          flags: [
+            { name: "--project", arg: "project", map: { a: "b", b: "a" } },
+            { name: "--zone", arg: "zone", omitWhen: "absent" },
+          ],
+        })),
+      ),
+    ).toThrow(/maps "scopeTarget.arg" "project"/);
+  });
+
   it("refuses projectArgs beside a cli write, which it would point at the configured project", () => {
     const s = base("zzcliwrite");
     expect(() =>
@@ -2874,15 +2889,18 @@ describe("cli tools — impl: cli, the cli block, command, flags and preState.co
 
   it("holds a cli arg's default to what the guard and the bounds demand of a caller", () => {
     const withArg = (arg: Record<string, unknown>) =>
-      withListTool((t) => ({ ...t, args: { ...(t["args"] as object), prefix: arg } }));
-    for (const bad of [
-      { type: "string", optional: true, default: "--help" },
-      { type: "string", optional: true, default: "" },
-    ]) {
-      expect(() => parseSpec(withArg(bad))).toThrow(
-        /reaches the command without passing its schema/,
+      withListTool((t) => ({ ...t, args: { ...(t["args"] as object), region: arg } }));
+    for (const d of ["--help", "", "file:///etc/passwd", "@secrets", "a\u0007b", "x=@y"]) {
+      expect(() => parseSpec(withArg({ type: "string", optional: true, default: d }))).toThrow(
+        /reaches the command without passing the argument guard/,
       );
     }
+    expect(() =>
+      parseSpec(withArg({ type: "string", optional: true, max: 3, default: "abcd" })),
+    ).toThrow(/within its "min"\/"max" length/);
+    expect(() =>
+      parseSpec(withArg({ type: "string", optional: true, default: "us-east1-b" })),
+    ).not.toThrow();
     const pageSize = (d: number) =>
       withListTool((t) => ({
         ...t,
@@ -2893,6 +2911,9 @@ describe("cli tools — impl: cli, the cli block, command, flags and preState.co
       }));
     expect(() => parseSpec(pageSize(0))).toThrow(/reaches the command without passing its schema/);
     expect(() => parseSpec(pageSize(500))).toThrow(
+      /reaches the command without passing its schema/,
+    );
+    expect(() => parseSpec(pageSize(1.5))).toThrow(
       /reaches the command without passing its schema/,
     );
     expect(() => parseSpec(pageSize(25))).not.toThrow();

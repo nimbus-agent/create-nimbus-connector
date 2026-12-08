@@ -1332,6 +1332,17 @@ function checkCliScope(
   const names = (words: readonly string[] | undefined): boolean =>
     (words ?? []).some((w) => cliArgRef(w) === arg);
   const sent = names(t.command) || (t.flags ?? []).some((f) => f.arg === arg && !f.omitWhen);
+  // A map sends a different value from the one `scopeTargetOf` approves.
+  for (const [i, f] of (t.flags ?? []).entries()) {
+    if (f.arg === arg && f.map !== undefined) {
+      add({
+        path: ["flags", i, "map"],
+        message:
+          `flag ${JSON.stringify(f.name)} maps "scopeTarget.arg" ${JSON.stringify(arg)}, so the ` +
+          "command would act on a different value from the one the consent check approved",
+      });
+    }
+  }
   if (!sent) {
     add({
       path: ["scopeTarget", "arg"],
@@ -1397,6 +1408,9 @@ function checkCommand(
   }
 }
 
+/** A string default a `cli` arg may declare: one every CLI's argument guard accepts. */
+const PLAIN_CLI_WORD = /^[A-Za-z0-9_.][A-Za-z0-9_.-]*$/;
+
 /**
  * The argument rules of a `cli` tool. Every string argument is emitted through the connector's
  * `argGuard` schema, which refuses a leading `-`; these close the two ways around it a spec
@@ -1406,19 +1420,38 @@ function checkCommand(
 function checkCliArg(name: string, arg: z.infer<typeof ArgSchema>, add: AddQueryIssue): void {
   // A default is substituted after the schema has run, so the guard never sees it: it is held
   // here to what the guard and the bounds would have demanded of a caller's value.
-  if (arg.default !== undefined) {
-    const word = String(arg.default);
+  //
+  // A plain string's guard is a nimbus-mcp-servers schema whose rules differ by CLI (`file://` for
+  // aws, a leading `@` for az, control characters for all), and they live there. So a string
+  // default is held to a plain-word alphabet every guard accepts by construction — letters,
+  // digits, `.`, `_` and a `-` that does not lead — and to its own length bounds. An enum default
+  // is already one of `values`, each checked below.
+  if (typeof arg.default === "string" && arg.values === undefined) {
+    const d = arg.default;
     const outOfBounds =
-      typeof arg.default === "number" &&
-      ((arg.min !== undefined && arg.default < arg.min) ||
-        (arg.max !== undefined && arg.default > arg.max));
-    if (word.startsWith("-") || word === "" || outOfBounds) {
+      (arg.min !== undefined && d.length < arg.min) || (arg.max !== undefined && d.length > arg.max);
+    if (!PLAIN_CLI_WORD.test(d) || outOfBounds) {
       add({
         path: ["args", name, "default"],
         message:
-          `arg ${JSON.stringify(name)}'s default ${JSON.stringify(arg.default)} reaches the ` +
-          "command without passing its schema — it must be non-empty, must not begin with " +
-          '"-", and must sit within "min"/"max"',
+          `arg ${JSON.stringify(name)}'s default ${JSON.stringify(d)} reaches the command without ` +
+          "passing the argument guard, so it must be a plain word (letters, digits, \".\", \"_\" " +
+          'and a "-" that does not lead) within its "min"/"max" length',
+      });
+    }
+  }
+  if (typeof arg.default === "number") {
+    const d = arg.default;
+    const outOfBounds =
+      (arg.min !== undefined && d < arg.min) ||
+      (arg.max !== undefined && d > arg.max) ||
+      (arg.int === true && !Number.isInteger(d));
+    if (String(d).startsWith("-") || outOfBounds) {
+      add({
+        path: ["args", name, "default"],
+        message:
+          `arg ${JSON.stringify(name)}'s default ${d} reaches the command without passing its ` +
+          'schema — it must satisfy "min", "max" and "int" as a caller\'s value would',
       });
     }
   }

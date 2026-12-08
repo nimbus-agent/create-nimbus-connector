@@ -308,7 +308,7 @@ export function recognizeCliHandler(
   if (arrow.params.length === 1 && !isIdent(arrow.params[0], PARAM)) return undefined;
   const statements = blockBody(arrow.body);
   if (statements === undefined) return undefined;
-  const section = splitHoists(statements);
+  const section = splitHoists(statements, PARAM);
   const tailLength = write ? 2 : 1;
   if (section.rest.length < 1 + tailLength) return undefined;
 

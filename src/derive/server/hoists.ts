@@ -65,8 +65,11 @@ export type HoistMeta = { local: string; default?: HoistDefault };
  * shape and the same gap, just unnoticed until the computed-member sweep that added
  * server/index.ts's isConnect guard.
  */
-function memberArgName(node: AstNode | undefined): string | undefined {
-  if (identName(memberObject(node)) === undefined) return undefined;
+function memberArgName(node: AstNode | undefined, param?: string): string | undefined {
+  const receiver = identName(memberObject(node));
+  // `param`, when given, pins the receiver: a `cli` handler's hoist reads `p.<arg>`, and nothing
+  // else — `String.length ?? 0` would otherwise read as a hoist of an arg named `length`.
+  if (receiver === undefined || (param !== undefined && receiver !== param)) return undefined;
   return memberName(node);
 }
 
@@ -79,7 +82,7 @@ function memberArgName(node: AstNode | undefined): string | undefined {
  * (consequent !== "true") and is correctly refused rather than partially matched — see the
  * module-level warning about over-claiming that these recognizers exist to avoid.
  */
-function booleanHoistArg(init: AstNode): string | undefined {
+function booleanHoistArg(init: AstNode, param?: string): string | undefined {
   const c = conditional(init);
   if (c === undefined) return undefined;
   if (stringLit(c.consequent) !== "true" || stringLit(c.alternate) !== "false") return undefined;
@@ -88,7 +91,7 @@ function booleanHoistArg(init: AstNode): string | undefined {
   if (test?.operator !== "===" || boolLit(test.right) !== true) {
     return undefined;
   }
-  return memberArgName(test.left);
+  return memberArgName(test.left, param);
 }
 
 /**
@@ -127,10 +130,13 @@ export function hoistDefaultLiteral(node: AstNode): HoistDefault | undefined {
  * recovered here too (Gap B): it is only ever visible at this statement — `renderZodSchema`
  * never encodes `a.default` in the schema text — so an arg's default is otherwise unrecoverable.
  */
-function defaultHoistArg(init: AstNode): { arg: string; default: HoistDefault } | undefined {
+function defaultHoistArg(
+  init: AstNode,
+  param?: string,
+): { arg: string; default: HoistDefault } | undefined {
   const l = logical(init);
   if (l?.operator !== "??") return undefined;
-  const arg = memberArgName(l.left);
+  const arg = memberArgName(l.left, param);
   if (arg === undefined) return undefined;
   const value = hoistDefaultLiteral(l.right);
   if (value === undefined) return undefined;
@@ -158,15 +164,16 @@ function defaultHoistArg(init: AstNode): { arg: string; default: HoistDefault } 
  */
 function hoistedLocal(
   statement: AstNode,
+  param?: string,
 ): { local: string; pathLocal: PathLocal; default?: HoistDefault } | undefined {
   const decl = constDecl(statement);
   if (decl?.init === undefined) return undefined;
   const local = decl.name;
 
-  const boolArg = booleanHoistArg(decl.init);
+  const boolArg = booleanHoistArg(decl.init, param);
   if (boolArg !== undefined) return { local, pathLocal: { arg: boolArg, bool: true } };
 
-  const defaultHoist = defaultHoistArg(decl.init);
+  const defaultHoist = defaultHoistArg(decl.init, param);
   if (defaultHoist !== undefined) {
     return {
       local,
@@ -192,12 +199,12 @@ export type HoistSection = {
   readonly rest: readonly AstNode[];
 };
 
-export function splitHoists(statements: readonly AstNode[]): HoistSection {
+export function splitHoists(statements: readonly AstNode[], param?: string): HoistSection {
   const locals = new Map<string, PathLocal>();
   const hoistMeta = new Map<string, HoistMeta>();
   let i = 0;
   for (; i < statements.length; i++) {
-    const hoist = hoistedLocal(statements[i]!);
+    const hoist = hoistedLocal(statements[i]!, param);
     if (hoist === undefined) break;
     locals.set(hoist.local, hoist.pathLocal);
     hoistMeta.set(hoist.pathLocal.arg, { local: hoist.local, default: hoist.default });

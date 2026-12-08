@@ -355,6 +355,32 @@ describe("cli reads that regenerate differently are refused", () => {
     expect(guard.ok).toBe(false);
   });
 
+  it("reads a hoisted local only from the handler's own parameter", () => {
+    const raw = fixture("zzcliwrite");
+    const tools = (raw["tools"] as Record<string, unknown>[]).map((t) =>
+      t["name"] !== "zzcliwrite_restart"
+        ? t
+        : {
+            ...t,
+            args: {
+              ...(t["args"] as object),
+              zone: { type: "string", optional: true, default: "us-east1-b" },
+            },
+            flags: [
+              { name: "--project", arg: "project" },
+              { name: "--zone", arg: "zone" },
+            ],
+          },
+    );
+    const spec = { ...raw, tools };
+    roundTrips(spec);
+    const d = derive(
+      spec,
+      swap('const zone = p.zone ?? "us-east1-b";', 'const zone = String.zone ?? "us-east1-b";'),
+    );
+    expect(d.ok).toBe(false);
+  });
+
   it("refuses a literal word spelled like an argument reference, in an argv or a before-state", () => {
     const handler = derive(
       fixture("zzcliwrite"),
