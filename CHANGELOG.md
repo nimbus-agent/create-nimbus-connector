@@ -19,6 +19,13 @@ is written next to the step.
 
 *Nothing pending.*
 
+## [0.16.0](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.15.0...create-nimbus-connector-v0.16.0) (2026-12-08)
+
+
+### Features
+
+* generate CLI-backed connectors (impl: "cli") ([#151](https://github.com/nimbus-agent/create-nimbus-connector/issues/151)) ([b552fcb](https://github.com/nimbus-agent/create-nimbus-connector/commit/b552fcb80db95e8d4da6d9896deab80c2bad21d6))
+
 ## [0.15.0](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.14.0...create-nimbus-connector-v0.15.0) (2026-12-07)
 
 
