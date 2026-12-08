@@ -1551,7 +1551,7 @@ export function recognizeRestFetchHelper(
 // hand-written read helper can carry (`normalizeLeadingSlash`, `jsonFallbackRaw`) — which
 // `usesJsonApiKit` refuses for this form, so they are not lost from it. Whether the spec it derives
 // selects this form at all is the assembly's question (src/derive/index.ts), asked of the whole
-// spec, since a query tool or a client-credentials accessor anywhere in the module rules it out.
+// spec, since a client-credentials accessor anywhere in the module rules it out.
 // ---------------------------------------------------------------------------
 
 const ENV_JSON_API = "../../../shared/env-json-api.ts";

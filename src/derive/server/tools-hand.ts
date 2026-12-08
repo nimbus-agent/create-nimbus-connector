@@ -38,6 +38,7 @@ import {
   type BasePrefix,
   PATH_LOCAL,
   type QueryEntry,
+  type QueryTail,
   recognizeQueryBlock,
   recognizeQueryRun,
 } from "./query.ts";
@@ -556,13 +557,23 @@ type RegPreamble = {
  * `staticStyle` is deliberately absent from what this returns — see `QueryBlock`'s docstring for
  * why a query tool carries no evidence of the connector's `staticPathStyle` at all.
  */
+/**
+ * The query run a hand-rolled module writes, decided by its fetch helper: the shared JSON client's
+ * relative `URLSearchParams` run, or the hand-written helpers' absolute `new URL` one. Named by the
+ * module's form rather than tried in turn, so neither run is read in a module whose helper the
+ * emitter would have given the other.
+ */
+function queryTail(form: SendForm | undefined): QueryTail {
+  return form === "json-api" ? "search" : "binds-path";
+}
+
 function recognizeQueryTool(
   body: AstNode,
   helperLocal: string,
   preamble: RegPreamble,
   form?: SendForm,
 ): ToolShape | undefined {
-  const query = recognizeQueryBlock(body, preamble.args, "binds-path");
+  const query = recognizeQueryBlock(body, preamble.args, queryTail(form));
   if (query?.returned === undefined) return undefined;
 
   // The tail's `return` is read by the SAME reader the two non-query forms use, so a non-GET
@@ -649,7 +660,7 @@ function recognizeConditionalTool(
   // it: `renderTool` permits a guard's query only on a GET, and a ladder over the write helper is
   // refused for `plainReadPath`'s reason. The run's hoists are the handler's, above the ladder.
   const readQuery: QueryRunReader = (run) => {
-    const block = recognizeQueryRun(run, preamble.args, "binds-path", section.locals);
+    const block = recognizeQueryRun(run, preamble.args, queryTail(form), section.locals);
     if (block?.returned === undefined) return undefined;
     const fetched = fetchFromJsonResult(block.returned, helperLocal, form);
     if (fetched === undefined || !isIdent(fetched.path, PATH_LOCAL)) return undefined;

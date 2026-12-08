@@ -2660,11 +2660,13 @@ export function emitsWriteHelper(spec: ConnectorSpec): boolean {
  * base to every path and throws on a non-2xx. So a spec keeps the hand-written helpers when it asks
  * for something that contract cannot carry:
  * - `normalizeLeadingSlash` or `jsonFallbackRaw`, which change the helper's own body;
- * - a `query` tool (its own or a `pathWhen` guard's), whose handler builds an ABSOLUTE URL the
- *   shared client would prefix with the base a second time;
  * - a `client-credentials` header accessor, which is `async` and so is not a header factory.
  *
  * And `handWritten`, which asks for the hand-written helpers outright.
+ *
+ * A `query` tool is NOT on that list: under the shared client it builds a relative path with the
+ * query string on the end (`renderSearchRun`, src/emit/server/query.ts) rather than the absolute
+ * `new URL` the hand-written helpers pass through, which the client would prefix a second time.
  *
  * In `src/spec.ts` rather than the emitter so the deriver can hold a recognized helper to the same
  * question without importing an emitter.
@@ -2673,10 +2675,6 @@ export function usesJsonApiKit(spec: ConnectorSpec): boolean {
   const fh = spec.fetchHelper;
   if (fh === undefined || spec.style === "rest-kit" || fh.handWritten === true) return false;
   if (fh.normalizeLeadingSlash === true || fh.jsonFallbackRaw === true) return false;
-  const query = spec.tools.some(
-    (t) => t.query !== undefined || (t.pathWhen ?? []).some((g) => g.query !== undefined),
-  );
-  if (query) return false;
   const headers = spec.env.find((e) => e.local === fh.headers);
   return headers?.auth !== "client-credentials";
 }

@@ -27,6 +27,13 @@ export type RenderContext = {
    * template-vs-JSON-string distinction in a single place.
    */
   readonly prefix?: string;
+  /**
+   * Emitted at the end of the template, after the last segment: the shared JSON client's query
+   * string (`searchSuffix`, src/emit/server/query.ts), which a relative path carries itself
+   * because that client prepends the base to whatever it is handed. Like `prefix`, a non-empty
+   * one forces the template form.
+   */
+  readonly suffix?: string;
 };
 
 function argExpression(seg: { name: string; mode: ArgMode }, ctx: RenderContext): string {
@@ -44,8 +51,9 @@ function argExpression(seg: { name: string; mode: ArgMode }, ctx: RenderContext)
 /** Returns a TS expression: a double-quoted string, or a backticked template literal. */
 export function renderPath(segments: readonly PathSegment[], ctx: RenderContext): string {
   const prefix = ctx.prefix ?? "";
+  const suffix = ctx.suffix ?? "";
   const dynamic = segments.some((s) => s.kind !== "literal");
-  if (!dynamic && prefix === "") {
+  if (!dynamic && prefix === "" && suffix === "") {
     const text = segments.map((s) => (s.kind === "literal" ? s.text : "")).join("");
     if (ctx.staticStyle === "template") {
       return `\`${text.replaceAll("\\", "\\\\").replaceAll("`", "\\`")}\``;
@@ -59,5 +67,5 @@ export function renderPath(segments: readonly PathSegment[], ctx: RenderContext)
       return `\${${argExpression(s, ctx)}}`;
     })
     .join("");
-  return `\`${prefix}${body}\``;
+  return `\`${prefix}${body}${suffix}\``;
 }

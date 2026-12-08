@@ -152,7 +152,7 @@ const ENV_BASE_SPEC = {
     { vars: ["ZZQUERYHAND_URL"], local: "apiRoot", default: "https://api.zzqueryhand.test" },
     { vars: ["ZZQUERYHAND_TOKEN"], local: "headers", auth: "bearer" },
   ],
-  fetchHelper: { local: "zzGet", base: "${env.apiRoot}", headers: "headers" },
+  fetchHelper: { local: "zzGet", base: "${env.apiRoot}", headers: "headers", handWritten: true },
 };
 
 const ENV_PREFIXED_BASE_SPEC = {
@@ -644,6 +644,21 @@ describe("the hand-rolled query branch inside deriveSpec", () => {
     // prefixedPath refuses, so no tool recognizes and every reg() statement stays unclaimed —
     // reported by the totality rule rather than by a named cross-check.
     if (!derivation.ok) expect(derivation.blockers.map((b) => b.kind)).toContain("call:reg");
+  });
+
+  it("reads an ${env.X} base back through the shared client, whose query path is relative", () => {
+    // What the two refusals around this test cannot carry, the shared client can: its query run
+    // never splices the base into the path, so nothing has to split it back off.
+    for (const spec of [ENV_BASE_SPEC, ENV_PREFIXED_BASE_SPEC]) {
+      const { handWritten: _, ...fetchHelper } = spec.fetchHelper;
+      const shared = { ...spec, fetchHelper };
+      const files = emit(shared);
+      expect(files.get("src/tools.ts")).toContain("const search = new URLSearchParams();");
+      const derivation = derive(files);
+      expect(derivation.ok).toBe(true);
+      if (!derivation.ok) continue;
+      expect(emit(derivation.spec)).toEqual(files);
+    }
   });
 
   it("refuses an ${env.X} base with text ahead of it, at the base cross-check", () => {

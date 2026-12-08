@@ -105,6 +105,13 @@ export type QueryBlockContext = QueryContext & {
    * guards may read a hoist and must return before the fallthrough's URL is built.
    */
   readonly between?: readonly string[];
+  /**
+   * Which run the block writes: `"url"` (the default) builds the absolute `new URL` the
+   * hand-written helpers and rest-kit's buildPath take; `"search"` builds the relative
+   * `URLSearchParams` path the shared JSON client takes (`renderSearchRun`), and `pathExpr` is then
+   * the relative path with `searchSuffix` already on it.
+   */
+  readonly run?: "url" | "search";
 };
 
 /**
@@ -121,12 +128,70 @@ export type QueryBlockContext = QueryContext & {
  * drift, the reason `usedHoists` below lives in this module too.
  */
 export function renderQueryBlock(query: readonly QueryParam[], ctx: QueryBlockContext): string[] {
+  const run =
+    ctx.run === "search"
+      ? renderSearchRun(query, ctx, ctx.pathExpr)
+      : [`const u = new URL(${ctx.pathExpr});`, ...renderQueryLines(query, ctx)];
+  return [...renderHoists(ctx.args, ctx.param, ctx.used), ...(ctx.between ?? []), ...run].map(
+    (l) => `    ${l}`,
+  );
+}
+
+/**
+ * The `URLSearchParams` const the shared-JSON-client form writes its entries into, and the string
+ * const an all-guarded query reads it back through. Both pinned, and both in
+ * `RESERVED_IDENTIFIERS` (src/validate.ts) for the reason "u" is: a hoisted argument of either name
+ * would redeclare it in the handler. The deriver pins the same two names (src/derive/server/
+ * query.ts). `search` and `qs` are the names live nimbus-mcp-servers connectors give these two
+ * consts (bitrise, dbt, flagsmith and greenhouse write `search`).
+ */
+const SEARCH_LOCAL = "search";
+const QS_LOCAL = "qs";
+
+/**
+ * Whether every entry is guarded, so the query string can be empty — the one fact that decides
+ * how the search form's path carries it. The deriver holds a module to the same rule
+ * (`readSearchRun`, src/derive/server/query.ts), by its own reading rather than by importing this.
+ */
+function queryMayBeEmpty(query: readonly QueryParam[]): boolean {
+  return query.every((q) => q.omitWhen !== undefined);
+}
+
+/**
+ * The template text `renderPath` appends (its `suffix`) to carry the query string on a relative
+ * path. An entry sent unconditionally makes the string non-empty, so `?` is written outright; with
+ * every entry guarded it may be empty, and a bare trailing `?` is then a different request line
+ * from the `new URL` form's (`${u}` writes no `?` for an empty search), so the `?` goes in only
+ * when there is something after it.
+ */
+export function searchSuffix(query: readonly QueryParam[]): string {
+  return queryMayBeEmpty(query)
+    ? `\${${QS_LOCAL} === "" ? "" : \`?\${${QS_LOCAL}}\`}`
+    : `?\${${SEARCH_LOCAL}.toString()}`;
+}
+
+/**
+ * The shared JSON client's query run, unindented: `const search = new URLSearchParams();`, one
+ * `search.set(...)` per entry (the same guard, wrap and map `renderQueryLines` decides for the
+ * `new URL` form), `const qs = search.toString();` when the string may be empty, and
+ * `const path = <pathExpr>;`, where `pathExpr` is the RELATIVE path with `searchSuffix` on it.
+ *
+ * Relative, unlike the `new URL` form's absolute one, because `createJsonGetter` /
+ * `createJsonSender` prepend their configured base to every path unconditionally: an absolute URL
+ * would be prefixed a second time. This is the form live nimbus-mcp-servers connectors write
+ * (`` `/v0.1/apps/…/builds?${search.toString()}` ``).
+ */
+export function renderSearchRun(
+  query: readonly QueryParam[],
+  ctx: QueryContext,
+  pathExpr: string,
+): string[] {
   return [
-    ...renderHoists(ctx.args, ctx.param, ctx.used),
-    ...(ctx.between ?? []),
-    `const u = new URL(${ctx.pathExpr});`,
-    ...renderQueryLines(query, ctx),
-  ].map((l) => `    ${l}`);
+    `const ${SEARCH_LOCAL} = new URLSearchParams();`,
+    ...renderQueryLines(query, ctx, (key, value) => `${SEARCH_LOCAL}.set(${key}, ${value});`),
+    ...(queryMayBeEmpty(query) ? [`const ${QS_LOCAL} = ${SEARCH_LOCAL}.toString();`] : []),
+    `const path = ${pathExpr};`,
+  ];
 }
 
 /** Hoisted arg names this query reads, so the caller emits exactly the hoists something uses. */

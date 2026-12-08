@@ -772,7 +772,10 @@ cost of closing each is named; none is proposed.**
   `new URLSearchParams` with no `new URL` at all. Cost: the first is **a change to what the
   emitter writes** — recognizing the pathname+search tail without emitting it derives a spec
   that re-emits the other form, and emitting it means reproducing the doubling defect. The
-  second is **a different construct**, needing its own spec shape before any recognizer applies.
+  second turned out to need no spec shape of its own: since 0.18.0 the servers target writes a
+  `query` through the shared JSON client as exactly that construct — `new URLSearchParams()`,
+  `search.set(...)`, a relative `` `${path}?${search.toString()}` `` — and the deriver reads it
+  back (`docs/SPEC-RULES.md`'s *Conditional query parameters*).
 - **The write helper.** **No corpus connector declares `<local>Send`** — the two-helper
   read/write split is this generator's own convention. Three carry a generic `<x>Post(path,
   body)` (`argocd`, `mlflow`, `snyk`); **16** route reads *and* writes through a single helper
