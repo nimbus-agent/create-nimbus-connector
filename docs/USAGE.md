@@ -263,9 +263,9 @@ bunx create-nimbus-connector --from-connector connectors/my-service > my-service
 **What it can read — and the bar.** It reads this generator's **own output**: the `server.ts`
 bootstrap, `tools.ts`, and the write-safety fields. A live nimbus-mcp-servers connector written in
 forms the generator never emits gets a blocker report rather than a spec: measured against
-nimbus-mcp-servers at `413f9b7`, **0 of 100** live connectors derive without a blocker. Most fail on
-the bootstrap (64), then on consent forms (10) and a missing `tools.ts` (9). Expect a blocker report on
-anything you wrote by hand; `--partial` gives a draft to work from.
+nimbus-mcp-servers at `24ae1f0` on 2026-12-08, **0 of 100** live connectors derive without a blocker
+([ROADMAP § Known limitations](./ROADMAP.md#known-limitations) has what stops them). Expect a blocker
+report on anything you wrote by hand; `--partial` gives a draft to work from.
 
 This is an authoring aid, not a second output format: the printed JSON goes back through
 `--spec` to regenerate the package, and is meant to be read, edited and diffed like any

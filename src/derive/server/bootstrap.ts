@@ -22,6 +22,7 @@ import {
   asExpression,
   awaited,
   bareKeyedProps,
+  blockBody,
   callTo,
   constDecl,
   destructuredConstDecl,
@@ -100,8 +101,12 @@ function connectorName(node: AstNode | undefined): string | undefined {
  * write-tool form `(reg, server) => <register>(reg, server)`, which hands the server on.
  *
  * Every part pinned: the await, arity 2, the literal, a non-async `(reg)` or `(reg, server)`
- * parameter list, an EXPRESSION body (the emitter never writes a block here), and that body being
- * exactly one call to the imported register function passing the same parameters in order.
+ * parameter list, and a body that is exactly one call to the imported register function passing
+ * the same parameters in order — as the expression body the emitter writes, or as a block holding
+ * that one call and nothing else, `(reg) => { <register>(reg); }`, which is how 45 of
+ * nimbus-mcp-servers' connectors write it (measured 2026-12-08 at `24ae1f0`). The block form is a
+ * case-2 read (docs/GLOSSARY.md): the call is the same call, so every field is recovered alike, and
+ * re-emitting writes the expression body.
  */
 function readOnlyStart(
   node: AstNode | undefined,
@@ -112,38 +117,50 @@ function readOnlyStart(
   const name = connectorName(args[0]);
   const arrow = arrowFn(args[1]);
   if (name === undefined || arrow === undefined) return undefined;
-  if (arrow.isAsync || arrow.isBlock) return undefined;
+  if (arrow.isAsync) return undefined;
   const params = arrow.params.length === 1 ? ["reg"] : ["reg", "server"];
   if (arrow.params.length !== params.length) return undefined;
   if (!params.every((p, i) => isIdent(arrow.params[i], p))) return undefined;
-  const inner = callTo(arrow.body, register, params.length);
+  const block = arrow.isBlock ? blockBody(arrow.body) : undefined;
+  if (arrow.isBlock && block?.length !== 1) return undefined;
+  const call = block === undefined ? arrow.body : expressionOf(block[0]);
+  const inner = callTo(call, register, params.length);
   if (inner === undefined || !params.every((p, i) => isIdent(inner[i], p))) return undefined;
   return { name, passesServer: params.length === 2 };
 }
 
 /**
  * `const { server, start } = createConnectorServer({ name: "nimbus-<name>", version: "0.1.0" });`
- * -> `<name>`. The two properties, in that order and bare-keyed, with the version literal pinned,
- * for the reason the single-file `new McpServer({...})` reader gives (server/index.ts).
+ * -> `<name>` and the local the server is bound to. The two properties, in that order and
+ * bare-keyed, with the version literal pinned, for the reason the single-file `new McpServer({...})`
+ * reader gives (server/index.ts).
+ *
+ * `server` may be renamed — `{ server: mcp, start }`, which 13 of nimbus-mcp-servers' connectors
+ * write (measured 2026-12-08 at `24ae1f0`). That is a case-2 read (docs/GLOSSARY.md): the local is
+ * only passed to the register call, which `isRegisterCall` holds to it, so no field depends on the
+ * name, and re-emitting writes `server`. `start` is never renamed in the corpus and stays pinned.
  */
-function connectorServerConst(node: AstNode | undefined): string | undefined {
+function connectorServerConst(
+  node: AstNode | undefined,
+): { name: string; server: string } | undefined {
   const decl = destructuredConstDecl(node);
-  if (decl?.names.length !== 2 || decl.names[0] !== "server" || decl.names[1] !== "start") {
-    return undefined;
-  }
+  const [server, start] = decl?.bindings ?? [];
+  if (decl?.bindings.length !== 2 || server?.key !== "server") return undefined;
+  if (start?.key !== "start" || start.local !== "start") return undefined;
   const args = callTo(decl.init, "createConnectorServer", 1);
   const props = bareKeyedProps(args?.[0]);
   if (props?.length !== 2) return undefined;
   const [nameProp, versionProp] = props;
   if (nameProp?.key !== "name" || versionProp?.key !== "version") return undefined;
   if (stringLit(versionProp.value) !== "0.1.0") return undefined;
-  return connectorName(nameProp.value);
+  const name = connectorName(nameProp.value);
+  return name === undefined ? undefined : { name, server: server.local };
 }
 
-/** `<register>(server);` — not awaited, one argument, the destructured `server`. */
-function isRegisterCall(node: AstNode | undefined, register: string): boolean {
+/** `<register>(<server>);` — not awaited, one argument, the local the server was bound to. */
+function isRegisterCall(node: AstNode | undefined, register: string, server: string): boolean {
   const args = callTo(expressionOf(node), register, 1);
-  return args !== undefined && isIdent(args[0], "server");
+  return args !== undefined && isIdent(args[0], server);
 }
 
 /** `await start();` */
@@ -172,10 +189,12 @@ export function recognizeBootstrap(statements: readonly AstNode[]): Bootstrap | 
   if (soleValueImport(statements[0], CONNECTOR_SERVER) !== "createConnectorServer") {
     return undefined;
   }
-  const name = connectorServerConst(statements[2]);
-  if (name === undefined || !isRegisterCall(statements[3], register)) return undefined;
+  const server = connectorServerConst(statements[2]);
+  if (server === undefined || !isRegisterCall(statements[3], register, server.server)) {
+    return undefined;
+  }
   if (!isStart(statements[4])) return undefined;
-  return { name, register, entry: "connector-server", passesServer: false };
+  return { name: server.name, register, entry: "connector-server", passesServer: false };
 }
 
 /** The histogram label for a `server.ts` that is not a bootstrap. Never used to claim. */

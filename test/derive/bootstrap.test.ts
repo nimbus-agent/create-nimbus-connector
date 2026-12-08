@@ -142,6 +142,29 @@ describe("recognizeBootstrap", () => {
     });
   });
 
+  // Case 2 (docs/GLOSSARY.md): two forms nimbus-mcp-servers writes and the emitter does not, each
+  // read to exactly what the emitted form yields — the same id, register function and entry.
+  it("reads a block-bodied read-only callback holding only the register call, as the emitted form", () => {
+    const block = READ_ONLY_SERVER.replace(
+      "=> registerAcmeTools(reg));",
+      "=> {\n  registerAcmeTools(reg);\n});",
+    );
+    expect(block).not.toBe(READ_ONLY_SERVER);
+    expect(recognizeBootstrap(parseModule(block))).toEqual(
+      recognizeBootstrap(parseModule(READ_ONLY_SERVER)),
+    );
+  });
+
+  it("reads a renamed server binding the register call passes, as the emitted form", () => {
+    const renamed = CONNECTOR_SERVER.replace("{ server, start }", "{ server: mcp, start }").replace(
+      "registerAcmeTools(server);",
+      "registerAcmeTools(mcp);",
+    );
+    expect(recognizeBootstrap(parseModule(renamed))).toEqual(
+      recognizeBootstrap(parseModule(CONNECTOR_SERVER)),
+    );
+  });
+
   // Every row: a single edit to an emitted bootstrap that this generator never writes, so the
   // module is not a bootstrap at all. All-or-nothing — a bootstrap is never partly recognized.
   it.each([
@@ -159,8 +182,37 @@ describe("recognizeBootstrap", () => {
       READ_ONLY_SERVER.replace("=> registerAcmeTools(reg)", "=> other(reg)"),
     ],
     [
-      "a block-bodied callback",
-      READ_ONLY_SERVER.replace("=> registerAcmeTools(reg));", "=> { registerAcmeTools(reg); });"),
+      "a block-bodied callback with a second statement",
+      READ_ONLY_SERVER.replace(
+        "=> registerAcmeTools(reg));",
+        "=> { registerAcmeTools(reg); extra(); });",
+      ),
+    ],
+    [
+      "a block-bodied callback that returns the call",
+      READ_ONLY_SERVER.replace(
+        "=> registerAcmeTools(reg));",
+        "=> { return registerAcmeTools(reg); });",
+      ),
+    ],
+    [
+      "an empty block-bodied callback",
+      READ_ONLY_SERVER.replace("=> registerAcmeTools(reg));", "=> {});"),
+    ],
+    [
+      "a renamed server the register call does not pass",
+      CONNECTOR_SERVER.replace("{ server, start }", "{ server: mcp, start }"),
+    ],
+    [
+      "a renamed start",
+      CONNECTOR_SERVER.replace("{ server, start }", "{ server, start: go }").replace(
+        "await start();",
+        "await go();",
+      ),
+    ],
+    [
+      "a server with a default",
+      CONNECTOR_SERVER.replace("{ server, start }", "{ server = other, start }"),
     ],
     ["an async callback", READ_ONLY_SERVER.replace("(reg) =>", "async (reg) =>")],
     [
