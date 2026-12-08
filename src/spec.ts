@@ -1429,13 +1429,14 @@ function checkCliArg(name: string, arg: z.infer<typeof ArgSchema>, add: AddQuery
   if (typeof arg.default === "string" && arg.values === undefined) {
     const d = arg.default;
     const outOfBounds =
-      (arg.min !== undefined && d.length < arg.min) || (arg.max !== undefined && d.length > arg.max);
+      (arg.min !== undefined && d.length < arg.min) ||
+      (arg.max !== undefined && d.length > arg.max);
     if (!PLAIN_CLI_WORD.test(d) || outOfBounds) {
       add({
         path: ["args", name, "default"],
         message:
           `arg ${JSON.stringify(name)}'s default ${JSON.stringify(d)} reaches the command without ` +
-          "passing the argument guard, so it must be a plain word (letters, digits, \".\", \"_\" " +
+          'passing the argument guard, so it must be a plain word (letters, digits, ".", "_" ' +
           'and a "-" that does not lead) within its "min"/"max" length',
       });
     }
