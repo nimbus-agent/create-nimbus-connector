@@ -364,8 +364,10 @@ them on one row.
       line once in `cli` and each tool its own words and `flags`; reads run through the target's
       `createCliJsonRunner`, writes through the consent registrar and `runCliOkThrowing`, with a
       `preState.command` before-state read, and the AWS and gcloud environments are both in.
-      [SPEC-RULES § CLI tools](./SPEC-RULES.md#cli-tools-impl-cli) has the rules; `zzcli` and
-      `zzcliwrite` are its fixtures, and the deriver reads it back. **It stays `[~]`** because the
+      [SPEC-RULES § CLI tools](./SPEC-RULES.md#cli-tools-impl-cli) has the rules; `zzcli`,
+      `zzcliwrite` and `zzcliproject` are its fixtures, and the deriver reads it back. A write is
+      bound to its scope: `scopeTarget.arg` must reach the argv it runs, so `cli.projectArgs` is
+      refused beside a write. **It stays `[~]`** because the
       language is the generator's shape, not those nine connectors' own: one command per tool, so
       a handler that runs two commands or projects the result has no expression; no search over a
       CLI's rows; and the standalone target refuses a `cli` spec, since the runner and the
@@ -430,6 +432,11 @@ the marker stays `[ ]`. It is not `[~]`: by the test [Stage F](#stage-f--authori
 states, `[~]` is for work genuinely half-done, and no half of this stage exists yet. Nor is it
 `[x]`-with-a-limit — that form is for a gap no further work *here* closes, and the largest of
 these four is a change to this repository's own emitter.
+
+**Blocked on Nimbus as well (2026-12-08).** The handshake precondition cannot be built safely
+yet: the gateway does not perform the handshake, so a connector that waits for one would hang
+under it. [CONSOLIDATION.md § 1](./CONSOLIDATION.md#1-the-handshake--smaller-than-this-repository-used-to-say)
+has the check and the commit.
 
 **[CONSOLIDATION.md](./CONSOLIDATION.md) is the stage**: the four preconditions, what each one
 blocks, what each would cost, and — since every one of them rests on another repository's state

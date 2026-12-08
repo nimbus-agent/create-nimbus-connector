@@ -110,6 +110,18 @@ precisely rather than rounding to "small":
 - Those imports are new module-scope names, so [CLAUDE.md](../CLAUDE.md)'s rule applies: they
   join `RESERVED_IDENTIFIERS` (`src/validate.ts`) **in the same change**, not afterwards.
 
+**Nothing that runs connectors speaks it yet — checked 2026-12-08, Nimbus `1b10c2018`.** The
+gateway spawns every extension through `@mastra/mcp`'s `MCPClient`
+(`packages/gateway/src/connectors/lazy-mesh/extension-slot.ts`), which speaks MCP from its first
+byte, and nothing under `packages/gateway/src` calls `performHandshake` — its one use of
+`@nimbus-dev/sdk/ipc` is the line reader behind its own client IPC. A connector that waits for the
+peer's hello before serving would therefore wait forever under the only host that runs it, and the
+template tool's connectors would too. So this precondition is gated on a gateway change as well as
+on precondition 4, and **building the prologue here before that change lands would emit connectors
+that hang** — a path that typechecks, passes `standalone-acceptance` (which drives MCP directly)
+and never works in Nimbus. It is not being built until the gateway sends a hello; re-check this
+paragraph against Nimbus before starting it.
+
 **Why it was byte-safe by construction** (when the byte invariant existed). The manifest field that would gate it,
 `contractVersions`, is the SDK's own — its `ExtensionManifest` carries it and its v1 conformance
 corpus has a valid case for it — and **zero of the 94 corpus manifests declare it**; the
