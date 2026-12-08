@@ -85,7 +85,8 @@ files that fed them. Deleted when the generator re-targeted nimbus-mcp-servers; 
 `src/tools.ts` and `nimbus.extension.json` back into a spec, or into named blockers.
 `--from-connector` is its front end. Its bar is this generator's own output; a live
 nimbus-mcp-servers connector in forms the generator never emits gets a blocker report (0 of 100
-derived without one, measured at `413f9b7`).
+derived without one, measured at `24ae1f0` on 2026-12-08; [Known limitations](./ROADMAP.md#known-limitations) has
+what stops them).
 
 **Blocker** — a statement the deriver could not claim. Under the **totality rule**, every
 top-level and function-body statement must be covered by a claim; one unclaimed statement blocks

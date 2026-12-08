@@ -319,31 +319,39 @@ export function constDecl(node: AstNode | undefined): ConstDecl | undefined {
   return { name, init: child(declarator, "init") };
 }
 
+/** One property of a destructuring: the key it reads and the local it binds. */
+export type DestructuredBinding = { readonly key: string; readonly local: string };
+
 /**
- * `const { a, b } = <init>;` — one declarator, `kind === "const"`, an ObjectPattern binding whose
- * every property is a plain SHORTHAND, non-computed `{ a }` (no rename, no default, no rest) ->
- * the bound names in source order and the initializer.
+ * `const { a, b: c } = <init>;` — one declarator, `kind === "const"`, an ObjectPattern binding
+ * whose every property is non-computed with an identifier key and an identifier value: a
+ * shorthand `{ a }` or a rename `{ b: c }`, never a default (`{ start = noop }`, whose value is an
+ * AssignmentPattern) or a rest element -> each key with the local it binds, in source order, and
+ * the initializer.
  *
  * The servers-target bootstrap's `const { server, start } = createConnectorServer(...)` is the one
- * emitted destructuring. A rename (`{ server: s }`), a default (`{ start = noop }`) or a rest
- * element binds something the emitter never writes, so each refuses the whole pattern.
+ * emitted destructuring; the caller decides which renames it accepts.
  */
 export function destructuredConstDecl(
   node: AstNode | undefined,
-): { readonly names: readonly string[]; readonly init: AstNode | undefined } | undefined {
+):
+  | { readonly bindings: readonly DestructuredBinding[]; readonly init: AstNode | undefined }
+  | undefined {
   const declarator = soleDeclarator(node, "const");
   const pattern = child(declarator, "id");
   if (pattern?.type !== "ObjectPattern") return undefined;
   const properties = childList(pattern, "properties");
   if (properties === undefined) return undefined;
-  const names: string[] = [];
+  const bindings: DestructuredBinding[] = [];
   for (const property of properties) {
-    if (!isShorthandProperty(property) || isComputedProperty(property)) return undefined;
-    const name = identName(child(property, "value"));
-    if (name === undefined || identName(child(property, "key")) !== name) return undefined;
-    names.push(name);
+    if (property.type !== "ObjectProperty" || isComputedProperty(property)) return undefined;
+    const key = identName(child(property, "key"));
+    const local = identName(child(property, "value"));
+    if (key === undefined || local === undefined) return undefined;
+    if (isShorthandProperty(property) && key !== local) return undefined;
+    bindings.push({ key, local });
   }
-  return { names, init: child(declarator, "init") };
+  return { bindings, init: child(declarator, "init") };
 }
 
 /**

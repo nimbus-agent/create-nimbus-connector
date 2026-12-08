@@ -470,9 +470,8 @@ as `connectors/<id>/`. The generator's default target followed.
       deleted `packages/mcp-connectors/shared/mcp-tool-kit.ts`.
 - [x] **`--from-connector` reads `server.ts` and `tools.ts` and the write-safety fields.** Its bar is
       this generator's own output; a live connector written in forms the generator never emits gets
-      a blocker report. Measured against nimbus-mcp-servers at `413f9b7`: **0 of 100** live
-      connectors derive without a blocker, most failing on the bootstrap (64), then consent forms (10)
-      and a missing `tools.ts` (9).
+      a blocker report: **0 of 100** live connectors derive without one —
+      [Known limitations](#known-limitations) has the dated measurement and what stops them.
 - [x] **Validation.** `validate` refuses an env accessor nothing calls, and an import is emitted as
       `import type` when every imported name is a type.
 - [x] **Gates.** The byte gates are retired — `diff:golden`, `reach`, `reach:baseline`,
@@ -568,7 +567,7 @@ say so.
 > pre-move `packages/mcp-connectors` tree and is retired ([Stage H](#stage-h--re-target-nimbus-mcp-servers-x)).
 > They describe the corpus as it stood on 2026-08-14, not nimbus-mcp-servers, and no tool in this
 > repository reports how far the deriver gets on a live connector today (it was measured once by hand:
-> 0 of 100 derive without a blocker, at `413f9b7`).
+> 0 of 100 derive without a blocker, at `24ae1f0` on 2026-12-08 — see [Known limitations](#known-limitations)).
 
 **Re-measured 2026-08-14 against the pre-move `packages/mcp-connectors` tree `23c90b92` (Nimbus
 commit `a8f76942`).** This is the one place in this repository where the corpus *regeneration* counts
@@ -1142,11 +1141,23 @@ per-shape matrix and the probes behind these.
   this repository for a gap in another one.
 - **`--from-connector` reads this generator's own output, not live connectors.** It parses the
   `server.ts` bootstrap, `tools.ts` and the write-safety fields in the forms the generator emits. A
-  live nimbus-mcp-servers connector written in other forms gets a blocker report. Measured once by
-  hand against nimbus-mcp-servers at `413f9b7`: **0 of 100** derive without a blocker; most fail on the
-  bootstrap (64), then on consent forms (10) and a missing `tools.ts` (9). Widening the bar means new
-  recognizers for the forms the live connectors use, each held to the case 1 / case 2 rule in
-  [GLOSSARY.md](./GLOSSARY.md#reach-and-derivation); it is not scheduled.
+  live nimbus-mcp-servers connector written in other forms gets a blocker report. Widening the bar
+  means new recognizers for the forms the live connectors use, each held to the case 1 / case 2 rule
+  in [GLOSSARY.md](./GLOSSARY.md#reach-and-derivation).
+
+  **Measured by hand, against nimbus-mcp-servers at `24ae1f0` on 2026-12-08: 0 of 100 derive
+  without a blocker.** By the first blocker each reports: a fetch through
+  `shared/env-json-api.ts` (36), a register-function signature (10), a missing `tools.ts` (9), a
+  consent import (9), the bootstrap (7), an import from `shared/cli-json-kit.ts` (7), a missing
+  `<ID>_TOOL_NAMES` (5), and a tail of other shared or local modules. A blocker is the *first* one
+  only, so clearing one reveals the next rather than deriving the connector.
+
+  **Two bootstrap forms are read as case 2**, the divergence recorded here as the rule requires: a
+  block-bodied read-only callback holding only the register call, `(reg) => { registerX(reg); }`,
+  and a renamed server binding, `const { server: mcp, start } = …` passed to the register call. Each
+  recovers the same id, register function and entry as the emitted form, which
+  `test/derive/bootstrap.test.ts` asserts, and re-emitting writes the emitted form. Before they were
+  read, 64 of the 100 stopped on the bootstrap (measured at `413f9b7`).
 
 **`--from-connector`'s report shape.**
 
