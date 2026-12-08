@@ -558,12 +558,13 @@ export function recognizeQueryBlock(
   body: AstNode,
   args: Readonly<Record<string, ArgFields>>,
   tail: QueryTail,
+  param?: string,
 ): QueryBlock | undefined {
   const statements = blockBody(body);
   if (statements === undefined) return undefined;
 
   const section = splitHoists(statements);
-  const run = recognizeQueryRun(section.rest, args, tail, section.locals);
+  const run = recognizeQueryRun(section.rest, args, tail, section.locals, param);
   return run === undefined ? undefined : { ...run, hoistMeta: section.hoistMeta };
 }
 
@@ -578,8 +579,11 @@ export function recognizeQueryRun(
   args: Readonly<Record<string, ArgFields>>,
   tail: QueryTail,
   locals: ReadonlyMap<string, PathLocal>,
+  param?: string,
 ): Omit<QueryBlock, "hoistMeta"> | undefined {
-  if (tail === "search") return readSearchRun(rest, args, locals);
+  if (tail === "search") {
+    return param === undefined ? undefined : readSearchRun(rest, args, locals, param);
+  }
   const tailLength = tail === "binds-path" ? 2 : 1;
   // The URL const, at least one query line, and the tail. Fewer means either a missing tail or an
   // empty query, and `renderTool` writes the trio only for a non-empty one.
@@ -683,12 +687,14 @@ function searchPath(
  * The `qs` const and the suffix's form are both held to the entries: an unguarded entry makes the
  * string non-empty and the emitter writes `?` outright, so `qs` beside one (or the `?` written
  * outright beside none) is a module it did not write. The path is relative, so there is no base
- * prefix to take off later.
+ * prefix to take off later. `param` is the handler's parameter, which every argument read in the
+ * lines must name.
  */
 function readSearchRun(
   rest: readonly AstNode[],
   args: Readonly<Record<string, ArgFields>>,
   locals: ReadonlyMap<string, PathLocal>,
+  param: string,
 ): Omit<QueryBlock, "hoistMeta"> | undefined {
   // The search const, at least one line, the path const and the return.
   if (rest.length < 4) return undefined;
@@ -711,6 +717,10 @@ function readSearchRun(
     rest.slice(1, hasQs ? -3 : -2),
     (callee) => memberName(callee) === "set" && isIdent(memberObject(callee), SEARCH_LOCAL),
     locals,
+    // The handler's own parameter pins every value's and guard's receiver: the run declares
+    // `search` in the same block, so a lax `<anything>.<name>` would read `search.size` as an
+    // argument named `size` and re-emit `p.size`.
+    param,
   );
   if (lines === undefined || lines.length === 0) return undefined;
   const mayBeEmpty = lines.every((l) => l.omitWhen !== undefined);

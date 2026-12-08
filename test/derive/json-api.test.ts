@@ -143,6 +143,22 @@ describe("the shared JSON client on the servers target", () => {
     expect(emit(handWritten).get("src/tools.ts")!).toContain("async function sentryGet(path");
   });
 
+  it("keeps them for a path the shared client cannot carry beside a query", () => {
+    const zzquery = fixture("zzquery");
+    const tools = zzquery["tools"] as Record<string, unknown>[];
+    const withTool = (i: number, patch: Record<string, unknown>) =>
+      parseSpec({ ...zzquery, tools: tools.map((t, j) => (j === i ? { ...t, ...patch } : t)) });
+    // An absolute sibling path, which only the hand-written helpers' passthrough sends as written.
+    expect(usesJsonApiKit(withTool(2, { path: "https://status.zzquery.test/v1/health" }))).toBe(
+      false,
+    );
+    // A query path whose suffix would land in a fragment or run into an unencoded value.
+    expect(usesJsonApiKit(withTool(0, { path: "/v1/items#all" }))).toBe(false);
+    const args = { ...(tools[0]!["args"] as object), scope: { type: "string" } };
+    expect(usesJsonApiKit(withTool(0, { path: "/v1/${arg.scope}/items", args }))).toBe(false);
+    expect(usesJsonApiKit(withTool(0, { path: "/v1/${arg.scope|enc}/items", args }))).toBe(true);
+  });
+
   it("carries a query tool, as a relative path with the query string on the end", () => {
     expect(usesJsonApiKit(parseSpec(fixture("zzquery")))).toBe(true);
     const tools = emit(fixture("zzquery")).get("src/tools.ts")!;
@@ -374,6 +390,20 @@ describe("the shared client's query run, read back", () => {
       "const params = new URLSearchParams();",
     ],
     ["a line that appends", "zzquery", 'search.set("q", p.q);', 'search.append("q", p.q);'],
+    // Read through the run's own `search`, not the handler parameter — a lax receiver would read
+    // `search.q` as the argument `q` and re-emit `p.q`.
+    [
+      "a value read off another receiver",
+      "zzquery",
+      'search.set("q", p.q);',
+      'search.set("q", search.q);',
+    ],
+    [
+      "a guard read off another receiver",
+      "zzquery",
+      "if (p.after !== undefined) {\n        search.set",
+      "if (search.after !== undefined) {\n        search.set",
+    ],
     ["the query string stringified implicitly", "zzquery", "?${search.toString()}`", "?${search}`"],
     [
       "the query string without its `?`",

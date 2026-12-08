@@ -337,11 +337,16 @@ itself when `base` is exactly `${env.X}`, the string when it is static, and othe
 the accessors, `` () => `https://${siteHost()}` ``, so the env is read per request as it was before.
 `headers` is the env accessor by reference, or an arrow returning `inlineHeaders`.
 
-**Three things keep the hand-written `fetch` helpers** (`usesJsonApiKit` in `src/spec.ts`), because
+**These keep the hand-written `fetch` helpers** (`usesJsonApiKit` in `src/spec.ts`), because
 the shared client cannot carry them:
 
 - `normalizeLeadingSlash` or `jsonFallbackRaw`, which change the helper's own body;
 - a `client-credentials` headers accessor, which is async, and a `HeaderFactory` is not;
+- an absolute tool or guard `path` (`https://…`), which the hand-written helpers pass through
+  and the shared client would prefix with its base;
+- a query on a path holding a `#`, an unencoded `${arg.X}` or an `${env.X}`: the shared client's
+  query string is a plain suffix, which would land in the fragment or run into a value that carries
+  its own `?`, where `new URL` parses those apart first;
 - `fetchHelper.handWritten: true`, which asks for them outright.
 
 A `query` entry is not among them: under the shared client a query tool hands it a relative path
