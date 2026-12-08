@@ -2649,6 +2649,25 @@ export function emitsWriteHelper(spec: ConnectorSpec): boolean {
   return spec.style !== "rest-kit" && spec.tools.some((t) => t.method !== "GET");
 }
 
+/** A tool's own path and every `pathWhen` guard's, whichever exist. */
+function toolPaths(t: ToolSpec): string[] {
+  return [...(t.path === undefined ? [] : [t.path]), ...(t.pathWhen ?? []).map((g) => g.path)];
+}
+
+/**
+ * Whether a query path can carry the shared client's query string as a plain suffix
+ * (`searchSuffix`, src/emit/server/query.ts) and send what the `new URL` run sends. Not when it
+ * holds a `#` — the suffix would land in the fragment, which `fetch` drops, where `searchParams`
+ * puts the query ahead of it — nor a value rendered unencoded (a raw arg or an env accessor),
+ * which may carry its own `?` or `#` at runtime: `new URL` parses those apart and then sets the
+ * entries, while a suffix would run them into the value.
+ */
+function suffixableQueryPath(path: string): boolean {
+  return parsePathTemplate(path).every((s) =>
+    s.kind === "literal" ? !s.text.includes("#") : s.kind === "arg" && s.mode !== "raw",
+  );
+}
+
 /**
  * Whether the servers target's fetch helpers are the target's shared JSON client —
  * `createJsonGetter` / `createJsonSender` from nimbus-mcp-servers' `shared/env-json-api.ts`, the
@@ -2660,11 +2679,16 @@ export function emitsWriteHelper(spec: ConnectorSpec): boolean {
  * base to every path and throws on a non-2xx. So a spec keeps the hand-written helpers when it asks
  * for something that contract cannot carry:
  * - `normalizeLeadingSlash` or `jsonFallbackRaw`, which change the helper's own body;
- * - a `query` tool (its own or a `pathWhen` guard's), whose handler builds an ABSOLUTE URL the
- *   shared client would prefix with the base a second time;
- * - a `client-credentials` header accessor, which is `async` and so is not a header factory.
+ * - a `client-credentials` header accessor, which is `async` and so is not a header factory;
+ * - an absolute tool or guard path (`http…`), which the shared client would prefix with its base
+ *   where the hand-written helpers pass it through (they carry that line beside a query tool);
+ * - a query path the query string cannot simply be appended to (`suffixableQueryPath`).
  *
  * And `handWritten`, which asks for the hand-written helpers outright.
+ *
+ * A `query` tool is NOT on that list: under the shared client it builds a relative path with the
+ * query string on the end (`renderSearchRun`, src/emit/server/query.ts) rather than the absolute
+ * `new URL` the hand-written helpers pass through, which the client would prefix a second time.
  *
  * In `src/spec.ts` rather than the emitter so the deriver can hold a recognized helper to the same
  * question without importing an emitter.
@@ -2673,10 +2697,12 @@ export function usesJsonApiKit(spec: ConnectorSpec): boolean {
   const fh = spec.fetchHelper;
   if (fh === undefined || spec.style === "rest-kit" || fh.handWritten === true) return false;
   if (fh.normalizeLeadingSlash === true || fh.jsonFallbackRaw === true) return false;
-  const query = spec.tools.some(
-    (t) => t.query !== undefined || (t.pathWhen ?? []).some((g) => g.query !== undefined),
-  );
-  if (query) return false;
+  if (spec.tools.some((t) => toolPaths(t).some((p) => p.startsWith("http")))) return false;
+  const queryPaths = spec.tools.flatMap((t) => [
+    ...(t.query === undefined || t.path === undefined ? [] : [t.path]),
+    ...(t.pathWhen ?? []).flatMap((g) => (g.query === undefined ? [] : [g.path])),
+  ]);
+  if (queryPaths.some((p) => !suffixableQueryPath(p))) return false;
   const headers = spec.env.find((e) => e.local === fh.headers);
   return headers?.auth !== "client-credentials";
 }

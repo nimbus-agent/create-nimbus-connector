@@ -153,6 +153,13 @@ export const RESERVED_IDENTIFIERS: readonly string[] = [
   // because it is what discord and google-meet write — the two connectors this branch exists
   // to reproduce.
   "u",
+  // The shared JSON client's query run (src/emit/server/query.ts's `renderSearchRun`, servers
+  // target only) declares `const search = new URLSearchParams()` and, when every entry is
+  // guarded, `const qs = search.toString()` in the handler, beside its hoisted arguments: a hoist
+  // of either name redeclares it in one block. Reserved unconditionally for the reason "u" is.
+  // `search` is the corpus's own majority name for this const (the note above).
+  "search",
+  "qs",
   // Task 4 fix round 2: the query branch's absolute-URL passthrough (fetch-helper.ts's
   // hasQueryTool gate) declares `const url = path.startsWith("http") ? path : ...` at
   // function scope, inside `renderFetchHelper` (the read helper) and `renderWriteHelper` —

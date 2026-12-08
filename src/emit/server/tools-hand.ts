@@ -1,11 +1,23 @@
-import { type ConnectorSpec, fetchHelperOf, parsePathTemplate, type ToolSpec } from "../../spec.ts";
+import {
+  type ConnectorSpec,
+  fetchHelperOf,
+  parsePathTemplate,
+  type QueryParam,
+  type ToolSpec,
+} from "../../spec.ts";
 import { hoistedLocals, renderHoists, renderZodSchema } from "./args.ts";
 import { renderBodyExpr } from "./body.ts";
 import { renderCliTool } from "./cli.ts";
 import { isConsentWrite, renderWriteToolConfig } from "./consent.ts";
 import { baseExpr, jsonApiHelpers } from "./fetch-helper.ts";
 import { type RenderContext, renderPath } from "./path-template.ts";
-import { renderQueryBlock, renderQueryLines, usedHoists } from "./query.ts";
+import {
+  renderQueryBlock,
+  renderQueryLines,
+  renderSearchRun,
+  searchSuffix,
+  usedHoists,
+} from "./query.ts";
 import { renderSearchTool } from "./search.ts";
 
 const PARAM = "p";
@@ -103,18 +115,25 @@ function renderTool(
   const hoisted = hoistedLocals(tool.args);
   const query = tool.query;
   const segments = parsePathTemplate(path);
-  const pathCtx: RenderContext = {
+  // The shared JSON sender (`jsonApiHelpers`) takes the method first and the body as a value it
+  // stringifies itself; the hand-written `<local>Send` takes the path first and a string. And the
+  // shared client prepends its base to every path, so a query tool hands it a RELATIVE path with
+  // the query string on the end (`renderSearchRun`), where the hand-written helpers take the
+  // absolute `new URL` and pass it through.
+  const jsonApi = jsonApiHelpers(spec, consent);
+  const relativeCtx: RenderContext = {
     param: PARAM,
     hoisted,
     staticStyle: fetchHelperOf(spec).staticPathStyle,
-    ...(query === undefined ? {} : { prefix: baseExpr(spec) }),
   };
-  const pathExpr = renderPath(segments, pathCtx);
-  // A guard with its own query builds an absolute URL like the fallthrough's query branch does, so
-  // its path takes the base as a prefix; a guard without one is an ordinary relative path whatever
-  // the fallthrough does.
-  const { prefix: _prefix, ...relativeCtx } = pathCtx;
-  const prefixedCtx: RenderContext = { ...relativeCtx, prefix: baseExpr(spec) };
+  // A query path's context: the base ahead of it for `new URL`, or the query string behind it for
+  // the shared client. A guard with its own query takes the same one for its own entries; a guard
+  // without one is an ordinary relative path whatever the fallthrough does.
+  const queryCtx = (entries: readonly QueryParam[]): RenderContext =>
+    jsonApi
+      ? { ...relativeCtx, suffix: searchSuffix(entries) }
+      : { ...relativeCtx, prefix: baseExpr(spec) };
+  const pathExpr = renderPath(segments, query === undefined ? relativeCtx : queryCtx(query));
 
   // A guard's path is parsed once and read twice — by usedHoists below and by the ladder at the
   // end — so the two can never disagree about which args a guard names.
@@ -133,9 +152,6 @@ function renderTool(
   // they ARE in scope here and the full map is passed: a defaulted arg appearing in both
   // the path and the body renders the same const in both, rather than the defaulted value
   // in the URL and the raw `undefined` arg in the body.
-  // The shared JSON sender (`jsonApiHelpers`) takes the method first and the body as a value it
-  // stringifies itself; the hand-written `<local>Send` takes the path first and a string.
-  const jsonApi = jsonApiHelpers(spec, consent);
   const body =
     tool.method === "GET"
       ? undefined
@@ -172,17 +188,24 @@ function renderTool(
   // guard's path goes through the same renderPath and the same callFor the fallthrough uses,
   // so a guard cannot render differently from an ordinary path. A guard with its own query
   // writes the fallthrough query branch's own run — URL const, searchParams lines, the `path`
-  // binding — inside its block, so one reader serves both. Unindented: each caller indents.
+  // binding, or the shared client's search run — inside its block, so one reader serves both.
+  // Unindented: each caller indents.
+  const guardRun = (entries: readonly QueryParam[], guardPath: string): string[] => {
+    const ctx = { param: PARAM, hoisted, args: tool.args };
+    return jsonApi
+      ? renderSearchRun(entries, ctx, guardPath)
+      : [
+          `const u = new URL(${guardPath});`,
+          ...renderQueryLines(entries, ctx),
+          "const path = `${u}`;",
+        ];
+  };
   const guardLines = guards.flatMap((g) => [
     `if (${PARAM}.${g.absent} === undefined) {`,
     ...(g.query === undefined
       ? [`  return ${callFor(renderPath(g.segments, relativeCtx))};`]
       : [
-          `  const u = new URL(${renderPath(g.segments, prefixedCtx)});`,
-          ...renderQueryLines(g.query, { param: PARAM, hoisted, args: tool.args }).map(
-            (l) => `  ${l}`,
-          ),
-          "  const path = `${u}`;",
+          ...guardRun(g.query, renderPath(g.segments, queryCtx(g.query))).map((l) => `  ${l}`),
           `  return ${callFor("path")};`,
         ]),
     "}",
@@ -217,6 +240,7 @@ function renderTool(
         used,
         pathExpr,
         between: guardLines,
+        ...(jsonApi ? { run: "search" as const } : {}),
       }),
       // The absolute URL, NOT `${u.pathname}${u.search}` — that drops only the origin and
       // keeps `u.pathname`, which still carries the base's OWN path component (e.g.
@@ -225,8 +249,9 @@ function renderTool(
       // and `call`'s fetch helper (`<local>` / `<local>Send`) then prepends the base a second
       // time — "/api/v10/api/v10/...". Both fetch helpers short-circuit on
       // `path.startsWith("http")` and pass an absolute URL through untouched, so this is the
-      // intended use of that contract, not a workaround.
-      "    const path = `${u}`;",
+      // intended use of that contract, not a workaround. The shared client's search run binds its
+      // own relative `path` (`renderSearchRun`).
+      ...(jsonApi ? [] : ["    const path = `${u}`;"]),
       `    return ${call};`,
       "  },",
       ");",

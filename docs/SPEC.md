@@ -137,7 +137,7 @@ content rule while the JSON Schema was being written. Read them where they are e
 | `description` **(required)** | `string` | — | minLength 1 | The tool's description, as MCP registers it. |
 | `args` | [Record<string, object>](#toolsargsname) | `{}` | keys matches `^[A-Za-z_$][A-Za-z0-9_$]*$` | The tool's arguments, keyed by the name the generated schema declares. |
 | `path` | `string` | — | — | The request path, a template over `${env.X}` and `${arg.X}` with an optional `\|raw`, `\|enc`, `\|num` or `\|bool` mode. |
-| `query` | [object[]](#toolsquery) | — | minItems 1 | Query-string parameters built beside `path`, each emitted as a `searchParams.set` call — the only way to express a parameter that is sent conditionally. [SPEC-RULES § Conditional query parameters](./SPEC-RULES.md#conditional-query-parameters-query). |
+| `query` | [object[]](#toolsquery) | — | minItems 1 | Query-string parameters built beside `path`, each emitted as a `URLSearchParams` `.set(...)` call — the only way to express a parameter that is sent conditionally. [SPEC-RULES § Conditional query parameters](./SPEC-RULES.md#conditional-query-parameters-query). |
 | `pathWhen` | [object[]](#toolspathwhen) | — | minItems 1 | Guards evaluated in order before `path`, each selecting a different endpoint when its named argument is absent. `path` is the final unguarded return. [SPEC-RULES § Conditional endpoints](./SPEC-RULES.md#conditional-endpoints-pathwhen). |
 | `impl` | `"rest" \| "get" \| "stub" \| "search" \| "cli"` | `"rest"` | — | What the tool does: a REST request, a CLI command run as a child process (`cli`), a handler that throws `"<tool> not implemented"`, or a substring search over one endpoint's rows. `get` is the Stage A spelling of `rest`, normalised at parse time. |
 | `method` | `"GET" \| "POST" \| "PUT" \| "PATCH" \| "DELETE"` | `"GET"` | — | The HTTP verb, and nothing more. |
@@ -178,7 +178,7 @@ content rule while the JSON Schema was being written. Read them where they are e
 | --- | --- | --- | --- | --- |
 | `name` **(required)** | `string` | — | minLength 1 | The query key as the API spells it — deliberately not an identifier check, since `page[size]` is a real corpus key. |
 | `arg` **(required)** | `string` | — | minLength 1 | The tool's argument supplying the value. |
-| `omitWhen` | `"absent" \| "empty"` | — | — | Guards the emitted `searchParams.set`: `absent` tests `!== undefined`, `empty` adds `&& !== ""`. Omitted sends the parameter unconditionally. |
+| `omitWhen` | `"absent" \| "empty"` | — | — | Guards the emitted `.set(...)` call: `absent` tests `!== undefined`, `empty` adds `&& !== ""`. Omitted sends the parameter unconditionally. |
 | `map` | `Record<string, string \| number>` | — | — | For an argument with `values`: each value → what the API is sent instead, a string or a number. Its keys must be exactly the argument's `values`. |
 
 ## `tools[].pathWhen[]`

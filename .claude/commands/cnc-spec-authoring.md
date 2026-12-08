@@ -81,8 +81,11 @@ is part of the bytes being matched.
 ### Conditional query parameters — `query`
 
 `path` renders one fixed string, so it cannot express a parameter sent only when an optional
-argument is present. A `query` array alongside `path` does, emitting `const u = new URL(...)`,
-one `u.searchParams.set(...)` per entry, and the absolute URL.
+argument is present. A `query` array alongside `path` does. Through the servers target's shared
+JSON client it emits `const search = new URLSearchParams()`, one `search.set(...)` per entry, and a
+relative `` `${path}?${search.toString()}` `` (all entries guarded: a `qs` const and a `?` only when
+it is non-empty); through the hand-written helpers (rest-kit, `handWritten`, standalone) it emits
+`const u = new URL(...)`, one `u.searchParams.set(...)` per entry, and the absolute URL.
 
 ```jsonc
 "query": [

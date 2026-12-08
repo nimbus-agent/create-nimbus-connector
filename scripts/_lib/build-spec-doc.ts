@@ -478,7 +478,7 @@ const GLOSSES: Readonly<Record<string, string>> = {
   "tools[].path":
     "The request path, a template over `${env.X}` and `${arg.X}` with an optional `|raw`, `|enc`, `|num` or `|bool` mode.",
   "tools[].query":
-    "Query-string parameters built beside `path`, each emitted as a `searchParams.set` call — the only way to express a parameter that is sent conditionally. [SPEC-RULES § Conditional query parameters](./SPEC-RULES.md#conditional-query-parameters-query).",
+    "Query-string parameters built beside `path`, each emitted as a `URLSearchParams` `.set(...)` call — the only way to express a parameter that is sent conditionally. [SPEC-RULES § Conditional query parameters](./SPEC-RULES.md#conditional-query-parameters-query).",
   "tools[].pathWhen":
     "Guards evaluated in order before `path`, each selecting a different endpoint when its named argument is absent. `path` is the final unguarded return. [SPEC-RULES § Conditional endpoints](./SPEC-RULES.md#conditional-endpoints-pathwhen).",
   "tools[].impl":
@@ -530,7 +530,7 @@ const GLOSSES: Readonly<Record<string, string>> = {
     "The query key as the API spells it — deliberately not an identifier check, since `page[size]` is a real corpus key.",
   "tools[].query[].arg": "The tool's argument supplying the value.",
   "tools[].query[].omitWhen":
-    'Guards the emitted `searchParams.set`: `absent` tests `!== undefined`, `empty` adds `&& !== ""`. Omitted sends the parameter unconditionally.',
+    'Guards the emitted `.set(...)` call: `absent` tests `!== undefined`, `empty` adds `&& !== ""`. Omitted sends the parameter unconditionally.',
   "tools[].query[].map":
     "For an argument with `values`: each value → what the API is sent instead, a string or a number. Its keys must be exactly the argument's `values`.",
 

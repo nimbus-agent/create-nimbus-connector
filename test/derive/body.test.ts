@@ -53,7 +53,15 @@ const ZZBODY_SPEC = {
   style: "hand-rolled",
   network: ["api.zzbody.test"],
   env: [{ vars: ["ZZBODY_TOKEN"], local: "headers", auth: "bearer" }],
-  fetchHelper: { local: "zzGet", base: "https://api.zzbody.test", headers: "headers" },
+  // `handWritten`: this file reads `renderBodyExpr`'s string form, `JSON.stringify({...})`, which
+  // only the hand-written sender takes; the shared client's value form is read back by the last
+  // test below and by test/derive/json-api.test.ts.
+  fetchHelper: {
+    local: "zzGet",
+    base: "https://api.zzbody.test",
+    headers: "headers",
+    handWritten: true,
+  },
   tools: [
     {
       // The DEFAULT body, and `fieldValue`'s boolean case: a boolean reaches the body as the raw
@@ -239,6 +247,21 @@ describe("recognizeBodyExpr", () => {
     // around it does not regenerate the connector.
     const files = emit(ZZBODY_SPEC);
     const derivation = derive(ZZBODY_SPEC);
+    expect(derivation.ok).toBe(true);
+    if (!derivation.ok) return;
+    const reEmitted = emit(derivation.spec);
+    expect([...reEmitted.keys()].sort()).toEqual([...files.keys()].sort());
+    for (const [path, content] of files) expect(reEmitted.get(path)).toBe(content);
+  });
+
+  it("re-emits every file byte-identically through the shared client too", () => {
+    // The same connector without `handWritten`: every body in its value form, and its query tool
+    // a POST whose relative search path reaches the sender.
+    const { handWritten: _, ...fetchHelper } = ZZBODY_SPEC.fetchHelper;
+    const spec = { ...ZZBODY_SPEC, fetchHelper };
+    const files = emit(spec);
+    expect(files.get("src/tools.ts")).toContain('zzGetSend("POST", path, { note: p.note })');
+    const derivation = derive(spec);
     expect(derivation.ok).toBe(true);
     if (!derivation.ok) return;
     const reEmitted = emit(derivation.spec);

@@ -782,6 +782,10 @@ describe("a generated package with a conditional query parameter typechecks", ()
    * is never actually unreachable. Compiling here, rather than asserting the string, is what
    * would catch it if that reasoning were ever wrong: an unemitted `DISCORD_API` const would
    * fail as `TS2304: Cannot find name 'DISCORD_API'`, not silently pass a substring check.
+   *
+   * `handWritten: true` keeps this on the hand-written helpers, the only form that writes the
+   * `new URL` run on the servers target; the shared JSON client's `URLSearchParams` run compiles in
+   * the consent matrix below (`zzjsonquery`).
    */
   const spec = parseSpecSansWriteSafety({
     name: "discord",
@@ -794,6 +798,7 @@ describe("a generated package with a conditional query parameter typechecks", ()
       base: "https://discord.com/api/v10",
       baseConst: "DISCORD_API",
       inlineHeaders: { Accept: "application/json" },
+      handWritten: true,
     },
     tools: [
       {
@@ -1265,6 +1270,79 @@ describe("servers-target write tools typecheck against the consent registrar", (
             scopeTarget: { kind: "item", arg: "title" },
             path: "/v1/items",
             args: { title: { type: "string", min: 1 } },
+          },
+        ],
+      },
+    ],
+    // The shared JSON client's query run (`renderSearchRun`): a mixed query (`?` written outright),
+    // an all-guarded one (`qs` and the conditional `?`), a write carrying a query through the
+    // sender, and a `pathWhen` guard with its own query.
+    [
+      "zzjsonquery",
+      {
+        name: "zzjsonquery",
+        displayName: "ZZ Json Query",
+        description: "d.",
+        serviceLabel: "ZZ Json Query",
+        style: "hand-rolled",
+        env: [{ vars: ["ZZJSONQUERY_TOKEN"], local: "authHeaders", auth: "bearer" }],
+        fetchHelper: {
+          local: "zzGet",
+          base: "https://api.zzjsonquery.test",
+          headers: "authHeaders",
+        },
+        writeScope: { kinds: ["item"] },
+        tools: [
+          {
+            name: "zzjsonquery_item_list",
+            description: "List items.",
+            path: "/v1/items",
+            args: {
+              limit: { type: "number", optional: true, default: 50 },
+              after: { type: "string", optional: true },
+            },
+            query: [
+              { name: "limit", arg: "limit" },
+              { name: "after", arg: "after", omitWhen: "empty" },
+            ],
+          },
+          {
+            name: "zzjsonquery_item_page",
+            description: "Page items.",
+            path: "/v1/items/${arg.kind|enc}",
+            args: {
+              kind: { type: "string", min: 1 },
+              after: { type: "string", optional: true },
+            },
+            query: [{ name: "after", arg: "after", omitWhen: "absent" }],
+          },
+          {
+            name: "zzjsonquery_build_list",
+            description: "List builds, of one app or of every app.",
+            path: "/apps/${arg.appId|enc}/builds",
+            pathWhen: [
+              {
+                absent: "appId",
+                path: "/builds",
+                query: [{ name: "state", arg: "state", omitWhen: "absent" }],
+              },
+            ],
+            args: {
+              appId: { type: "string", min: 1, optional: true },
+              state: { type: "string", optional: true },
+            },
+          },
+          {
+            name: "zzjsonquery_item_create",
+            description: "Create an item.",
+            method: "POST",
+            effect: "write",
+            mutates: "item.create",
+            recoverable: true,
+            scopeTarget: { kind: "item", arg: "title" },
+            path: "/v1/items",
+            args: { title: { type: "string", min: 1 }, dryRun: { type: "boolean" } },
+            query: [{ name: "dry_run", arg: "dryRun" }],
           },
         ],
       },

@@ -127,8 +127,9 @@ describe("the shared JSON client on the servers target", () => {
     expect(emit(fixture("sentry")).get("src/tools.ts")!).toContain("base: apiRoot,");
   });
 
-  it("keeps the hand-written helpers for the four things the shared client cannot carry", () => {
-    for (const name of ["grafana", "zzquery", "zzwrite"]) {
+  it("keeps the hand-written helpers for the three things the shared client cannot carry", () => {
+    // grafana: normalizeLeadingSlash and jsonFallbackRaw; zzwrite: a client-credentials accessor.
+    for (const name of ["grafana", "zzwrite"]) {
       const spec = parseSpec(fixture(name));
       expect({ name, uses: usesJsonApiKit(spec) }).toEqual({ name, uses: false });
       expect(emit(fixture(name)).get("src/tools.ts")!).not.toContain("env-json-api");
@@ -140,6 +141,30 @@ describe("the shared JSON client on the servers target", () => {
       fetchHelper: { ...(sentry["fetchHelper"] as object), handWritten: true },
     };
     expect(emit(handWritten).get("src/tools.ts")!).toContain("async function sentryGet(path");
+  });
+
+  it("keeps them for a path the shared client cannot carry beside a query", () => {
+    const zzquery = fixture("zzquery");
+    const tools = zzquery["tools"] as Record<string, unknown>[];
+    const withTool = (i: number, patch: Record<string, unknown>) =>
+      parseSpec({ ...zzquery, tools: tools.map((t, j) => (j === i ? { ...t, ...patch } : t)) });
+    // An absolute sibling path, which only the hand-written helpers' passthrough sends as written.
+    expect(usesJsonApiKit(withTool(2, { path: "https://status.zzquery.test/v1/health" }))).toBe(
+      false,
+    );
+    // A query path whose suffix would land in a fragment or run into an unencoded value.
+    expect(usesJsonApiKit(withTool(0, { path: "/v1/items#all" }))).toBe(false);
+    const args = { ...(tools[0]!["args"] as object), scope: { type: "string" } };
+    expect(usesJsonApiKit(withTool(0, { path: "/v1/${arg.scope}/items", args }))).toBe(false);
+    expect(usesJsonApiKit(withTool(0, { path: "/v1/${arg.scope|enc}/items", args }))).toBe(true);
+  });
+
+  it("carries a query tool, as a relative path with the query string on the end", () => {
+    expect(usesJsonApiKit(parseSpec(fixture("zzquery")))).toBe(true);
+    const tools = emit(fixture("zzquery")).get("src/tools.ts")!;
+    expect(tools).toContain("const zzGet = createJsonGetter(");
+    expect(tools).toContain("const path = `/v1/items?${search.toString()}`;");
+    expect(tools).not.toContain("new URL(");
   });
 
   it("refuses handWritten on rest-kit, whose registrar has no hand-written helper to keep", () => {
@@ -166,7 +191,7 @@ describe("reading hand-written helpers back on the servers target", () => {
   });
 
   it("does not record it where the spec keeps the hand-written helpers anyway", () => {
-    const d = roundTrips(fixture("zzquery"));
+    const d = roundTrips(fixture("grafana"));
     if (!d.ok) return;
     expect(d.spec["fetchHelper"]).not.toHaveProperty("handWritten");
   });
@@ -240,10 +265,15 @@ describe("a shared-client module that is not this generator's output is refused"
     expect(kinds(d)).toEqual(["fetch-helper:send-form-mismatch"]);
   });
 
-  it("refuses a shared-client module whose spec selects the hand-written helpers", () => {
-    // The getter is the shared client, but the tool builds a query URL — a spec that re-emits the
-    // hand-written helpers. Built from zzquery's own output by swapping its read helper out.
-    const files = emit(fixture("zzquery"));
+  it("refuses a shared-client module whose query tool builds the hand-written helpers' URL", () => {
+    // The getter is the shared client, but the tool builds the absolute `new URL` run the
+    // hand-written helpers pass through and the shared client would prefix a second time. Built from
+    // zzquery's hand-written output by swapping its read helper out.
+    const zzquery = fixture("zzquery");
+    const files = emit({
+      ...zzquery,
+      fetchHelper: { ...(zzquery["fetchHelper"] as object), handWritten: true },
+    });
     const tools = files.get("src/tools.ts")!;
     const helper = tools.slice(
       tools.indexOf("async function zzGet("),
@@ -265,11 +295,11 @@ describe("a shared-client module that is not this generator's output is refused"
       tools: shared,
       readme: files.get("README.md"),
     });
-    // Refused by the passthrough check, which runs first and is the same disagreement seen from
-    // the read helper: a query tool needs a helper that passes an absolute URL through, and the
-    // shared client always prefixes its base. `fetch-helper:json-api-mismatch` holds the rest.
+    // A shared-client module's query tools are read only as the search run (`queryTail`), so the
+    // tool is recognized by nothing; `recognizeTools` reads a module's tools all or none, so all
+    // three `reg(...)` statements block by name.
     expect(d.ok).toBe(false);
-    expect(kinds(d)).toEqual(["fetch-helper:query-passthrough-mismatch"]);
+    expect(kinds(d)).toEqual(["call:reg", "call:reg", "call:reg"]);
   });
 });
 
@@ -331,5 +361,88 @@ describe("the review's three corner cases", () => {
       readme: get("README.md"),
     });
     expect(d.ok).toBe(false);
+  });
+});
+
+describe("the shared client's query run, read back", () => {
+  it("round-trips both suffix forms and a guard's own query", () => {
+    // zzquery: an unconditional entry, so `?` is written outright. zzcond: every entry guarded, so
+    // the `qs` const and the conditional `?` — in the fallthrough and inside a `pathWhen` guard.
+    for (const name of ["zzquery", "zzcond"]) {
+      const d = roundTrips(fixture(name));
+      expect({ name, ok: d.ok }).toEqual({ name, ok: true });
+      if (d.ok) expect(d.spec["fetchHelper"]).not.toHaveProperty("handWritten");
+    }
+  });
+
+  // Each row is ONE edit to the module the emitter wrote.
+  it.each([
+    [
+      "a URLSearchParams seeded with an initializer",
+      "zzquery",
+      "const search = new URLSearchParams();",
+      "const search = new URLSearchParams({});",
+    ],
+    [
+      "the params const under another name",
+      "zzquery",
+      "const search = new URLSearchParams();",
+      "const params = new URLSearchParams();",
+    ],
+    ["a line that appends", "zzquery", 'search.set("q", p.q);', 'search.append("q", p.q);'],
+    // Read through the run's own `search`, not the handler parameter — a lax receiver would read
+    // `search.q` as the argument `q` and re-emit `p.q`.
+    [
+      "a value read off another receiver",
+      "zzquery",
+      'search.set("q", p.q);',
+      'search.set("q", search.q);',
+    ],
+    [
+      "a guard read off another receiver",
+      "zzquery",
+      "if (p.after !== undefined) {\n        search.set",
+      "if (search.after !== undefined) {\n        search.set",
+    ],
+    ["the query string stringified implicitly", "zzquery", "?${search.toString()}`", "?${search}`"],
+    [
+      "the query string without its `?`",
+      "zzquery",
+      "/v1/items?${search.toString()}`",
+      "/v1/items${search.toString()}`",
+    ],
+    [
+      "a qs const beside an unconditional entry",
+      "zzquery",
+      "const path = `/v1/items?",
+      "const qs = search.toString();\n      const path = `/v1/items?",
+    ],
+    [
+      "the conditional suffix beside an unconditional entry",
+      "zzquery",
+      "const path = `/v1/items?${search.toString()}`;",
+      'const qs = search.toString();\n      const path = `/v1/items${qs === "" ? "" : `?${qs}`}`;',
+    ],
+    [
+      "an all-guarded query without its qs const",
+      "zzcond",
+      "const qs = search.toString();\n      const path = `/apps/",
+      "const path = `/apps/",
+    ],
+    [
+      "an all-guarded query writing its `?` outright",
+      "zzcond",
+      'const qs = search.toString();\n      const path = `/apps/${encodeURIComponent(p.appId)}/builds${qs === "" ? "" : `?${qs}`}`;',
+      "const path = `/apps/${encodeURIComponent(p.appId)}/builds?${search.toString()}`;",
+    ],
+    ["a different emptiness test", "zzcond", '${qs === "" ? "" :', '${qs.length === 0 ? "" :'],
+    [
+      "a different separator",
+      "zzcond",
+      ": `?${qs}`}`;\n      return",
+      ": `&${qs}`}`;\n      return",
+    ],
+  ])("refuses %s", (_label, name, from, to) => {
+    expect(derive(fixture(name), swap(from, to)).ok).toBe(false);
   });
 });

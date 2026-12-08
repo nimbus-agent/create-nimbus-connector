@@ -57,7 +57,7 @@ export type ReturnReader = (node: AstNode | undefined) =>
 export type QueryRunReader = (
   statements: readonly AstNode[],
 ) =>
-  | { readonly path: string; readonly query: QueryEntry[]; readonly basePrefix: BasePrefix }
+  | { readonly path: string; readonly query: QueryEntry[]; readonly basePrefix?: BasePrefix }
   | undefined;
 
 export type ConditionalPath = {

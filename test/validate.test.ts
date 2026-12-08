@@ -126,6 +126,25 @@ describe("validateSpec", () => {
       });
       expect(() => validateSpec(s)).toThrow(/Identifier collision: "itemFilter"/);
     });
+
+    // The shared JSON client's query run declares `const search` and, all-guarded, `const qs` in
+    // the same handler block as the hoists (src/emit/server/query.ts's `renderSearchRun`).
+    // test/emitted-globals.test.ts cannot pin these: it sees only FREE identifiers, and both are
+    // declared in the module it parses.
+    it.each(["search", "qs"])("rejects a hoisted argument named %s", (name) => {
+      const s = specWith({
+        tools: [
+          {
+            name: "sentry_a",
+            description: "A.",
+            args: { [name]: { type: "string", optional: true, default: "x" } },
+            path: "/a/",
+            query: [{ name: "q", arg: name }],
+          },
+        ],
+      });
+      expect(() => validateSpec(s)).toThrow(new RegExp(`"${name}".*reserved|reserved.*"${name}"`));
+    });
   });
 
   it("rejects two env accessors with the same local", () => {

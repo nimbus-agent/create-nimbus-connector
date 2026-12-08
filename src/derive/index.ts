@@ -746,8 +746,11 @@ function crossCheckRecognizers(facts: {
   readonly writeHelper: RecognizedWriteHelper | undefined;
   readonly tokenServiceLabels: readonly string[];
   readonly tools: readonly (ToolFields | SearchToolFields)[];
+  /** The module fetches through the shared JSON client, which has no passthrough line at all. */
+  readonly sharedClient: boolean;
 }): Derivation | undefined {
-  const { env, fetchHelper, readHelper, writeHelper, tokenServiceLabels, tools } = facts;
+  const { env, fetchHelper, readHelper, writeHelper, tokenServiceLabels, tools, sharedClient } =
+    facts;
   // Both helpers, in the order their blockers name them — the shape the AWAIT and PASSTHROUGH
   // checks iterate, two of the four below. The presence check builds its own rows, carrying
   // `wanted` and `called` instead, because it asks about the tools rather than about a flag the
@@ -858,6 +861,9 @@ function crossCheckRecognizers(facts: {
   // helper with the line and no query tool regenerates a helper without it; a query tool with no
   // line regenerates one with it. Either way the derived spec would not reproduce this module —
   // the wrong-claim class, caught here because neither recognizer can see the tools' evidence.
+  // The shared JSON client is exempt: it has no passthrough line, and its query tools hand it a
+  // relative path instead (`renderSearchRun`), so there is nothing for the tools to agree with.
+  //
   // `query` is read off the union without narrowing on purpose: `SearchToolFields` is built
   // from `ToolFields` (`Omit<ToolFields, "impl" | "path"> & {...}`), so the field is there for
   // both, and a search tool never carries one anyway (ToolSchema rejects `impl: "search"` beside
@@ -866,9 +872,9 @@ function crossCheckRecognizers(facts: {
   // Same reason as the pair above.
   const queryVerb = anyQuery ? "lacks" : "carries";
   const queryClause = anyQuery ? "a tool declares" : "no tool declares";
-  const passthroughMismatch = helpers.find(
-    (h) => h.helper !== undefined && h.helper.passthrough !== anyQuery,
-  );
+  const passthroughMismatch = sharedClient
+    ? undefined
+    : helpers.find((h) => h.helper !== undefined && h.helper.passthrough !== anyQuery);
   if (passthroughMismatch !== undefined) {
     return blocked(
       "fetch-helper:query-passthrough-mismatch",
@@ -1003,7 +1009,8 @@ function deriveSharedStyleSpec(
     frame.writeScope !== undefined,
     cliRunner?.local,
     cliImports.length > 0,
-    // Read only when a write call's path is itself a method name — see `fetchCall`.
+    // Which query run a query tool writes (`queryTail`), and the call order when a write call's
+    // path is itself a method name (`fetchCall`).
     jsonApi === undefined ? "legacy" : "json-api",
   );
   const cliTools = (toolsResult?.tools ?? []).filter((t) => t.impl === "cli");
@@ -1084,6 +1091,7 @@ function deriveSharedStyleSpec(
     writeHelper,
     tokenServiceLabels,
     tools: toolsResult.tools,
+    sharedClient: jsonApi !== undefined,
   });
   if (disagreement !== undefined) return disagreement;
 
@@ -1148,7 +1156,7 @@ function deriveSharedStyleSpec(
     tools: attribution.tools,
   };
   // The helper form is the spec's to decide, not the module's. A json-api module whose spec would
-  // re-emit the hand-written helpers (a query tool, a client-credentials accessor) is not this
+  // re-emit the hand-written helpers (a client-credentials accessor, `normalizeLeadingSlash`) is not this
   // generator's output. A servers module with hand-written helpers whose spec would otherwise
   // select the shared client is `fetchHelper.handWritten` — recorded, so it regenerates as written
   // (0.16.0 and earlier wrote every servers connector that way). Standalone has only the one form.

@@ -32,8 +32,18 @@ function emitSpec(raw: unknown): Map<string, string> {
   return new Map(formatAll(generate(parseSpec(raw))).map((f) => [displayPath(f.path), f.content]));
 }
 
+/**
+ * A fixture's output. `<name>+hand` is that fixture with `fetchHelper.handWritten`, so a row can
+ * reach the hand-written helpers' `new URL` query run, which a servers-target spec otherwise
+ * replaces with the shared client's `URLSearchParams` one.
+ */
 function emitted(name: string): Map<string, string> {
-  return emitSpec(fixture(name));
+  const [base, hand] = name.split("+");
+  const spec = fixture(base!);
+  if (hand === "hand") {
+    spec["fetchHelper"] = { ...(spec["fetchHelper"] as object), handWritten: true };
+  }
+  return emitSpec(spec);
 }
 
 function derive(files: Map<string, string>) {
@@ -100,7 +110,7 @@ describe("enum arguments and query maps, read back", () => {
   it.each([
     [
       "a guard's query URL on a base other than the fetch helper's",
-      "zzcond",
+      "zzcond+hand",
       "new URL(`https://api.zzcond.test/builds`)",
       "new URL(`https://api.elsewhere.test/builds`)",
     ],
@@ -112,9 +122,15 @@ describe("enum arguments and query maps, read back", () => {
     ],
     [
       "String(...) around an all-string map, which the emitter never writes",
-      "zzcond",
+      "zzcond+hand",
       'u.searchParams.set("state", { open: "o", closed: "c" }[p.state]);',
       'u.searchParams.set("state", String({ open: "o", closed: "c" }[p.state]));',
+    ],
+    [
+      "String(...) around an all-string map in the shared client's search run",
+      "zzcond",
+      'search.set("state", { open: "o", closed: "c" }[p.state]);',
+      'search.set("state", String({ open: "o", closed: "c" }[p.state]));',
     ],
     [
       "a numeric map without its String(...)",
@@ -136,9 +152,15 @@ describe("enum arguments and query maps, read back", () => {
     ],
     [
       "a guard's query run that fetches something other than its path binding",
-      "zzcond",
+      "zzcond+hand",
       "const path = `${u}`;\n      return jsonResult(await zzcondGet(path));",
       "const path = `${u}`;\n      return jsonResult(await zzcondGet(`${u}`));",
+    ],
+    [
+      "a guard's search run that fetches something other than its path binding",
+      "zzcond",
+      "return jsonResult(await zzcondGet(path));\n      }",
+      'return jsonResult(await zzcondGet("/builds"));\n      }',
     ],
   ])("refuses %s", (_label, fixture, from, to) => {
     expect(derive(mutated(fixture, from, to)).ok).toBe(false);
