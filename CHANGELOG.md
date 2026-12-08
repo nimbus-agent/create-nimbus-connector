@@ -29,6 +29,18 @@ longer emits that accessor: the client's config calls `shared/env-json-api.ts`'s
 
 *Nothing pending.*
 
+## [0.19.0](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.18.0...create-nimbus-connector-v0.19.0) (2026-12-08)
+
+
+### Features
+
+* the shared client's header accessor is envAuthHeaders(...) on the servers target ([#161](https://github.com/nimbus-agent/create-nimbus-connector/issues/161)) ([8d8bd2a](https://github.com/nimbus-agent/create-nimbus-connector/commit/8d8bd2acad9c47c9b4be2a0c7a643b83854914bb))
+
+
+### Bug Fixes
+
+* **ci:** give the published-tarball verification a 15-minute propagation window ([#160](https://github.com/nimbus-agent/create-nimbus-connector/issues/160)) ([cffad03](https://github.com/nimbus-agent/create-nimbus-connector/commit/cffad032cc599f84f0509f4e958cc1001e2d4900))
+
 ## [0.18.0](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.17.0...create-nimbus-connector-v0.18.0) (2026-12-08)
 
 
