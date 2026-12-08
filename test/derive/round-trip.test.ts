@@ -204,6 +204,9 @@ const ROUND_TRIP = [
   "zzwriteonly",
   "zzwriterest",
   "zzwrite",
+  "zzcli",
+  "zzcliwrite",
+  "zzcliproject",
   "google-meet",
 ];
 

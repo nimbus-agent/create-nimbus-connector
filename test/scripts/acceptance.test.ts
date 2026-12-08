@@ -354,7 +354,7 @@ describe("refusedEdits", () => {
 
   it("refuses a write-scope edit that deletes text", () => {
     expect(refusedEdits([{ ...insert, new: "> = {}" }], expected)).toContain(
-      "scripts/connector-write-scope.test.ts: a write-scope edit may only insert",
+      "scripts/connector-write-scope.test.ts: an edit to this file may only insert",
     );
   });
 

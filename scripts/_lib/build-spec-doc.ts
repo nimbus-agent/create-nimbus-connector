@@ -396,7 +396,8 @@ const GLOSSES: Readonly<Record<string, string>> = {
   minNimbusVersion: "The manifest's `minNimbusVersion`.",
   env: "The environment variables the connector reads, grouped into the accessors the emitter declares.",
   fetchHelper:
-    "The fetch helper the tools issue their requests through: its name, its base URL and its headers.",
+    "The fetch helper the tools issue their requests through: its name, its base URL and its headers. Required whenever a tool fetches over HTTP: a REST or search tool, or a `preState.path`.",
+  cli: 'The command line a connector\'s `cli` tools run, and how it is run. Required exactly when a tool has `impl: "cli"`, refused on `rest-kit`, and refused by the standalone target. [SPEC-RULES § CLI tools](./SPEC-RULES.md#cli-tools-impl-cli)',
   tools: "The tools the connector registers. `parseSpec` fills it with `[]` when it is absent.",
   writeScope:
     "The scope kinds the connector's writes may target. Required exactly when a tool has a non-`read` `effect`. [SPEC-RULES § Write safety](./SPEC-RULES.md#write-safety-writescope-mutates-recoverable-scopetarget-and-prestate).",
@@ -453,6 +454,21 @@ const GLOSSES: Readonly<Record<string, string>> = {
   "fetchHelper.staticPathStyle":
     "How a fully-static path renders at a call site: quoted, or a backtick template literal.",
 
+  // cli
+  "cli.local":
+    "The JSON runner the emitter declares, through which a `cli` read (and a before-state read) runs.",
+  "cli.command":
+    'The program and the words before every tool\'s own (`["aws", "ec2"]`). Literal words only; no `${arg.X}`.',
+  "cli.suffix":
+    'Words after every tool\'s own, typically the output-format flag (`["--output", "json"]`). Literal words only.',
+  "cli.empty": "What a read returns when the command prints nothing: `{}` or `[]`.",
+  "cli.argGuard":
+    "The shared schema a `cli` tool's plain string argument is emitted through instead of `z.string()`: `cliArg`, `awsCliArg` or `azCliArg`, each refusing a value that starts with `-`.",
+  "cli.env":
+    "The environment the command runs with: the process's own, the AWS credential variables trimmed (`aws`), or `gcloudEnv()` (`gcloud`).",
+  "cli.projectArgs":
+    "Append `gcloudProjectArgs()` — the configured project flag — after every tool's words. Refused beside a `cli` write, which must act on the project its scope check approved.",
+
   // tools[]
   "tools[].name": "The tool's name, as MCP registers it.",
   "tools[].description": "The tool's description, as MCP registers it.",
@@ -464,8 +480,12 @@ const GLOSSES: Readonly<Record<string, string>> = {
   "tools[].pathWhen":
     "Guards evaluated in order before `path`, each selecting a different endpoint when its named argument is absent. `path` is the final unguarded return. [SPEC-RULES § Conditional endpoints](./SPEC-RULES.md#conditional-endpoints-pathwhen).",
   "tools[].impl":
-    'What the tool does: a REST request, a handler that throws `"<tool> not implemented"`, or a substring search over one endpoint\'s rows. `get` is the Stage A spelling of `rest`, normalised at parse time.',
+    'What the tool does: a REST request, a CLI command run as a child process (`cli`), a handler that throws `"<tool> not implemented"`, or a substring search over one endpoint\'s rows. `get` is the Stage A spelling of `rest`, normalised at parse time.',
   "tools[].method": "The HTTP verb, and nothing more.",
+  "tools[].command":
+    "A `cli` tool's own words, between `cli.command` and `cli.suffix`. A word is a literal or exactly `${arg.X}`, naming a declared, required, non-boolean argument. [SPEC-RULES § CLI tools](./SPEC-RULES.md#cli-tools-impl-cli)",
+  "tools[].flags":
+    "A `cli` tool's conditional flags, in the shape of `tools[].query`: each a flag name and the argument after it, pushed onto the argv.",
   "tools[].effect":
     "The author's declaration of intent. The manifest's `hitlRequired` is the deduplicated set of non-`read` effects, and is deliberately not derived from `method`.",
   "tools[].mutates":
@@ -481,6 +501,8 @@ const GLOSSES: Readonly<Record<string, string>> = {
     "How the prior state is read before the write runs. Required when `recoverable` is `false`, refused when it is `true`.",
   "tools[].preState.path":
     "A GET path in the same template language as `path`, beginning with `/`. Its `${arg.X}` references must name declared arguments.",
+  "tools[].preState.command":
+    "A `cli` tool's before-state read: words in the language of `tools[].command`, run through `cli.local`. Exactly one of `path` and `command`.",
   "tools[].body":
     "Argument name → the field name the request body sends it as. Omitted sends every argument the URL does not already carry.",
   "tools[].rows":
@@ -509,6 +531,12 @@ const GLOSSES: Readonly<Record<string, string>> = {
     'Guards the emitted `searchParams.set`: `absent` tests `!== undefined`, `empty` adds `&& !== ""`. Omitted sends the parameter unconditionally.',
   "tools[].query[].map":
     "For an argument with `values`: each value → what the API is sent instead, a string or a number. Its keys must be exactly the argument's `values`.",
+
+  // tools[].flags[]
+  "tools[].flags[].name": "The flag, starting with `-` (`--zone`).",
+  "tools[].flags[].arg": "The tool's argument supplying the flag's value.",
+  "tools[].flags[].omitWhen": "As `tools[].query[].omitWhen`: guards the `args.push`.",
+  "tools[].flags[].map": "As `tools[].query[].map`. A mapped value may not start with `-`.",
 
   // tools[].pathWhen[]
   "tools[].pathWhen[].absent": "The argument tested; this rung wins when it is `undefined`.",

@@ -113,7 +113,7 @@ describe("renderFetchHelper", () => {
     const poisoned = {
       ...clean,
       fetchHelper: {
-        ...clean.fetchHelper,
+        ...clean.fetchHelper!,
         base: "https://api.zz.test/v1` + String(Date.now()) + `",
       },
     };

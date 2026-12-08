@@ -16,9 +16,16 @@ export function hoistedLocals(args: Args): Map<string, string> {
   return out;
 }
 
-function renderOne(a: Arg): string {
+/**
+ * `stringBase` replaces `z.string()` for a plain string argument: a `cli` tool's argument guard
+ * (`cliArg`, `awsCliArg`, `azCliArg` — each a `z.ZodString`, so the modifiers below chain onto it
+ * unchanged). An enum keeps `z.enum`; its members are checked at parse time instead.
+ */
+function renderOne(a: Arg, stringBase?: string): string {
   // `values` replaces the base call, never decorates it: the schema refuses min/max beside it.
-  let s = a.values === undefined ? `z.${a.type}()` : `z.enum(${JSON.stringify(a.values)})`;
+  let s = `z.${a.type}()`;
+  if (a.values !== undefined) s = `z.enum(${JSON.stringify(a.values)})`;
+  else if (a.type === "string" && stringBase !== undefined) s = stringBase;
   if (a.type === "number" && a.int) s += ".int()";
   if (a.min !== undefined) s += `.min(${a.min})`;
   if (a.max !== undefined) s += `.max(${a.max})`;
@@ -27,13 +34,13 @@ function renderOne(a: Arg): string {
 }
 
 /** One `name: z.…()` entry per declared arg, in declaration order, unwrapped and unjoined. */
-export function renderZodFieldList(args: Args): string[] {
-  return Object.entries(args).map(([name, a]) => `${name}: ${renderOne(a)}`);
+export function renderZodFieldList(args: Args, stringBase?: string): string[] {
+  return Object.entries(args).map(([name, a]) => `${name}: ${renderOne(a, stringBase)}`);
 }
 
 /** The comma-joined field list of a zod object, with no wrapper. Always one line. */
-export function renderZodFields(args: Args): string {
-  return renderZodFieldList(args).join(", ");
+export function renderZodFields(args: Args, stringBase?: string): string {
+  return renderZodFieldList(args, stringBase).join(", ");
 }
 
 /**
@@ -44,13 +51,18 @@ export function renderZodFields(args: Args): string {
  * is deliberately indented as if at column 0: generate() returns unformatted source and
  * formatAll() reindents it into whatever nesting the call site puts it in.
  */
-export function renderZodSchema(args: Args, style: "inline" | "expanded" = "inline"): string {
+export function renderZodSchema(
+  args: Args,
+  style: "inline" | "expanded" = "inline",
+  stringBase?: string,
+): string {
   const entries = Object.entries(args);
   // An empty object has no fields to break onto their own lines, and every corpus
   // connector — in both conventions — spells it `z.object({})`.
   if (entries.length === 0) return "z.object({})";
-  if (style === "inline") return `z.object({ ${renderZodFields(args)} })`;
-  return ["z.object({", ...renderZodFieldList(args).map((f) => `  ${f},`), "})"].join("\n");
+  if (style === "inline") return `z.object({ ${renderZodFields(args, stringBase)} })`;
+  const fields = renderZodFieldList(args, stringBase).map((f) => `  ${f},`);
+  return ["z.object({", ...fields, "})"].join("\n");
 }
 
 /**

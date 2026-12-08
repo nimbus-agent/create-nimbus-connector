@@ -7,19 +7,23 @@
  */
 
 import { beforeAll, describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initFormatter } from "../src/format.ts";
 import {
   biomeFormatTs,
   bumpConnectorCount,
+  CLI_GUARDS_TEST,
   countEditPatterns,
   GATES_TEST,
   genericNextSteps,
+  INSERT_ONLY_FILES,
   LAUNCHER_DOC,
   parseNextSteps,
   planNextSteps,
   renderNextSteps,
+  TOOL_CONTRACT_TEST,
   WRITE_SCOPE_TEST,
 } from "../src/next-steps.ts";
 import { type ConnectorSpec, parseSpec } from "../src/spec.ts";
@@ -60,10 +64,21 @@ const WRITE_SCOPE = [
   "",
 ].join("\n");
 
+/** Stand-ins for the two CLI lists: the declaration lines next-steps anchors on, and entries. */
+const TOOL_CONTRACT = [
+  "const CLI_BACKED = new Map<string, readonly string[]>([",
+  '  ["alpha", ["alphactl"]],',
+  "]);",
+  "",
+].join("\n");
+const CLI_GUARDS = ["const EXPECTED_SPAWNING = [", '  "alpha",', '  "zzz",', "];", ""].join("\n");
+
 const FILES: Record<string, string> = {
   [GATES_TEST]: GATES,
   [LAUNCHER_DOC]: DOC,
   [WRITE_SCOPE_TEST]: WRITE_SCOPE,
+  [TOOL_CONTRACT_TEST]: TOOL_CONTRACT,
+  [CLI_GUARDS_TEST]: CLI_GUARDS,
 };
 const read = (rel: string): string | undefined => FILES[rel];
 const identity = (s: string): string => s;
@@ -113,6 +128,65 @@ describe("planNextSteps for a read-only connector", () => {
 
   it("does not touch the write-scope table", () => {
     expect(plan.edits.map((e) => e.file)).not.toContain(WRITE_SCOPE_TEST);
+  });
+});
+
+describe("planNextSteps for a cli connector", () => {
+  const plan = planNextSteps(fixture("zzcli"), read, identity);
+  const after = apply(FILES, plan.edits);
+
+  it("lists it in CLI_BACKED with the binary its command line starts with", async () => {
+    expect(plan.manual).toEqual([]);
+    // Compiled and loaded, not searched: a substring would also match a commented-out entry.
+    const dir = mkdtempSync(join(tmpdir(), "cnc-next-steps-"));
+    try {
+      const file = join(dir, "contract.ts");
+      writeFileSync(file, `${after[TOOL_CONTRACT_TEST]}\nexport { CLI_BACKED };\n`);
+      const { CLI_BACKED } = (await import(file)) as { CLI_BACKED: Map<string, string[]> };
+      expect([...CLI_BACKED]).toEqual([
+        ["zzcli", ["zzctl"]],
+        ["alpha", ["alphactl"]],
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("lists it in EXPECTED_SPAWNING in sorted position", () => {
+    expect(after[CLI_GUARDS_TEST]).toBe(
+      ["const EXPECTED_SPAWNING = [", '  "alpha",', '  "zzcli",', '  "zzz",', "];", ""].join("\n"),
+    );
+  });
+
+  it("only inserts, so the gate can hold the edit to exactly what it computes", () => {
+    for (const e of plan.edits.filter((x) => INSERT_ONLY_FILES.includes(x.file))) {
+      expect(e.new.includes(e.old)).toBe(true);
+    }
+  });
+
+  it("prints a manual step, never a guess, when a list is not in the shape it reads", () => {
+    const broken: Record<string, string> = {
+      ...FILES,
+      [CLI_GUARDS_TEST]: "const EXPECTED_SPAWNING = [...OTHERS];\n",
+    };
+    const p = planNextSteps(fixture("zzcli"), (rel) => broken[rel], identity);
+    expect(p.manual).toEqual([
+      `${CLI_GUARDS_TEST}: add "zzcli" to EXPECTED_SPAWNING in sorted position.`,
+    ]);
+    const missing = planNextSteps(
+      fixture("zzcli"),
+      (rel) => (rel === TOOL_CONTRACT_TEST ? undefined : FILES[rel]),
+      identity,
+    );
+    expect(missing.manual).toEqual([
+      `${TOOL_CONTRACT_TEST}: add ["zzcli", ["zzctl"]] to CLI_BACKED.`,
+    ]);
+  });
+
+  it("prints neither edit for a connector with no cli tools", () => {
+    const files = planNextSteps(fixture("zzreadonly"), read, identity).edits.map((e) => e.file);
+    expect(files).not.toContain(TOOL_CONTRACT_TEST);
+    expect(files).not.toContain(CLI_GUARDS_TEST);
   });
 });
 
@@ -362,6 +436,22 @@ describe("planNextSteps for a replacement", () => {
       expect(parseNextSteps(rendered)).toEqual({ edits: [], manual: plan.manual });
     });
   }
+
+  // Whether the OLD connector spawned a CLI, and which binary, is not in the spec, so the step
+  // names both CLI lists either way: kept in step with this binary, or emptied of the connector.
+  it("asks a cli replacement to keep both CLI lists in step with its binary", () => {
+    const [step] = planNextSteps(fixture("zzcli"), read, identity, { replacing: true }).manual;
+    expect(step).toContain(`It spawns zzctl: make sure ${TOOL_CONTRACT_TEST}'s CLI_BACKED`);
+    expect(step).toContain('["zzctl"] (replacing the binary there if it changed)');
+    expect(step).toContain(`${CLI_GUARDS_TEST}'s EXPECTED_SPAWNING lists it`);
+  });
+
+  it("asks a replacement that spawns nothing to remove any CLI entries it had", () => {
+    const [step] = planNextSteps(fixture("zzreadonly"), read, identity, { replacing: true }).manual;
+    expect(step).toContain(
+      `It spawns no CLI: if it did before, remove its entries from ${TOOL_CONTRACT_TEST}'s CLI_BACKED`,
+    );
+  });
 });
 
 describe("planNextSteps for a directory not named after the spec", () => {

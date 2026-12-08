@@ -6,13 +6,15 @@ import { type ConnectorSpec, consentWriteTools } from "./spec.ts";
  * The edits a nimbus-mcp-servers checkout needs beside a new connector before its own
  * `bun run check` passes — the ones the CLI prints and never makes.
  *
- * The CLI writes the connector and its `exports` key. Three other places pin facts about the
- * set of connectors, and each exists so that a change which silently drops a connector fails:
+ * The CLI writes the connector and its `exports` key. Other places pin facts about the set of
+ * connectors, and each exists so that a change which silently drops a connector fails:
  *
  * - `scripts/connector-gates.test.ts` pins the connector-directory count;
  * - `docs/standalone-launcher.md` states the eligibility counts, which a launcher test recomputes;
  * - for a connector with write tools, `scripts/connector-write-scope.test.ts`'s `WRITES` table
- *   lists each write tool's scope target, and a test compares that table with the tree.
+ *   lists each write tool's scope target, and a test compares that table with the tree;
+ * - for a `cli` connector, `scripts/connector-tool-contract.test.ts`'s `CLI_BACKED` names the
+ *   binary it spawns, and `scripts/cli-argument-guards.test.ts`'s `EXPECTED_SPAWNING` lists it.
  *
  * A generator that edited them would defeat them, so the CLI prints each edit exactly — the text to
  * replace and its replacement — computed from the SPEC and the files in the checkout, never from
@@ -21,10 +23,24 @@ import { type ConnectorSpec, consentWriteTools } from "./spec.ts";
  * manual step and never guessed; the gate fails on one.
  */
 
-/** The three files, as paths relative to the checkout root, `/`-separated. */
+/** The files, as paths relative to the checkout root, `/`-separated. */
 export const GATES_TEST = "scripts/connector-gates.test.ts";
 export const LAUNCHER_DOC = "docs/standalone-launcher.md";
 export const WRITE_SCOPE_TEST = "scripts/connector-write-scope.test.ts";
+/** `CLI_BACKED`: each CLI connector and the binary it spawns, which moves it to the cli contract. */
+export const TOOL_CONTRACT_TEST = "scripts/connector-tool-contract.test.ts";
+/** `EXPECTED_SPAWNING`: the sorted ids of every connector that spawns a CLI. */
+export const CLI_GUARDS_TEST = "scripts/cli-argument-guards.test.ts";
+
+/**
+ * The files whose edits only insert, and must equal what this module computes — as against a
+ * count edit, which `countEditPatterns` describes by shape.
+ */
+export const INSERT_ONLY_FILES: readonly string[] = [
+  WRITE_SCOPE_TEST,
+  TOOL_CONTRACT_TEST,
+  CLI_GUARDS_TEST,
+];
 
 /** One printed edit: replace `old`, which occurs exactly once in `file`, with `new`. */
 export type FileEdit = {
@@ -259,6 +275,68 @@ function writeScopeSteps(
   ];
 }
 
+const CLI_BACKED_HEADER = "const CLI_BACKED = new Map<string, readonly string[]>([";
+const SPAWNING_HEADER = "const EXPECTED_SPAWNING = [";
+
+/** The binary a `cli` connector spawns: the first word of its command line. */
+function cliBinary(spec: ConnectorSpec): string | undefined {
+  return spec.cli?.command[0];
+}
+
+/**
+ * The two lists a nimbus-mcp-servers checkout keeps of its CLI connectors. `CLI_BACKED` moves a
+ * connector out of the HTTP contract — which demands a credential from the environment, and a CLI
+ * connector reads none: the CLI holds the session — into the cli contract, which checks it spawns
+ * the binary named. `EXPECTED_SPAWNING` is the sorted list the argument-guard sweep holds the tree
+ * to. Each edit anchors on its list's declaration line, which occurs once, and only inserts.
+ */
+function cliSteps(spec: ConnectorSpec, read: ReadFile, dir: string): (FileEdit | string)[] {
+  const binary = cliBinary(spec);
+  if (binary === undefined) return [];
+  const out: (FileEdit | string)[] = [];
+
+  const contract = read(TOOL_CONTRACT_TEST);
+  if (contract === undefined || !once(contract, CLI_BACKED_HEADER)) {
+    out.push(`${TOOL_CONTRACT_TEST}: add ["${dir}", ["${binary}"]] to CLI_BACKED.`);
+  } else {
+    out.push({
+      file: TOOL_CONTRACT_TEST,
+      why: `list ${dir} in CLI_BACKED, spawning ${binary}`,
+      old: CLI_BACKED_HEADER,
+      new: `${CLI_BACKED_HEADER}\n  [${JSON.stringify(dir)}, [${JSON.stringify(binary)}]],`,
+    });
+  }
+
+  const guards = read(CLI_GUARDS_TEST);
+  const manual = `${CLI_GUARDS_TEST}: add "${dir}" to EXPECTED_SPAWNING in sorted position.`;
+  const lines = guards?.split("\n");
+  const start = lines?.findIndex((l) => l === SPAWNING_HEADER) ?? -1;
+  if (guards === undefined || lines === undefined || !once(guards, SPAWNING_HEADER)) {
+    out.push(manual);
+    return out;
+  }
+  // The entries, one quoted id per line, up to the closing `];`.
+  const entries: string[] = [];
+  for (const line of lines.slice(start + 1)) {
+    const m = /^ {2}"([^"]+)",$/.exec(line);
+    if (m === null) break;
+    entries.push(m[1] as string);
+  }
+  if (lines[start + 1 + entries.length] !== "];" || entries.includes(dir)) {
+    out.push(manual);
+    return out;
+  }
+  const before = entries.filter((e) => e < dir).length;
+  const old = lines.slice(start, start + 1 + before).join("\n");
+  out.push({
+    file: CLI_GUARDS_TEST,
+    why: `list ${dir} in EXPECTED_SPAWNING`,
+    old,
+    new: `${old}\n  ${JSON.stringify(dir)},`,
+  });
+  return out;
+}
+
 export type PlanOptions = {
   /**
    * The connector directory or its `exports` key already existed: this run replaced a connector
@@ -273,13 +351,34 @@ export type PlanOptions = {
   readonly dir?: string;
 };
 
+/**
+ * What a replacement must do to the two CLI lists. Whether the old connector spawned a CLI, and
+ * which binary, is not in the spec, so the step always names both outcomes: listed with this binary
+ * when the new one spawns, removed from both when it does not.
+ */
+function cliReconciliation(spec: ConnectorSpec): string {
+  const binary = cliBinary(spec);
+  if (binary === undefined) {
+    return (
+      `It spawns no CLI: if it did before, remove its entries from ${TOOL_CONTRACT_TEST}'s ` +
+      `CLI_BACKED and ${CLI_GUARDS_TEST}'s EXPECTED_SPAWNING.`
+    );
+  }
+  return (
+    `It spawns ${binary}: make sure ${TOOL_CONTRACT_TEST}'s CLI_BACKED lists it with ` +
+    `["${binary}"] (replacing the binary there if it changed) and ${CLI_GUARDS_TEST}'s ` +
+    "EXPECTED_SPAWNING lists it."
+  );
+}
+
 /** The manual step a replacement prints in place of every count and `WRITES` edit. */
 export function replacementStep(spec: ConnectorSpec): string {
   return (
     `replacement: ${spec.name} already existed, so the counts in ${GATES_TEST} and ` +
     `${LAUNCHER_DOC} are unchanged. Update its existing WRITES entry and import in ` +
     `${WRITE_SCOPE_TEST} by hand (add or remove them if it gained or lost write tools), and move ` +
-    `it between ${LAUNCHER_DOC}'s eligibility counts if it changed between read-only and write.`
+    `it between ${LAUNCHER_DOC}'s eligibility counts if it changed between read-only and write.` +
+    ` ${cliReconciliation(spec)}`
   );
 }
 
@@ -295,6 +394,7 @@ export function planNextSteps(
   if (consentWriteTools(spec).length > 0) {
     all.push(...writeScopeSteps(spec, read, format, options.dir ?? spec.name));
   }
+  all.push(...cliSteps(spec, read, options.dir ?? spec.name));
   return {
     edits: all.filter((s): s is FileEdit => typeof s !== "string"),
     manual: all.filter((s): s is string => typeof s === "string"),
@@ -314,6 +414,13 @@ export function genericNextSteps(spec: ConnectorSpec, format: FormatTs): string[
     out.push(
       `${WRITE_SCOPE_TEST}: add \`${importLine(spec).line}\` in sorted position, and this entry ` +
         `to WRITES:\n${entry ?? "  (one case per write tool: name, mutates, args, kind:value)"}`,
+    );
+  }
+  const binary = cliBinary(spec);
+  if (binary !== undefined) {
+    out.push(
+      `${TOOL_CONTRACT_TEST}: add [${JSON.stringify(spec.name)}, [${JSON.stringify(binary)}]] to CLI_BACKED.`,
+      `${CLI_GUARDS_TEST}: add ${JSON.stringify(spec.name)} to EXPECTED_SPAWNING in sorted position.`,
     );
   }
   return out;

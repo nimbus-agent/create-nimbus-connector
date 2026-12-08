@@ -58,7 +58,20 @@ function mappedExpr(
  * The `searchParams` statements for one tool, unindented — `renderQueryBlock` below indents them
  * along with the rest of the block they sit in.
  */
-export function renderQueryLines(query: readonly QueryParam[], ctx: QueryContext): string[] {
+/**
+ * The statement that sends one entry: `u.searchParams.set(...)` for a query, `args.push(...)` for
+ * a `cli` tool's flag (src/emit/server/cli.ts). Everything else about an entry — its guard, its
+ * `String(...)` wrap, its map — is decided here once for both.
+ */
+export type EntryWriter = (key: string, value: string) => string;
+
+const setSearchParam: EntryWriter = (key, value) => `u.searchParams.set(${key}, ${value});`;
+
+export function renderQueryLines(
+  query: readonly QueryParam[],
+  ctx: QueryContext,
+  write: EntryWriter = setSearchParam,
+): string[] {
   const lines: string[] = [];
   for (const q of query) {
     const key = JSON.stringify(q.name);
@@ -74,14 +87,10 @@ export function renderQueryLines(query: readonly QueryParam[], ctx: QueryContext
           ? `String(${value})`
           : value;
     if (q.omitWhen === undefined) {
-      lines.push(`u.searchParams.set(${key}, ${rendered});`);
+      lines.push(write(key, rendered));
       continue;
     }
-    lines.push(
-      `if (${guardExpr(value, q.omitWhen)}) {`,
-      `  u.searchParams.set(${key}, ${rendered});`,
-      "}",
-    );
+    lines.push(`if (${guardExpr(value, q.omitWhen)}) {`, `  ${write(key, rendered)}`, "}");
   }
   return lines;
 }

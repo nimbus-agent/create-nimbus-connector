@@ -3,16 +3,27 @@ import { importNames, importSource, isTypeOnlyImport } from "../read.ts";
 
 const MCP_TOOL_KIT = "../../../shared/mcp-tool-kit.ts";
 const REST_TOOL_KIT = "../../../shared/rest-tool-kit.ts";
+const CLI_JSON_KIT = "../../../shared/cli-json-kit.ts";
+const NIMBUS_SPAWN = "../../../shared/nimbus-spawn.ts";
+const RUN_CLI_JSON = "../../../shared/run-cli-json.ts";
 
 /** The slice of a raw derived spec the kit-import rule reads. */
 type RawSpec = {
   readonly style?: unknown;
   readonly writeScope?: unknown;
+  readonly cli?: {
+    readonly argGuard?: unknown;
+    readonly env?: unknown;
+    readonly projectArgs?: unknown;
+  };
   readonly env?: readonly { readonly auth?: unknown; readonly credentialsIn?: unknown }[];
   readonly tools: readonly {
     readonly impl?: unknown;
     readonly effect?: unknown;
     readonly preState?: unknown;
+    readonly args?: Readonly<
+      Record<string, { readonly type?: unknown; readonly values?: unknown }>
+    >;
   }[];
 };
 
@@ -71,7 +82,9 @@ export function expectedKitImports(spec: RawSpec): Map<string, readonly Name[]> 
     (e) => e.auth === "basic" || (e.auth === "client-credentials" && e.credentialsIn === "basic"),
   );
   const rest = spec.tools.some((t) => t.impl === undefined || t.impl === "rest");
+  const cli = spec.tools.some((t) => t.impl === "cli");
   return new Map([
+    ...cliKitImports(spec, writes),
     [
       MCP_TOOL_KIT,
       [
@@ -79,11 +92,54 @@ export function expectedKitImports(spec: RawSpec): Map<string, readonly Name[]> 
           ? [plain("createRegisterSimpleTool"), plain("createZodToolRegistrar")]
           : []),
         ...(basic ? [plain("encodeBasicAuthHeader")] : []),
-        ...(rest ? [{ imported: "mcpJsonResult", local: "jsonResult" }] : []),
+        ...(rest || cli ? [{ imported: "mcpJsonResult", local: "jsonResult" }] : []),
       ],
     ],
     [REST_TOOL_KIT, []],
   ]);
+}
+
+/**
+ * The three CLI kits' imports (src/emit/server/cli.ts's `cliKitNames` and the two single-name
+ * imports beside it): the runner and `nimbusSpawn` when a `cli` read or a before-state read runs
+ * it, `runCliOkThrowing` when a `cli` write does, the guard when a `cli` tool has a plain string
+ * arg, and the gcloud helpers by `cli.env` / `cli.projectArgs`. Biome orders the kit's names, so
+ * they are sorted here the way it sorts them.
+ */
+function cliKitImports(
+  spec: RawSpec,
+  writes: readonly RawSpec["tools"][number][],
+): [string, readonly Name[]][] {
+  const tools = spec.tools.filter((t) => t.impl === "cli");
+  const cliWrites = tools.filter((t) => writes.includes(t));
+  const runner = tools.some(
+    (t) =>
+      !cliWrites.includes(t) ||
+      (typeof t.preState === "object" && t.preState !== null && "command" in t.preState),
+  );
+  const write = cliWrites.length > 0;
+  const guard = tools.some((t) =>
+    Object.values(t.args ?? {}).some((a) => a.type === "string" && a.values === undefined),
+  );
+  const argGuard = spec.cli?.argGuard;
+  const guardName = argGuard === "aws" ? "awsCliArg" : argGuard === "az" ? "azCliArg" : "cliArg";
+  const kit = [
+    ...(runner ? ["createCliJsonRunner"] : []),
+    ...(guard ? [guardName] : []),
+    ...(spec.cli?.env === "gcloud" && (runner || write) ? ["gcloudEnv"] : []),
+    ...(spec.cli?.projectArgs === "gcloud" ? ["gcloudProjectArgs"] : []),
+  ].sort((a, b) => {
+    // Biome's named-import order: first letter case-insensitively, then ordinal.
+    const la = a.charAt(0).toLowerCase();
+    const lb = b.charAt(0).toLowerCase();
+    if (la !== lb) return la < lb ? -1 : 1;
+    return a < b ? -1 : 1;
+  });
+  return [
+    [CLI_JSON_KIT, kit.map(plain)],
+    [NIMBUS_SPAWN, runner ? [plain("nimbusSpawn")] : []],
+    [RUN_CLI_JSON, write ? [plain("runCliOkThrowing")] : []],
+  ];
 }
 
 function isWrite(effect: unknown): boolean {

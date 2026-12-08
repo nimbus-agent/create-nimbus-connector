@@ -16,8 +16,15 @@ import {
   stringLit,
   throwArgument,
 } from "../read.ts";
-import { type ArgFields, recognizeArgs, type SchemaShape, schemaShapeOf } from "./args.ts";
+import {
+  type ArgFields,
+  type ArgGuard,
+  recognizeArgs,
+  type SchemaShape,
+  schemaShapeOf,
+} from "./args.ts";
 import { type BodyTool, recognizeBodyExpr } from "./body.ts";
+import { type CliArgv, type CliEnv, recognizeCliHandler } from "./cli.ts";
 import { type QueryRunReader, recognizeConditionalPath } from "./conditional-path.ts";
 import {
   combineStaticStyles,
@@ -66,7 +73,10 @@ export type ToolFields = {
    * other tool kind, the same omit-the-default discipline `method` already uses below, so a
    * non-stub tool's derived spec is byte-unchanged by this field's existence.
    */
-  impl?: "stub";
+  impl?: "stub" | "cli";
+  /** A `cli` tool's argv words and flags (server/cli.ts); omitted for every other kind. */
+  command?: string[];
+  flags?: QueryEntry[];
   /**
    * Omitted for GET, so ToolSchema's `.default("GET")` applies and a read connector's derived
    * spec is byte-unchanged by this field's existence. Two emitted shapes carry a method literal
@@ -152,6 +162,12 @@ type ToolShape = {
   staticStyle?: StaticPathStyle;
   schemaShape: SchemaShape;
   basePrefix?: BasePrefix;
+  /**
+   * A `cli` tool's evidence about the connector's `cli` block, which only the assembly can hold
+   * against the runner it recognized: the runner a read called, a write's own argv and env, and
+   * the argument guard its schema used.
+   */
+  cli?: CliEvidence;
   /** Per `pathWhen` guard: the prefix its query path still carries — see `ConditionalPath`. */
   guardPrefixes?: (BasePrefix | undefined)[];
 };
@@ -176,6 +192,15 @@ export type ToolsResult = {
    * tool has such a guard, so every other result is what it always was.
    */
   guardPrefixes?: readonly ((BasePrefix | undefined)[] | undefined)[];
+  /** Every `cli` tool's evidence, in tool order — see `CliEvidence`. */
+  cliEvidence?: readonly CliEvidence[];
+};
+
+/** What one `cli` tool says about the connector's `cli` block — see `ToolShape.cli`. */
+export type CliEvidence = {
+  readonly runner?: string;
+  readonly write?: { readonly argv: CliArgv; readonly env: CliEnv };
+  readonly guard?: ArgGuard;
 };
 
 /** The per-tool evidence `toolColumns` reads — the part both styles' shapes have in common. */
@@ -253,16 +278,62 @@ function recognizeRegShape(
   call: AstNode | undefined,
   write: WriteCall | undefined,
   helperLocal: string,
+  cliRunner: string | undefined,
 ): ToolShape | undefined {
-  if (write !== undefined) return recognizeWriteShape(write, helperLocal);
+  if (write !== undefined) return recognizeWriteShape(write, helperLocal, cliRunner);
   if (call === undefined) return undefined;
   const parts = regCallParts(call);
   if (parts === undefined) return recognizeSearchShape(call, helperLocal);
   return (
     recognizeOne(parts, helperLocal) ??
     recognizeSearchShape(call, helperLocal) ??
+    recognizeCliShape(parts) ??
     recognizeStubShape(parts)
   );
+}
+
+/**
+ * A `cli` tool's registration (src/emit/server/cli.ts's `renderCliTool`): its schema, its handler
+ * read by server/cli.ts, and — for a write — its consent config, whose before-state is read
+ * through the module's runner. Always a block, and no evidence for `handlerStyle`: the emitter
+ * writes the block whatever that field says.
+ */
+function recognizeCliShape(
+  parts: RegCallParts,
+  write?: { readonly config: AstNode; readonly runner: string | undefined },
+): ToolShape | undefined {
+  const argsResult = recognizeArgs(parts.schemaNode, true);
+  if (argsResult === undefined) return undefined;
+  const handler = recognizeCliHandler(parts.handlerNode, argsResult.args, write !== undefined);
+  if (handler === undefined) return undefined;
+  let fields: ToolFields = {
+    name: parts.name,
+    description: parts.description,
+    args: handler.args,
+    impl: "cli",
+    command: handler.command,
+    ...(handler.flags === undefined ? {} : { flags: handler.flags }),
+  };
+  if (write !== undefined) {
+    const config = recognizeWriteConfig(write.config, fields, {
+      kind: "cli",
+      runner: write.runner,
+    });
+    if (config === undefined) return undefined;
+    fields = { ...fields, args: config.args, ...config.fields };
+  }
+  return {
+    fields,
+    isBlock: true,
+    hasHoists: Object.values(handler.args).some((a) => a.default !== undefined),
+    votesHandlerStyle: false,
+    schemaShape: schemaShapeOf(argsResult),
+    cli: {
+      ...(handler.runner === undefined ? {} : { runner: handler.runner }),
+      ...(handler.write === undefined ? {} : { write: handler.write }),
+      ...(argsResult.guard === undefined ? {} : { guard: argsResult.guard }),
+    },
+  };
 }
 
 /**
@@ -275,7 +346,13 @@ function recognizeRegShape(
  * tool carries no `handlerStyle` evidence, and is one of the forced-block shapes `ToolShape`'s
  * docstring lists.
  */
-function recognizeWriteShape(write: WriteCall, helperLocal: string): ToolShape | undefined {
+function recognizeWriteShape(
+  write: WriteCall,
+  helperLocal: string,
+  cliRunner: string | undefined,
+): ToolShape | undefined {
+  const cli = recognizeCliShape(write.parts, { config: write.config, runner: cliRunner });
+  if (cli !== undefined) return cli;
   const inner = recognizeOne(write.parts, helperLocal) ?? recognizeStubShape(write.parts);
   if (!inner?.isBlock) return undefined;
   const fields = inner.fields as ToolFields;
@@ -776,8 +853,13 @@ export function recognizeTools(
   claims: ClaimSet,
   helperLocal: string | undefined,
   consent = false,
+  cliRunner?: string,
+  hasCli = false,
 ): ToolsResult | undefined {
-  if (helperLocal === undefined) return undefined;
+  // A `cli` connector may have no fetch helper at all. The empty string names no identifier, so
+  // every HTTP recognizer below refuses — exactly what a module with no helper should get.
+  if (helperLocal === undefined && !hasCli) return undefined;
+  const helper = helperLocal ?? "";
 
   // A write tool's `registerWriteTool(...)` call is a registration like `reg(...)`, in the same
   // spec order — `renderHandRolledTools` interleaves the two exactly as `spec.tools` lists them.
@@ -799,7 +881,7 @@ export function recognizeTools(
 
   const shapes: ToolShape[] = [];
   for (const { call, write } of regs) {
-    const shape = recognizeRegShape(call, write, helperLocal);
+    const shape = recognizeRegShape(call, write, helper, cliRunner);
     if (shape === undefined) return undefined;
     shapes.push(shape);
   }
@@ -820,5 +902,8 @@ export function recognizeTools(
   return {
     ...toolColumns(shapes),
     ...(hasBlockWithoutHoists ? { handlerStyle: "block" as const } : {}),
+    ...(shapes.some((s) => s.cli !== undefined)
+      ? { cliEvidence: shapes.flatMap((s) => (s.cli === undefined ? [] : [s.cli])) }
+      : {}),
   };
 }

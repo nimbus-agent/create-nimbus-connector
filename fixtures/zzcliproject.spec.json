@@ -1,0 +1,39 @@
+{
+  "name": "zzcliproject",
+  "displayName": "ZZ CLI Project",
+  "description": "Synthetic fixture exercising a read-only gcloud cli connector that appends the configured project. Matches no real connector.",
+  "serviceLabel": "gcloud zzlogs",
+  "style": "read-only-kit",
+  "cli": {
+    "local": "zzlogs",
+    "command": ["gcloud", "zzlogs"],
+    "suffix": ["--format", "json"],
+    "empty": "array",
+    "env": "gcloud",
+    "projectArgs": "gcloud"
+  },
+  "tools": [
+    {
+      "name": "zzcliproject_read",
+      "description": "Read log entries matching a filter.",
+      "impl": "cli",
+      "command": ["read", "${arg.filter}"],
+      "flags": [{ "name": "--limit", "arg": "limit" }],
+      "args": {
+        "filter": { "type": "string" },
+        "limit": { "type": "number", "int": true, "min": 1, "max": 1000, "optional": true, "default": 50 }
+      }
+    },
+    {
+      "name": "zzcliproject_tail",
+      "description": "Tail one stream; the command is a single enum word, followed by a flag.",
+      "impl": "cli",
+      "command": ["${arg.stream}"],
+      "flags": [{ "name": "--since", "arg": "since", "omitWhen": "empty" }],
+      "args": {
+        "stream": { "type": "string", "values": ["tail", "follow"] },
+        "since": { "type": "string", "optional": true }
+      }
+    }
+  ]
+}

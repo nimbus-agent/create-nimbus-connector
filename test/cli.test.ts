@@ -474,7 +474,7 @@ describe("buildSpec (promptForSpec's spec-construction logic)", () => {
     expect(spec.env).toHaveLength(1);
     expect(spec.env[0]?.auth).toBe("bearer");
     expect(spec.env[0]?.vars).toEqual(["ACME_TOKEN"]);
-    expect(spec.fetchHelper.headers).toBeUndefined();
+    expect(spec.fetchHelper!.headers).toBeUndefined();
   });
 
   it("maps auth: token to style: hand-rolled with a single auth: headers env entry", () => {
@@ -483,7 +483,7 @@ describe("buildSpec (promptForSpec's spec-construction logic)", () => {
     expect(spec.env).toHaveLength(1);
     expect(spec.env[0]?.auth).toBe("headers");
     expect(spec.env[0]?.headerNames).toEqual(["X-Api-Key"]);
-    expect(spec.fetchHelper.headers).toBe("headers");
+    expect(spec.fetchHelper!.headers).toBe("headers");
   });
 
   it("maps auth: basic to style: hand-rolled with a single auth: headers env entry", () => {
@@ -492,7 +492,7 @@ describe("buildSpec (promptForSpec's spec-construction logic)", () => {
     expect(spec.env).toHaveLength(1);
     expect(spec.env[0]?.auth).toBe("headers");
     expect(spec.env[0]?.headerNames).toEqual(["Authorization"]);
-    expect(spec.fetchHelper.headers).toBe("headers");
+    expect(spec.fetchHelper!.headers).toBe("headers");
   });
 
   it("emits every requested tool as impl: stub", () => {

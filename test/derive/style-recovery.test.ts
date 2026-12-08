@@ -255,7 +255,8 @@ function collectStaticStyles(
       const args = node["arguments"] as RawNode[];
       record(pathExpressionOf(args[3]!));
     });
-  } else {
+  } else if (spec.fetchHelper !== undefined) {
+    // A connector with no fetch helper (every tool a `cli` one) fetches no path, so it has none.
     const local = spec.fetchHelper.local;
     const names = new Set([local, `${local}Send`]);
     walk(body, (node) => {

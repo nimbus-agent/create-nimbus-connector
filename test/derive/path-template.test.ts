@@ -208,7 +208,7 @@ describe("recognizePath", () => {
     // boolean ternary — this is the ground truth the PathLocal built below asserts against.
     expect(file.content).toContain('const scope = p.scope ?? "all";');
 
-    const pathArg = findPathArg(file.content, spec.fetchHelper.local, 1);
+    const pathArg = findPathArg(file.content, spec.fetchHelper!.local, 1);
     const recovered = recognizePath(
       pathArg as never,
       new Map([["scope", { arg: "scope", bool: false }]]),

@@ -797,6 +797,12 @@ type QueryIssue = { path: (string | number)[]; message: string };
 type AddQueryIssue = (issue: QueryIssue) => void;
 
 /**
+ * Which array a query-shaped entry sits in, for the messages: a REST tool's `query`, or a `cli`
+ * tool's `flags`, which takes the same entries — `name` is then the flag — under the same rules.
+ */
+type QueryField = "query" | "flags";
+
+/**
  * The structural rejections for `pathWhen`, checked ahead of the per-guard loop in the
  * tool `superRefine`: a tool that may not carry `pathWhen` at all should not ALSO be
  * told its individual guards are malformed — the guards are meaningless in a shape that
@@ -871,8 +877,9 @@ function checkQueryEntryArg(
   arg: z.infer<typeof ArgSchema>,
   at: readonly (string | number)[],
   add: AddQueryIssue,
+  field: QueryField = "query",
 ): void {
-  checkQueryMap(q, arg, at, add);
+  checkQueryMap(q, arg, at, add, field);
   // Comparing a number or boolean to "" is TS2367 in the generated package, and passing
   // that comparison's operand to `set` is TS2345 — compiled to confirm, not assumed. The same
   // TS2367 holds for an enum whose `values` do not include "": the comparison has no overlap.
@@ -880,7 +887,7 @@ function checkQueryEntryArg(
     add({
       path: [...at, "omitWhen"],
       message:
-        `"query" entry ${JSON.stringify(q.name)} sets omitWhen: "empty", but arg ` +
+        `"${field}" entry ${JSON.stringify(q.name)} sets omitWhen: "empty", but arg ` +
         (arg.values === undefined
           ? `${JSON.stringify(q.arg)} declares type ${JSON.stringify(arg.type)} — comparing ` +
             `a ${arg.type} to "" does not typecheck`
@@ -906,7 +913,7 @@ function checkQueryEntryArg(
       add({
         path: [...at, "omitWhen"],
         message:
-          `"query" entry ${JSON.stringify(q.name)} names arg ${JSON.stringify(q.arg)}, ` +
+          `"${field}" entry ${JSON.stringify(q.name)} names arg ${JSON.stringify(q.arg)}, ` +
           'which can be undefined ("optional": true, no "default", not type "boolean") ' +
           'but declares no "omitWhen" — set "omitWhen" to "absent" or "empty", or the ' +
           'parameter is sent as an unconditional (and possibly literal-"undefined") value',
@@ -917,7 +924,7 @@ function checkQueryEntryArg(
     add({
       path: [...at, "omitWhen"],
       message:
-        `"query" entry ${JSON.stringify(q.name)} sets omitWhen, but arg ` +
+        `"${field}" entry ${JSON.stringify(q.name)} sets omitWhen, but arg ` +
         `${JSON.stringify(q.arg)} ${violations} — its value can never be ` +
         "undefined, so the guard can never omit the parameter",
     });
@@ -934,13 +941,14 @@ function checkQueryMap(
   arg: z.infer<typeof ArgSchema>,
   at: readonly (string | number)[],
   add: AddQueryIssue,
+  field: QueryField = "query",
 ): void {
   if (q.map === undefined) return;
   if (arg.values === undefined) {
     add({
       path: [...at, "map"],
       message:
-        `"query" entry ${JSON.stringify(q.name)} declares "map", but arg ${JSON.stringify(q.arg)} ` +
+        `"${field}" entry ${JSON.stringify(q.name)} declares "map", but arg ${JSON.stringify(q.arg)} ` +
         'declares no "values" — a map translates a closed set, so the arg must declare it',
     });
     return;
@@ -960,7 +968,7 @@ function checkQueryMap(
   add({
     path: [...at, "map"],
     message:
-      `"query" entry ${JSON.stringify(q.name)}'s "map" ${parts.join(" and ")} — its keys must be ` +
+      `"${field}" entry ${JSON.stringify(q.name)}'s "map" ${parts.join(" and ")} — its keys must be ` +
       `exactly arg ${JSON.stringify(q.arg)}'s "values"`,
   });
 }
@@ -976,6 +984,7 @@ function checkQueryEntries(
   at: readonly (string | number)[],
   add: AddQueryIssue,
   absent?: string,
+  field: QueryField = "query",
 ): void {
   const seen = new Set<string>();
   for (const [i, q] of query.entries()) {
@@ -986,13 +995,13 @@ function checkQueryEntries(
     if (!declared) {
       add({
         path: [...at, i, "arg"],
-        message: `"query" entry ${JSON.stringify(q.name)} names arg ${JSON.stringify(q.arg)}, which the tool does not declare`,
+        message: `"${field}" entry ${JSON.stringify(q.name)} names arg ${JSON.stringify(q.arg)}, which the tool does not declare`,
       });
     }
     if (seen.has(q.name)) {
       add({
         path: [...at, i, "name"],
-        message: `"query" declares ${JSON.stringify(q.name)} twice — the second would silently win`,
+        message: `"${field}" declares ${JSON.stringify(q.name)} twice — the second would silently win`,
       });
     }
     seen.add(q.name);
@@ -1000,7 +1009,7 @@ function checkQueryEntries(
       add({
         path: [...at, i, "arg"],
         message:
-          `"query" entry ${JSON.stringify(q.name)} sends ${JSON.stringify(q.arg)}, the arg this ` +
+          `"${field}" entry ${JSON.stringify(q.name)} sends ${JSON.stringify(q.arg)}, the arg this ` +
           "guard tests for absence — it is undefined on every request this guard makes",
       });
       continue;
@@ -1010,7 +1019,7 @@ function checkQueryEntries(
     // "does not declare" issue above already covers that case, and `arg.type`/`arg.default`
     // would have nothing real to report on.
     if (!declared) continue;
-    checkQueryEntryArg(q, args[q.arg]!, [...at, i], add);
+    checkQueryEntryArg(q, args[q.arg]!, [...at, i], add, field);
   }
 }
 
@@ -1103,7 +1112,7 @@ type WriteSafetyTool = {
   mutates?: string;
   recoverable?: boolean;
   scopeTarget?: { kind: string; arg: string };
-  preState?: { path: string };
+  preState?: { path?: string; command?: string[] };
 };
 
 type AddWriteSafetyIssue = (path: (string | number)[], message: string) => void;
@@ -1128,7 +1137,7 @@ function checkWriteSafety(t: WriteSafetyTool, ctx: z.RefinementCtx): void {
   requireWriteFields(t, add);
   checkPreStateAgainstRecoverable(t, add);
   if (t.scopeTarget !== undefined) checkScopeTargetArg(t, t.scopeTarget.arg, add);
-  if (t.preState !== undefined && !t.preState.path.startsWith("/")) {
+  if (t.preState?.path !== undefined && !t.preState.path.startsWith("/")) {
     add(["preState", "path"], '"preState.path" must start with "/"');
   }
 }
@@ -1201,6 +1210,269 @@ function checkScopeTargetArg(t: WriteSafetyTool, arg: string, add: AddWriteSafet
         "caller could omit the very argument the scope check judges — make it required, or give " +
         "it a string default",
     );
+  }
+}
+
+/**
+ * One element of a `cli` tool's `command` (or a `cli` preState's): a literal argv word, or exactly
+ * `${arg.X}` — the whole element, never part of one — which passes that argument as its own argv
+ * word. The emitter writes a literal through `JSON.stringify` and a reference as a parameter
+ * read, so neither reaches the generated source raw; the shape is held here because a partial
+ * reference (`--name=${arg.x}`) would otherwise be a literal containing `${`, sent verbatim.
+ */
+const CLI_ARG_REF = /^\$\{arg\.([A-Za-z_$][A-Za-z0-9_$]*)\}$/;
+
+/** The arg a command element references, or undefined for a literal word. */
+export function cliArgRef(element: string): string | undefined {
+  return CLI_ARG_REF.exec(element)?.[1];
+}
+
+const CliCommandSchema = z.array(z.string().min(1, "a command element cannot be empty")).min(1);
+
+/** The tool fields a `cli` tool may not carry, each because it describes an HTTP request. */
+const NON_CLI_TOOL_FIELDS = ["path", "query", "pathWhen", "body", "rows", "filter"] as const;
+
+/**
+ * The rules a `cli` tool is held to that a REST tool is not, and the converse: `command` and
+ * `flags` belong to `cli` alone.
+ */
+function checkCliTool(
+  t: {
+    name: string;
+    impl: string;
+    method: string;
+    command?: string[];
+    flags?: QueryParam[];
+    preState?: { path?: string; command?: string[] };
+    scopeTarget?: { kind: string; arg: string };
+    args: Readonly<Record<string, z.infer<typeof ArgSchema>>>;
+  } & Partial<Record<(typeof NON_CLI_TOOL_FIELDS)[number], unknown>>,
+  add: AddQueryIssue,
+): void {
+  if (t.impl !== "cli") {
+    for (const field of ["command", "flags"] as const) {
+      if (t[field] !== undefined) {
+        add({ path: [field], message: `"${field}" is only valid on a tool with "impl": "cli"` });
+      }
+    }
+    if (t.preState?.command !== undefined) {
+      add({
+        path: ["preState", "command"],
+        message:
+          '"preState.command" is only valid on a "cli" tool — this tool reads through "path"',
+      });
+    }
+    return;
+  }
+  for (const field of NON_CLI_TOOL_FIELDS) {
+    if (t[field] !== undefined) {
+      add({
+        path: [field],
+        message: `"${field}" describes an HTTP request, and a "cli" tool runs a command instead`,
+      });
+    }
+  }
+  if (t.method !== "GET") {
+    add({
+      path: ["method"],
+      message:
+        '"method" describes an HTTP request — a "cli" tool declares what it does through "effect"',
+    });
+  }
+  if (t.command === undefined) {
+    add({ path: ["command"], message: 'a "cli" tool must declare "command"' });
+  } else {
+    checkCommand(t.command, t.args, ["command"], add);
+  }
+  if (t.preState?.path !== undefined) {
+    add({
+      path: ["preState", "path"],
+      message: 'a "cli" tool reads its before-state with "preState.command", not "path"',
+    });
+  } else if (t.preState?.command !== undefined) {
+    checkCommand(t.preState.command, t.args, ["preState", "command"], add);
+  }
+  for (const [name, arg] of Object.entries(t.args)) checkCliArg(name, arg, add);
+  if (t.scopeTarget !== undefined) checkCliScope(t, t.scopeTarget.arg, add);
+  if (t.flags === undefined) return;
+  checkQueryEntries(t.flags, t.args, ["flags"], add, undefined, "flags");
+  for (const [i, f] of t.flags.entries()) {
+    if (!f.name.startsWith("-")) {
+      add({
+        path: ["flags", i, "name"],
+        message: `flag ${JSON.stringify(f.name)} must begin with "-" — it is passed as an option`,
+      });
+    }
+    for (const v of Object.values(f.map ?? {})) {
+      // The argv form, `String(v)`, for a number too: `-1` is as much an option as `"-x"`.
+      if (String(v).startsWith("-")) {
+        add({
+          path: ["flags", i, "map"],
+          message:
+            `flag ${JSON.stringify(f.name)}'s "map" sends ${JSON.stringify(v)}, which begins ` +
+            'with "-" and would be read as an option rather than as the value',
+        });
+      }
+    }
+  }
+}
+
+/**
+ * A `cli` write's scope target must be the value its command line acts on. The consent registrar
+ * approves `scopeTarget.arg`; a command that never receives it acts on whatever the CLI is
+ * configured for, so the approved scope and the changed resource can differ. The arg reaches the
+ * argv as a whole `${arg.X}` word of `command`, or as a flag sent unconditionally, and — when the
+ * write reads a before-state — as a word of `preState.command` too, which has no flags.
+ */
+function checkCliScope(
+  t: { command?: string[]; flags?: QueryParam[]; preState?: { command?: string[] } },
+  arg: string,
+  add: AddQueryIssue,
+): void {
+  const names = (words: readonly string[] | undefined): boolean =>
+    (words ?? []).some((w) => cliArgRef(w) === arg);
+  const sent = names(t.command) || (t.flags ?? []).some((f) => f.arg === arg && !f.omitWhen);
+  // A map sends a different value from the one `scopeTargetOf` approves.
+  for (const [i, f] of (t.flags ?? []).entries()) {
+    if (f.arg === arg && f.map !== undefined) {
+      add({
+        path: ["flags", i, "map"],
+        message:
+          `flag ${JSON.stringify(f.name)} maps "scopeTarget.arg" ${JSON.stringify(arg)}, so the ` +
+          "command would act on a different value from the one the consent check approved",
+      });
+    }
+  }
+  if (!sent) {
+    add({
+      path: ["scopeTarget", "arg"],
+      message:
+        `"scopeTarget.arg" ${JSON.stringify(arg)} never reaches the command line, so the write ` +
+        "would act on whatever the CLI is configured for rather than on the scope the consent " +
+        `check approved — pass it as a "\${arg.${arg}}" word of "command", or as a flag with no "omitWhen"`,
+    });
+  }
+  if (t.preState?.command !== undefined && !names(t.preState.command)) {
+    add({
+      path: ["preState", "command"],
+      message:
+        `"preState.command" must read the scope it captures: pass "scopeTarget.arg" ` +
+        `${JSON.stringify(arg)} as a "\${arg.${arg}}" word`,
+    });
+  }
+}
+
+/**
+ * A command's `${arg.X}` elements: each names a declared arg that is always present — a
+ * positional word cannot be omitted the way a flag can — of a type with a string form.
+ */
+function checkCommand(
+  command: readonly string[],
+  args: Readonly<Record<string, z.infer<typeof ArgSchema>>>,
+  at: readonly (string | number)[],
+  add: AddQueryIssue,
+): void {
+  for (const [i, element] of command.entries()) {
+    const ref = cliArgRef(element);
+    if (ref === undefined) {
+      if (element.includes("${")) {
+        add({
+          path: [...at, i],
+          message:
+            `command element ${JSON.stringify(element)} opens an interpolation that is not a ` +
+            "whole element — an arg is passed as its own argv word, `${arg.X}` and nothing else",
+        });
+      }
+      continue;
+    }
+    const arg = Object.hasOwn(args, ref) ? args[ref] : undefined;
+    if (arg === undefined) {
+      add({
+        path: [...at, i],
+        message: `command element ${JSON.stringify(element)} names an arg the tool does not declare`,
+      });
+    } else if (canOmitQueryValue(arg)) {
+      add({
+        path: [...at, i],
+        message:
+          `command element ${JSON.stringify(element)} names an arg that can be undefined — a ` +
+          'positional word cannot be left out; make it required, give it a "default", or pass ' +
+          'it through "flags" with an "omitWhen"',
+      });
+    } else if (arg.type === "boolean") {
+      add({
+        path: [...at, i],
+        message: `command element ${JSON.stringify(element)} names a "boolean" arg, which has no argv word`,
+      });
+    }
+  }
+}
+
+/** A string default a `cli` arg may declare: one every CLI's argument guard accepts. */
+const PLAIN_CLI_WORD = /^[A-Za-z0-9_.][A-Za-z0-9_.-]*$/;
+
+/**
+ * The argument rules of a `cli` tool. Every string argument is emitted through the connector's
+ * `argGuard` schema, which refuses a leading `-`; these close the two ways around it a spec
+ * could otherwise write: an enum member (emitted as `z.enum`, so the guard does not see it) and
+ * a number (whose string form `-1` is a flag to most CLIs).
+ */
+function checkCliArg(name: string, arg: z.infer<typeof ArgSchema>, add: AddQueryIssue): void {
+  // A default is substituted after the schema has run, so the guard never sees it: it is held
+  // here to what the guard and the bounds would have demanded of a caller's value.
+  //
+  // A plain string's guard is a nimbus-mcp-servers schema whose rules differ by CLI (`file://` for
+  // aws, a leading `@` for az, control characters for all), and they live there. So a string
+  // default is held to a plain-word alphabet every guard accepts by construction — letters,
+  // digits, `.`, `_` and a `-` that does not lead — and to its own length bounds. An enum default
+  // is already one of `values`, each checked below.
+  if (typeof arg.default === "string" && arg.values === undefined) {
+    const d = arg.default;
+    const outOfBounds =
+      (arg.min !== undefined && d.length < arg.min) ||
+      (arg.max !== undefined && d.length > arg.max);
+    if (!PLAIN_CLI_WORD.test(d) || outOfBounds) {
+      add({
+        path: ["args", name, "default"],
+        message:
+          `arg ${JSON.stringify(name)}'s default ${JSON.stringify(d)} reaches the command without ` +
+          'passing the argument guard, so it must be a plain word (letters, digits, ".", "_" ' +
+          'and a "-" that does not lead) within its "min"/"max" length',
+      });
+    }
+  }
+  if (typeof arg.default === "number") {
+    const d = arg.default;
+    const outOfBounds =
+      (arg.min !== undefined && d < arg.min) ||
+      (arg.max !== undefined && d > arg.max) ||
+      (arg.int === true && !Number.isInteger(d));
+    if (String(d).startsWith("-") || outOfBounds) {
+      add({
+        path: ["args", name, "default"],
+        message:
+          `arg ${JSON.stringify(name)}'s default ${d} reaches the command without passing its ` +
+          'schema — it must satisfy "min", "max" and "int" as a caller\'s value would',
+      });
+    }
+  }
+  for (const v of arg.values ?? []) {
+    if (v.startsWith("-")) {
+      add({
+        path: ["args", name, "values"],
+        message:
+          `arg ${JSON.stringify(name)} lists ${JSON.stringify(v)}, which begins with "-" — ` +
+          "passed to a command, it would be read as an option",
+      });
+    }
+  }
+  if (arg.type === "number" && (arg.min === undefined || arg.min < 0)) {
+    add({
+      path: ["args", name, "min"],
+      message:
+        `number arg ${JSON.stringify(name)} on a "cli" tool must declare a "min" of 0 or more — ` +
+        'a negative value\'s string form begins with "-" and would be read as an option',
+    });
   }
 }
 
@@ -1278,7 +1550,7 @@ export const ToolSchema = z
     // "get" is the Stage A spelling. It became wrong the moment `method` existed, but
     // 0.2.2 is published, so it is normalised rather than rejected.
     impl: z
-      .enum(["rest", "get", "stub", "search"])
+      .enum(["rest", "get", "stub", "search", "cli"])
       .default("rest")
       .transform((v) => (v === "get" ? "rest" : v)),
     method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]).default("GET"),
@@ -1327,9 +1599,27 @@ export const ToolSchema = z
           "tools[].preState.path",
           "the before-state read's path template literal",
           "path-template",
-        ),
+        ).optional(),
+        /**
+         * A `cli` tool's before-state read: a command run through the connector's JSON runner,
+         * in the same element language as `command`. Exactly one of `path` and `command`.
+         */
+        command: CliCommandSchema.optional(),
+      })
+      .refine((p) => (p.path === undefined) !== (p.command === undefined), {
+        message: '"preState" declares exactly one of "path" (a GET) and "command" (a "cli" read)',
       })
       .optional(),
+    /**
+     * A `cli` tool's argv after the connector's `cli.command`: literal words, and whole
+     * `${arg.X}` elements for positional arguments. See `cliArgRef`.
+     */
+    command: CliCommandSchema.optional(),
+    /**
+     * A `cli` tool's optional arguments, each passed as `<name> <value>` — the entry shape and
+     * every rule of `query`, with the flag as `name`.
+     */
+    flags: z.array(QueryParamSchema).min(1, "flags must declare at least one entry").optional(),
     /** arg name -> API field name. Omitted means "the args object is the body". */
     body: z.record(z.string().min(1), z.string().min(1)).optional(),
     /**
@@ -1347,7 +1637,7 @@ export const ToolSchema = z
     maxLimit: z.number().int().positive().default(100),
     filter: SearchFilterSchema.optional(),
   })
-  .refine((t) => (t.impl === "stub") === (t.path === undefined), {
+  .refine((t) => t.impl === "cli" || (t.impl === "stub") === (t.path === undefined), {
     message:
       '"path" is required when "impl" is not "stub", and must be omitted when "impl" is "stub" ' +
       '— "impl" and "path" disagree',
@@ -1355,11 +1645,14 @@ export const ToolSchema = z
   .refine((t) => !(t.impl === "stub" && (t.method !== "GET" || t.body !== undefined)), {
     message: 'a "stub" tool issues no request, so "method" and "body" have nothing to describe',
   })
-  .refine((t) => !(t.method === "GET" && t.effect !== "read" && t.impl !== "stub"), {
-    message:
-      'a GET tool cannot have effect "write" or "delete" — a REST GET that mutates is a bug, ' +
-      "not a design. Set the method the API actually requires.",
-  })
+  .refine(
+    (t) => !(t.method === "GET" && t.effect !== "read" && t.impl !== "stub" && t.impl !== "cli"),
+    {
+      message:
+        'a GET tool cannot have effect "write" or "delete" — a REST GET that mutates is a bug, ' +
+        "not a design. Set the method the API actually requires.",
+    },
+  )
   .refine((t) => !(t.body !== undefined && t.method === "GET"), {
     message: '"body" requires a non-GET "method"',
   })
@@ -1412,6 +1705,7 @@ export const ToolSchema = z
     const add: AddQueryIssue = ({ path, message }) =>
       ctx.addIssue({ code: "custom", path, message });
 
+    checkCliTool(t, add);
     const pathWhenInvalid = checkPathWhenShape(t, add);
 
     const guarded = new Set<string>();
@@ -1896,6 +2190,48 @@ export const FetchHelperSchema = z
   });
 
 /**
+ * How a connector reaches its service through a command-line tool: the runner every `cli` tool
+ * reads through, and the argv, environment and argument guard they share. Emitted as a
+ * `createCliJsonRunner` const over the target's `nimbusSpawn` — the one place a connector in
+ * nimbus-mcp-servers may start a process — so it has no standalone form (the SDK has no CLI kit).
+ */
+export const CliSchema = z.strictObject({
+  /** The JSON runner's const name. */
+  local: identifierField(),
+  /** The binary and any fixed leading words: `["aws", "logs"]`. */
+  command: CliCommandSchema.refine((c) => c.every((e) => !e.includes("${")), {
+    message:
+      '"cli.command" is the same for every tool and is passed literally, so it cannot contain "${"',
+  }),
+  /** Words appended after every tool's own: an output-format flag, `["--output", "json"]`. */
+  suffix: z
+    .array(z.string().min(1))
+    .refine((c) => c.every((e) => !e.includes("${")), {
+      message:
+        '"cli.suffix" is the same for every tool and is passed literally, so it cannot contain "${"',
+    })
+    .default([]),
+  /** What empty stdout means: `{}` (aws) or `[]` (gcloud) — what each CLI omits when empty. */
+  empty: z.enum(["object", "array"]).default("object"),
+  /**
+   * Which shared schema every string argument of a `cli` tool goes through. `generic` refuses a
+   * leading `-` and control characters; `aws` and `az` also refuse what makes that CLI load a
+   * value from a file or a URL. There is no way to turn it off.
+   */
+  argGuard: z.enum(["generic", "aws", "az"]).default("generic"),
+  /**
+   * The spawn's environment, merged over the process's by `nimbusSpawn`. `process` adds
+   * nothing; `aws` re-sets the four AWS credential variables to their trimmed values; `gcloud`
+   * is the shared `gcloudEnv()`.
+   */
+  env: z.enum(["process", "aws", "gcloud"]).default("process"),
+  /** `"gcloud"` appends the shared `gcloudProjectArgs()` — `--project` when one is set. */
+  projectArgs: z.enum(["gcloud"]).optional(),
+});
+
+export type CliSpec = z.infer<typeof CliSchema>;
+
+/**
  * The two styles that emit their own fetch helper and env accessors. `read-only-kit`
  * differs from `hand-rolled` only in the server file's prologue and epilogue — its import
  * group, and the `runReadOnlyMcpConnector` wrapper the registrations sit inside instead of
@@ -1952,7 +2288,12 @@ export const ConnectorSpecSchema = z
     syncInterval: z.number().int().positive().default(300),
     minNimbusVersion: z.string().default("0.2.0"),
     env: z.array(EnvSchema).default([]),
-    fetchHelper: FetchHelperSchema,
+    /**
+     * Required unless the connector declares `cli`; with `cli`, required only while a REST or
+     * search tool needs it — see the refinement below.
+     */
+    fetchHelper: FetchHelperSchema.optional(),
+    cli: CliSchema.optional(),
     tools: z.array(ToolSchema).default([]),
     /**
      * The scope kinds this connector's writes may target (`item`, `calendar_event`). Declared
@@ -2009,9 +2350,63 @@ export const ConnectorSpecSchema = z
       }
     }
   })
+  .superRefine((s, ctx) => {
+    const cliTools = s.tools.filter((t) => t.impl === "cli");
+    // A REST or search tool fetches, and so does any tool's HTTP before-state read — a stub's too.
+    const httpTools = s.tools.filter(
+      (t) => t.impl === "rest" || t.impl === "search" || t.preState?.path !== undefined,
+    );
+    if (cliTools.length > 0 && s.cli === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["cli"],
+        message: `"cli" is required when any tool has "impl": "cli" (${cliTools.map((t) => t.name).join(", ")})`,
+      });
+    }
+    if (s.cli !== undefined && cliTools.length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["cli"],
+        message: '"cli" is only valid on a connector with an "impl": "cli" tool',
+      });
+    }
+    if (s.fetchHelper === undefined && (s.cli === undefined || httpTools.length > 0)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["fetchHelper"],
+        message:
+          s.cli === undefined
+            ? '"fetchHelper" is required'
+            : `"fetchHelper" is required while a tool fetches over HTTP (${httpTools.map((t) => t.name).join(", ")})`,
+      });
+    }
+    // `gcloudProjectArgs()` appends the CONFIGURED project to every argv, a write's included, so a
+    // write would act on that project whatever scope its consent check approved (`checkCliScope`).
+    const cliWrites = cliTools.filter((t) => t.effect !== "read");
+    if (s.cli?.projectArgs !== undefined && cliWrites.length > 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["cli", "projectArgs"],
+        message:
+          '"cli.projectArgs" appends the configured project to every command, writes included, so it ' +
+          `cannot sit beside a "cli" write (${cliWrites.map((t) => t.name).join(", ")}): pass the ` +
+          'project the write is scoped to through its own "command" or "flags" instead',
+      });
+    }
+    if (s.cli !== undefined && s.style === "rest-kit") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["cli"],
+        message:
+          'style "rest-kit" cannot declare "cli": makeRestToolRegistrar performs an HTTP request ' +
+          'for every tool. Use style "read-only-kit" or "hand-rolled".',
+      });
+    }
+  })
   .refine(
     (s) =>
       !isHandStyle(s.style) ||
+      s.fetchHelper === undefined ||
       (s.fetchHelper.headers === undefined) !== (s.fetchHelper.inlineHeaders === undefined),
     {
       message:
@@ -2021,6 +2416,7 @@ export const ConnectorSpecSchema = z
   .refine(
     (s) =>
       s.style !== "rest-kit" ||
+      s.fetchHelper === undefined ||
       (s.fetchHelper.headers === undefined &&
         s.fetchHelper.normalizeLeadingSlash === false &&
         s.fetchHelper.jsonFallbackRaw === false),
@@ -2083,6 +2479,7 @@ export const ConnectorSpecSchema = z
   .refine(
     (s) =>
       s.style !== "rest-kit" ||
+      s.fetchHelper === undefined ||
       (!/\$\{env\./.test(s.fetchHelper.base) &&
         Object.values(s.fetchHelper.inlineHeaders ?? {}).every((v) => !/\$\{env\./.test(v))),
     {
@@ -2199,7 +2596,24 @@ export function consentWriteTools(spec: Pick<ConnectorSpec, "writeScope" | "tool
 
 /** Whether any write tool reads a before-state — a caller of the read helper no GET tool is. */
 export function readsPreState(spec: Pick<ConnectorSpec, "writeScope" | "tools">): boolean {
-  return consentWriteTools(spec).some((t) => t.preState !== undefined);
+  return consentWriteTools(spec).some((t) => t.preState?.path !== undefined);
+}
+
+/**
+ * The fetch helper, for code reached only by an HTTP tool — `rest` or `search` — or by a
+ * `preState.path`. `ConnectorSpecSchema` requires `fetchHelper` whenever such a tool exists, so
+ * reaching here without one means a spec that did not come through `parseSpec`.
+ */
+export function fetchHelperOf(spec: Pick<ConnectorSpec, "fetchHelper" | "name">): FetchHelperSpec {
+  if (spec.fetchHelper === undefined) {
+    throw new Error(`${spec.name}: an HTTP tool needs "fetchHelper", and this spec has none`);
+  }
+  return spec.fetchHelper;
+}
+
+/** Whether a tool issues an HTTP request through the fetch helper. */
+export function isHttpTool(t: Pick<ToolSpec, "impl">): boolean {
+  return t.impl === "rest" || t.impl === "search";
 }
 
 /**
@@ -2216,8 +2630,7 @@ export function readsPreState(spec: Pick<ConnectorSpec, "writeScope" | "tools">)
 export function emitsReadHelper(spec: ConnectorSpec, consent = false): boolean {
   if (spec.style === "rest-kit") return true;
   return (
-    spec.tools.some((t) => t.method === "GET" && t.impl !== "stub") ||
-    (consent && readsPreState(spec))
+    spec.tools.some((t) => t.method === "GET" && isHttpTool(t)) || (consent && readsPreState(spec))
   );
 }
 

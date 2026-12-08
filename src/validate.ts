@@ -182,6 +182,20 @@ export const RESERVED_IDENTIFIERS: readonly string[] = [
   "registerWriteTool",
   "makeRestWriteToolRegistrar",
   "args",
+  // The `cli` tool kind (src/emit/server/cli.ts), servers target only. Seven imports from
+  // nimbus-mcp-servers' shared/ modules — the JSON runner and its spawn, the write runner, the
+  // three argument guards, and gcloud's env and project helpers — and `awsCliEnv`, the env
+  // builder the emitter writes itself for `cli.env: "aws"`. `args`, already above, is also the
+  // handler's argv local and the runner's `argv` parameter.
+  "createCliJsonRunner",
+  "nimbusSpawn",
+  "runCliOkThrowing",
+  "cliArg",
+  "awsCliArg",
+  "azCliArg",
+  "gcloudEnv",
+  "gcloudProjectArgs",
+  "awsCliEnv",
 ];
 
 function claim(seen: Map<string, string>, name: string, owner: string): void {
@@ -377,15 +391,19 @@ export function validateSpec(spec: ConnectorSpec): void {
   // which the shared `seen` map cannot express — see accessorReferences.
   checkEnvBindings(spec);
 
-  // Module-scope `const <baseConst> = "<base>";`, claimed for the same reason.
-  if (spec.fetchHelper.baseConst !== undefined) {
-    claim(seen, spec.fetchHelper.baseConst, "the fetch helper's base const");
+  if (spec.fetchHelper !== undefined) {
+    // Module-scope `const <baseConst> = "<base>";`, claimed for the same reason.
+    if (spec.fetchHelper.baseConst !== undefined) {
+      claim(seen, spec.fetchHelper.baseConst, "the fetch helper's base const");
+    }
+    claim(seen, spec.fetchHelper.local, "the fetch helper");
+    // Claimed unconditionally, not only when a non-GET tool exists: the name is derived from
+    // fetchHelper.local, so whether it collides is a property of the spec's identifiers, and a
+    // spec that validates today must not start failing the moment a write tool is added to it.
+    claim(seen, `${spec.fetchHelper.local}Send`, "the write helper");
   }
-  claim(seen, spec.fetchHelper.local, "the fetch helper");
-  // Claimed unconditionally, not only when a non-GET tool exists: the name is derived from
-  // fetchHelper.local, so whether it collides is a property of the spec's identifiers, and a
-  // spec that validates today must not start failing the moment a write tool is added to it.
-  claim(seen, `${spec.fetchHelper.local}Send`, "the write helper");
+  // The `cli` runner's module-scope const.
+  if (spec.cli !== undefined) claim(seen, spec.cli.local, "the cli runner");
 
   validateTools(seen, spec);
   validateSingleExtractor(spec);
@@ -429,6 +447,7 @@ function validateEnvAccessorsUsed(spec: ConnectorSpec): void {
  * before-state read) implies a write tool, and a write tool already emits the write helper.
  */
 function fetchHelperEnvCalls(spec: ConnectorSpec): string[] {
+  if (spec.fetchHelper === undefined) return [];
   if (!emitsReadHelper(spec) && !emitsWriteHelper(spec)) return [];
   const names: string[] = [];
   if (spec.fetchHelper.headers !== undefined) names.push(spec.fetchHelper.headers);
@@ -498,6 +517,7 @@ function validateFetchHelperEnvRefs(spec: ConnectorSpec): void {
     }
   };
 
+  if (spec.fetchHelper === undefined) return;
   check("The fetch helper's base", spec.fetchHelper.base);
   for (const [header, value] of Object.entries(spec.fetchHelper.inlineHeaders ?? {})) {
     check(`Inline header ${JSON.stringify(header)}`, value);
@@ -593,7 +613,7 @@ function validateTools(seen: Map<string, string>, spec: ConnectorSpec): void {
     }
     // The before-state read is the same DSL in a third position, so it faces the same checks:
     // an undeclared ${arg.X} there would be a request for a path the tool cannot build.
-    if (t.preState !== undefined) {
+    if (t.preState?.path !== undefined) {
       validateToolPath(spec, t, t.preState.path);
     }
   }

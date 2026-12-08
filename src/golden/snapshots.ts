@@ -153,3 +153,19 @@ export function listWriteFixtures(fixturesDir: string): string[] {
     })
     .sort(byCodeUnit);
 }
+
+/**
+ * The write fixtures that have a snapshot for `target`: every one on the servers target, and on
+ * standalone every one but a `cli` connector, which that target refuses to generate (see
+ * `generate`). The single definition the snapshot test and `snapshot:update` both read, for the
+ * reason `listWriteFixtures` gives: the two must agree on which trees exist.
+ */
+export function listSnapshotFixtures(fixturesDir: string, target: GenerateTarget): string[] {
+  return listWriteFixtures(fixturesDir).filter((name) => {
+    if (target === "servers") return true;
+    const spec = parseSpec(
+      JSON.parse(readFileSync(join(fixturesDir, `${name}.spec.json`), "utf8")),
+    );
+    return spec.cli === undefined;
+  });
+}

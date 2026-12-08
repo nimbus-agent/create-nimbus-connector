@@ -313,23 +313,24 @@ describe("the checked-in schema document", () => {
 
   it("describes the INPUT shape, so an author's file is what it validates", () => {
     // `{ io: "input" }` vs `{ unrepresentable: "any" }`: in the input document, `impl` is the
-    // four-value union a spec may WRITE. In the output document it collapses to `{}` — measured,
+    // five-value union a spec may WRITE. In the output document it collapses to `{}` — measured,
     // not inferred: the `.transform(v => v === "get" ? "rest" : v)` is unrepresentable, so
     // `unrepresentable: "any"` erases the ENUM ENTIRELY rather than narrowing it. That document
     // therefore rejects NOTHING for `impl`, and the completion list a user would most want is the
     // one thing missing from it. The cost is completion, not validation.
     const impl = subSchema(publishedSchema, "properties", "tools", "items", "properties", "impl");
-    expect(impl["enum"]).toEqual(["rest", "get", "stub", "search"]);
+    expect(impl["enum"]).toEqual(["rest", "get", "stub", "search", "cli"]);
 
     // And the other half of the same difference: the OUTPUT document lists every `.default()`
     // field as required, so an editor holding it would flag all 24 fixtures/*.spec.json. The
-    // input document requires only what a spec file must actually write.
+    // input document requires only what a spec file must actually write. `fetchHelper` is not on
+    // the list: a spec whose every tool is a `cli` one has none, so whether it is required is a
+    // cross-field rule (`ConnectorSpecSchema`'s superRefine), which no JSON Schema here carries.
     expect(publishedSchema["required"]).toEqual([
       "name",
       "displayName",
       "description",
       "serviceLabel",
-      "fetchHelper",
     ]);
   });
 

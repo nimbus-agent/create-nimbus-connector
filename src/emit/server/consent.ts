@@ -1,11 +1,13 @@
 import {
   type ConnectorSpec,
   consentWriteTools,
+  fetchHelperOf,
   parsePathTemplate,
   type ToolSpec,
   tokenEnvVar,
 } from "../../spec.ts";
 import { inlineHoists } from "./args.ts";
+import { renderCliCapturePreState } from "./cli.ts";
 import { renderPath } from "./path-template.ts";
 
 /**
@@ -96,7 +98,7 @@ function preStatePath(
   const expr = renderPath(segments, {
     param: ARGS,
     hoisted: inlineHoists(tool.args, ARGS),
-    staticStyle: spec.fetchHelper.staticPathStyle,
+    staticStyle: fetchHelperOf(spec).staticPathStyle,
   });
   // A static path reads no arg, and an unread parameter is a TS6133 under noUnusedParameters.
   const readsArg = segments.some((s) => s.kind === "arg");
@@ -117,7 +119,7 @@ function preStatePath(
  */
 function renderCapturePreState(spec: ConnectorSpec, tool: ToolSpec, path: string): string[] {
   const { expr, param } = preStatePath(spec, tool, path);
-  const fetch = spec.fetchHelper.local;
+  const fetch = fetchHelperOf(spec).local;
   if (spec.style !== "rest-kit") {
     return [`  capturePreState: async ${param} => ({ before: await ${fetch}(${expr}) }),`];
   }
@@ -151,7 +153,10 @@ export function renderWriteToolConfig(spec: ConnectorSpec, tool: ToolSpec): stri
     `  mutates: ${JSON.stringify(mutates)},`,
     `  recoverable: ${String(recoverable)},`,
     `  scopeTargetOf: (${ARGS}) => ({ kind: ${JSON.stringify(scopeTarget.kind)}, value: ${scopeValue(tool, scopeTarget.arg)} }),`,
-    ...(preState === undefined ? [] : renderCapturePreState(spec, tool, preState.path)),
+    ...(preState?.path === undefined ? [] : renderCapturePreState(spec, tool, preState.path)),
+    ...(preState?.command === undefined
+      ? []
+      : renderCliCapturePreState(spec, tool, preState.command)),
     "}",
   ].join("\n");
 }

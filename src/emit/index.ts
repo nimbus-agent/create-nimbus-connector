@@ -38,6 +38,18 @@ export function generate(spec: ConnectorSpec, options: GenerateOptions = {}): Ge
     target === "standalone" ? (options.license ?? DEFAULT_STANDALONE_LICENSE) : SERVERS_LICENSE;
 
   validateSpec(spec);
+  // A `cli` tool spawns through nimbus-mcp-servers' `shared/nimbus-spawn.ts` and its argument
+  // guards; `@nimbus-dev/sdk` exports neither, and copying them from that AGPL repository into a
+  // standalone package is not an option. Refused by name rather than emitted with imports that
+  // cannot resolve.
+  if (target === "standalone" && spec.cli !== undefined) {
+    throw new Error(
+      `${spec.name} declares "cli", which the standalone target cannot build: a "cli" tool ` +
+        "runs through nimbus-mcp-servers' shared spawn and argument-guard modules, and " +
+        "@nimbus-dev/sdk has no equivalent. Generate it into a nimbus-mcp-servers checkout " +
+        "(the default target) instead of with --standalone.",
+    );
+  }
   return [
     emitServer(spec, target),
     // The servers target splits the connector: src/server.ts is the bootstrap, src/tools.ts

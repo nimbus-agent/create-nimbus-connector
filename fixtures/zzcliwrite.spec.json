@@ -1,0 +1,60 @@
+{
+  "name": "zzcliwrite",
+  "displayName": "ZZ CLI Write",
+  "description": "Synthetic fixture exercising cli write tools over a fictional gcloud service. Matches no real connector.",
+  "serviceLabel": "ZZCliWrite",
+  "style": "hand-rolled",
+  "syncInterval": 600,
+  "cli": {
+    "local": "zzgcloud",
+    "command": ["gcloud", "zzservice"],
+    "suffix": ["--format", "json"],
+    "empty": "array",
+    "env": "gcloud"
+  },
+  "writeScope": { "kinds": ["project"] },
+  "tools": [
+    {
+      "name": "zzcliwrite_list",
+      "description": "List instances.",
+      "impl": "cli",
+      "command": ["instances", "list"]
+    },
+    {
+      "name": "zzcliwrite_restart",
+      "description": "Restart an instance.",
+      "impl": "cli",
+      "effect": "write",
+      "mutates": "zzcliwrite.instance.restart",
+      "recoverable": true,
+      "scopeTarget": { "kind": "project", "arg": "project" },
+      "command": ["instances", "restart", "${arg.instance}"],
+      "flags": [
+        { "name": "--project", "arg": "project" },
+        { "name": "--zone", "arg": "zone", "omitWhen": "absent" }
+      ],
+      "args": {
+        "project": { "type": "string" },
+        "instance": { "type": "string" },
+        "zone": { "type": "string", "optional": true }
+      }
+    },
+    {
+      "name": "zzcliwrite_delete",
+      "description": "Delete an instance.",
+      "impl": "cli",
+      "effect": "delete",
+      "mutates": "zzcliwrite.instance.delete",
+      "recoverable": false,
+      "preState": {
+        "command": ["instances", "describe", "${arg.instance}", "--project", "${arg.project}"]
+      },
+      "scopeTarget": { "kind": "project", "arg": "project" },
+      "command": ["instances", "delete", "${arg.instance}", "--project", "${arg.project}", "--quiet"],
+      "args": {
+        "project": { "type": "string" },
+        "instance": { "type": "string" }
+      }
+    }
+  ]
+}

@@ -12,7 +12,7 @@
  * run time, from the checkout the caller names, as scripts/wiring-conformance.ts reads Nimbus.
  */
 
-import { countEditPatterns, WRITE_SCOPE_TEST } from "../../src/next-steps.ts";
+import { countEditPatterns, INSERT_ONLY_FILES } from "../../src/next-steps.ts";
 import type { ConnectorSpec } from "../../src/spec.ts";
 import { parseRootArgs } from "./nimbus-root-args.ts";
 
@@ -61,12 +61,13 @@ export type PrintedEdit = { readonly file: string; readonly old: string; readonl
  * must not be able to sanction an edit of its choosing. `expected` is what src/next-steps.ts
  * computes for the same spec against the same checkout, recomputed by the gate.
  *
- * - Only the three files next-steps names may be edited, and never with a no-op.
+ * - Only the files next-steps names may be edited, and never with a no-op.
  * - A count edit (the connector count, a launcher-doc phrase) must be, whole, one of the
  *   expressions next-steps prints (`countEditPatterns`, imported, not restated), raising its
  *   number N to exactly N+1 and changing nothing else.
- * - A write-scope edit must only insert, and must equal the edit next-steps computes — the
- *   insert, its text and its anchor — so no extra code (an `it.skip`, a changed case) rides in.
+ * - An edit to an insert-only file (the write-scope table, the two CLI lists) must only insert,
+ *   and must equal the edit next-steps computes — the insert, its text and its anchor — so no
+ *   extra code (an `it.skip`, a changed case) rides in.
  * - Every edit next-steps computes must have been printed.
  */
 export function refusedEdits(
@@ -77,12 +78,13 @@ export function refusedEdits(
     a.file === b.file && a.old === b.old && a.new === b.new;
   const patterns = countEditPatterns();
   const problems = edits.flatMap((e): string[] => {
-    if (e.file !== WRITE_SCOPE_TEST && !patterns.has(e.file)) {
+    const insertOnly = INSERT_ONLY_FILES.includes(e.file);
+    if (!insertOnly && !patterns.has(e.file)) {
       return [`${e.file} is not a file the CLI prints edits for`];
     }
     if (e.new === e.old) return [`${e.file}: a no-op edit`];
-    if (e.file === WRITE_SCOPE_TEST) {
-      if (!e.new.includes(e.old)) return [`${e.file}: a write-scope edit may only insert`];
+    if (insertOnly) {
+      if (!e.new.includes(e.old)) return [`${e.file}: an edit to this file may only insert`];
       return expected.some((x) => same(x, e))
         ? []
         : [`${e.file}: not the edit next-steps computes for the spec`];

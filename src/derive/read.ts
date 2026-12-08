@@ -361,6 +361,18 @@ export function constDeclTypeName(node: AstNode | undefined): string | undefined
 }
 
 /**
+ * Whether a `const` declarator is annotated exactly `string[]` — a `cli` handler's argv, which the
+ * emitter annotates so a flag's `push` typechecks beside a command of enum args. Any other
+ * annotation, or none, is a different declaration.
+ */
+export function constDeclIsStringArray(node: AstNode | undefined): boolean {
+  const id = child(soleDeclarator(node, "const"), "id");
+  const annotation = identTypeAnnotation(id);
+  if (annotation?.type !== "TSArrayType") return false;
+  return child(annotation, "elementType")?.type === "TSStringKeyword";
+}
+
+/**
  * `let <name>: <anything>;` — an uninitialized `let` declarator's own name, distinct from
  * `constDecl`: renderRestKitFetchHelper declares `let json: unknown;` ahead of the try/catch
  * that assigns it (see `assignment`), the one place this deriver's emitter output declares a
@@ -817,6 +829,16 @@ export function arrayElements(node: AstNode | undefined): AstNode[] | undefined 
   const elements = childList(node, "elements");
   if (elements === undefined) return undefined;
   return elements.some((e) => e.type === "SpreadElement") ? undefined : elements;
+}
+
+/**
+ * Every element of an ArrayExpression, spreads included, or undefined if any is a hole. A
+ * separate accessor so `arrayElements`' refusal stays the default: only a caller that reads each
+ * spread itself — a `cli` runner's argv, `[...words, ...args, ...words]` — asks for them.
+ */
+export function arrayElementsWithSpreads(node: AstNode | undefined): AstNode[] | undefined {
+  if (node?.type !== "ArrayExpression") return undefined;
+  return childList(node, "elements");
 }
 
 /**

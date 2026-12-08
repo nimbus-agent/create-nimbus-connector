@@ -341,7 +341,7 @@ them on one row.
       fixture is hand-written, so the emitted handler is this generator's shape — one `new URL`
       run per guard — and not the real connector's `params` array or its bound `const path`.
       `--from-openapi` now maps a string `enum` to `values` rather than noting it.
-- [ ] **CLI-backed connectors, and both sets now surface.** Nine connectors shell out instead of
+- [~] **CLI-backed connectors, and both sets now surface.** Nine connectors shell out instead of
       calling `fetch`, in two shapes that used to report very differently:
 
       | Shape | Bucket | Connectors |
@@ -359,6 +359,17 @@ them on one row.
       Nothing about the *gap* changed: shelling out is unexpressible in the spec language either
       way, and closing it means a spec construct for a subprocess call plus an emitter path for
       it — not a recognizer.
+
+      **The construct now exists (2026-12-08): `impl: "cli"`.** A connector declares its command
+      line once in `cli` and each tool its own words and `flags`; reads run through the target's
+      `createCliJsonRunner`, writes through the consent registrar and `runCliOkThrowing`, with a
+      `preState.command` before-state read, and the AWS and gcloud environments are both in.
+      [SPEC-RULES § CLI tools](./SPEC-RULES.md#cli-tools-impl-cli) has the rules; `zzcli` and
+      `zzcliwrite` are its fixtures, and the deriver reads it back. **It stays `[~]`** because the
+      language is the generator's shape, not those nine connectors' own: one command per tool, so
+      a handler that runs two commands or projects the result has no expression; no search over a
+      CLI's rows; and the standalone target refuses a `cli` spec, since the runner and the
+      argument guards are nimbus-mcp-servers modules the SDK does not carry.
 - [~] Raise the measured regeneration coverage of the 94-connector corpus, and publish the
       number with its method. **Retired with Stage H:** the harness below no longer exists, so this
       bullet is a historical record, not an open task. **The publishing half is closed; the raising half is not, and
@@ -937,9 +948,10 @@ alone.
   `frame:tools-in-second-file` rather than as import blockers, and which stage of the deriver
   applies the label. Closing it is a spec-language gap *and* an emitter change, since the emitter
   cannot today write the file a recognizer would be reading.
-- **CLI-backed connectors.** A handful shell out rather than calling `fetch`. **Open Stage E
-  work**; the [Stage E bullet](#stage-e--the-corpus-tail-) names them, and the two different shapes
-  they split into, only one of which surfaces as a bucket of its own.
+- **CLI-backed connectors, beyond one command per tool.** `impl: "cli"` runs one command line per
+  tool and returns its JSON; a handler that runs several commands, projects or reshapes the result,
+  or searches a CLI's rows has no expression, and the standalone target refuses a `cli` spec. The
+  [Stage E bullet](#stage-e--the-corpus-tail-) names the corpus connectors and what is still out.
 - **A connector with no `createZodToolRegistrar` at all.** `apple`, `fastmail`, `imap` and
   `protonmail` wire their tools through a bespoke `registerXTools(server, …)` call instead.
   Reported as `frame:no-registrar`.

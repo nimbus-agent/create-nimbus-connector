@@ -1,4 +1,4 @@
-import { type ConnectorSpec, parsePathTemplate, type ToolSpec } from "../../spec.ts";
+import { type ConnectorSpec, fetchHelperOf, parsePathTemplate, type ToolSpec } from "../../spec.ts";
 import { renderZodFieldList } from "./args.ts";
 import { renderPath } from "./path-template.ts";
 
@@ -33,9 +33,9 @@ export function renderSearchTool(spec: ConnectorSpec, tool: ToolSpec): string {
   const pathExpr = renderPath(parsePathTemplate(tool.path!), {
     param: PARAM,
     hoisted: new Map(),
-    staticStyle: spec.fetchHelper.staticPathStyle,
+    staticStyle: fetchHelperOf(spec).staticPathStyle,
   });
-  const fetchCall = `await ${spec.fetchHelper.local}(${pathExpr})`;
+  const fetchCall = `await ${fetchHelperOf(spec).local}(${pathExpr})`;
 
   const head = [
     "reg(",

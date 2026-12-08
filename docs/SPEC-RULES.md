@@ -19,7 +19,7 @@ regeneration counts, which belong only to
 
 ## Scope
 
-Every tool is a single HTTP request against a path built from a small template DSL (`${env.X}`, `${arg.X}`, `${arg.X|enc}`, `${arg.X|num}`, `${arg.X|bool}`). No pagination, no multi-step or multi-fetch tools.
+Every tool is a single HTTP request against a path built from a small template DSL (`${env.X}`, `${arg.X}`, `${arg.X|enc}`, `${arg.X|num}`, `${arg.X|bool}`). No pagination, no multi-step or multi-fetch tools. The one exception is a [`cli` tool](#cli-tools-impl-cli), which runs a single command line instead.
 
 A tool that can't be expressed under that constraint sets `"impl": "stub"` and gets a typed handler that throws `"<tool> not implemented"` rather than being silently dropped or guessed at.
 
@@ -354,6 +354,54 @@ Two things worth knowing about `read-only-kit`:
 **`filter.fields` is optional, and omitting it is the honest escape hatch.** Path and tag entries reach nested, projected and tag-bearing shapes, but not every hand-written corpus extractor — one that joins across arrays, flattens a computed field, or coerces a non-string value still has no spec expression. Omit `fields` and the emitter writes a **throwing stub** typed as `SearchFilter` for you to replace. The stub replaces the *filter*, not the extractor, and that placement is load-bearing rather than stylistic: `makeQueryFilter` calls the extractor once per row, so a throwing *extractor* never fires on an empty result set and the tool would report `{ matches: [] }` as success. Throwing from the filter position fires on every invocation.
 
 **Standalone search needs `@nimbus-dev/sdk` ≥ 1.15.0**, the release the search kit landed in. Every standalone package declares `^2.0.0`, which carries it, so a search tool no longer raises the floor on its own. One search symbol is deliberately *not* in the SDK: `searchToolInputSchema` builds a zod schema, and the SDK ships with no runtime dependencies, so standalone packages define it locally in the same way they inline the `runReadOnly` glue.
+
+## CLI tools: `impl: "cli"`
+
+A `cli` tool runs one command line as a child process and returns what it prints, parsed as JSON — the shape nimbus-mcp-servers' cloud connectors (`aws`, `azure`, `gcp`) take. The connector declares the command once, in `cli`, and each tool adds its own words.
+
+```jsonc
+{
+  "style": "hand-rolled",
+  "cli": {
+    "local": "ec2",
+    "command": ["aws", "ec2"],
+    "suffix": ["--output", "json"],
+    "argGuard": "aws",
+    "env": "aws"
+  },
+  "tools": [
+    {
+      "name": "aws_ec2_instance_describe",
+      "description": "Describe one EC2 instance.",
+      "impl": "cli",
+      "command": ["describe-instances", "--instance-ids", "${arg.instanceId}"],
+      "flags": [{ "name": "--region", "arg": "region", "omitWhen": "absent" }],
+      "args": {
+        "instanceId": { "type": "string" },
+        "region": { "type": "string", "optional": true }
+      }
+    }
+  ]
+}
+```
+
+- **The argv is `[...cli.command, ...tools[].command, ...flags, ...cli.suffix]`**, with `gcloudProjectArgs()` before the suffix when `cli.projectArgs` is `"gcloud"`. A read runs it through the JSON runner `cli.local` names (`createCliJsonRunner` from `shared/cli-json-kit.ts`, spawning through `shared/nimbus-spawn.ts`), whose `label` is `serviceLabel`; a command that prints nothing returns `cli.empty`.
+- **A word of `tools[].command` is a literal or exactly `${arg.X}`** — never a word with a reference inside it, because each element is one argv entry and there is no shell to split or join them. The argument must be declared, required (not `optional`, or carrying a `default`), and not `boolean`; a `number` is passed through `String(...)`.
+- **`flags` is `query` for a command line.** Each entry is `{ name, arg, omitWhen?, map? }` with `query`'s rules — the `omitWhen`/undefinedness pairing, `map` keyed by the argument's `values` — and is pushed as two argv entries, the flag and its value. A flag's `name` must start with `-`.
+- **Nothing a caller supplies can become a flag.** Every plain `string` argument of a `cli` tool is emitted through `cli.argGuard`'s shared schema (`cliArg`, `awsCliArg` or `azCliArg`) in place of `z.string()`, each of which refuses a value starting with `-`. The values the spec itself fixes are checked at parse time instead: an argument's `values` and a `map`'s values (a number by its string form) may not start with `-`; a `number` argument needs `min` ≥ 0; and a `default`, which is substituted after the schema has run and so never meets the guard, is checked here instead: a number must satisfy `min`, `max` and `int`, and a string must be a plain word every CLI's guard accepts (letters, digits, `.`, `_`, and a `-` that does not lead) within its length bounds.
+- **`cli.env`** chooses the environment: the process's own (`process`), the four AWS credential variables trimmed and passed only when set (`aws`, emitted as a local `awsCliEnv()`), or the shared `gcloudEnv()` (`gcloud`).
+
+**Writes run through the consent registrar, like any other write.** A `cli` write tool declares `mutates`, `recoverable` and `scopeTarget` as [Write safety](#write-safety-writescope-mutates-recoverable-scopetarget-and-prestate) describes; its handler spawns the full argv through `runCliOkThrowing` (`shared/run-cli-json.ts`), which throws on a non-zero exit, and returns `{ ok: true }`. An unrecoverable one declares **`preState.command`** instead of `preState.path`: words in the language of `tools[].command`, read through `cli.local` before the write runs. A `cli` connector whose every tool is a recoverable write declares no runner, so `cli.local` is named but never emitted.
+
+**A `cli` write's scope target must reach the command it runs.** The consent registrar approves `scopeTarget.arg`; a command that never receives that value acts on whatever the CLI is configured for, so the scope approved and the resource changed could differ. So `scopeTarget.arg` must appear as a whole `${arg.X}` word of `command` or as a flag with no `omitWhen` and no `map` (`{ "name": "--project", "arg": "project" }`), so the value sent is the value approved, and, when the write reads a before-state, as a word of `preState.command` too. For the same reason **`cli.projectArgs` is refused beside any `cli` write**: `gcloudProjectArgs()` appends the *configured* project to every argv, a write's included. A gcloud connector with writes passes the project it is scoped to through each tool's own words, as nimbus-mcp-servers' `gcp` does.
+
+**Rejected at parse time:** a `cli` tool with `path`, `query`, `pathWhen`, `body`, `rows`, `filter` or a non-GET `method` (`effect` says whether it writes); a `cli` tool without `command`; `command`, `flags` or `preState.command` on a tool that is not `cli`, and `preState.path` on one that is; a `cli` block with no `cli` tool, or a `cli` tool with no `cli` block; `cli` on a `rest-kit` connector, whose registrar performs an HTTP request itself; and any `${` in `cli.command` or `cli.suffix`, which every tool shares and which are passed literally. `fetchHelper` becomes optional: required only when a tool fetches over HTTP — a REST or search tool, or any tool's `preState.path`.
+
+**The standalone target refuses a `cli` spec**, by name. The runner, the argument guards and the spawn chokepoint are nimbus-mcp-servers modules, `@nimbus-dev/sdk` has no equivalent, and copying them from that AGPL repository is not an option. Generate into a nimbus-mcp-servers checkout instead.
+
+**`--from-connector` reads `cli` tools back** in exactly the forms above: the runner, the `awsCliEnv` builder (matched on its whole text), each tool's argv, flag lines and tail, and a write's before-state read. Two facts cannot be recovered and are filled in, as `effect` is: a connector with no runner prints no `cli.local` or `cli.empty`, so the deriver writes `cliRunner` and the default; and a `cli` write carries no HTTP method to say `write` from `delete`, so when the manifest wants both the last `cli` write takes `delete` and the attribution is reported ambiguous.
+
+`zzcli` (read-only-kit, AWS), `zzcliwrite` (hand-rolled, gcloud, both write kinds, the scoped project passed explicitly) and `zzcliproject` (read-only-kit, gcloud with `projectArgs`, and a command of one enum word followed by a flag) are the fixtures that exercise it.
 
 ## Env auth: `authScheme`, `extraHeaders`, `tokenLocal` and one-var `basic`
 

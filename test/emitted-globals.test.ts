@@ -256,6 +256,8 @@ beforeAll(async () => {
   for (const [label, doc] of [...documents, ...SYNTHETIC]) {
     const spec: ConnectorSpec = parseSpec(doc);
     for (const target of ["servers", "standalone"] as const) {
+      // A `cli` spec is refused on the standalone target (src/emit/index.ts), so it has no output there.
+      if (target === "standalone" && spec.cli !== undefined) continue;
       const files = formatAll(generate(spec, { target }));
       const wiring = spec.tools.some((t) => t.name.endsWith("_list"))
         ? formatAll(emitWiring(spec))

@@ -122,6 +122,7 @@ type ValueRef = { readonly arg: string; readonly local: string | undefined };
 function valueRef(
   node: AstNode | undefined,
   locals: ReadonlyMap<string, PathLocal>,
+  param?: string,
 ): ValueRef | undefined {
   const local = identName(node);
   if (local !== undefined) {
@@ -129,7 +130,10 @@ function valueRef(
     return hoisted === undefined ? undefined : { arg: hoisted.arg, local };
   }
 
-  if (identName(memberObject(node)) === undefined) return undefined;
+  // `param`, when given, pins the receiver: a `cli` handler's flag reads `p.<arg>`, and its argv
+  // is itself named `args`, so `args.length` would otherwise read as an arg named `length`.
+  const receiver = identName(memberObject(node));
+  if (receiver === undefined || (param !== undefined && receiver !== param)) return undefined;
   const arg = memberName(node);
   return arg === undefined ? undefined : { arg, local: undefined };
 }
@@ -153,17 +157,13 @@ type SetCall = {
  */
 function setCall(
   expr: AstNode | undefined,
-  urlVar: string,
+  sink: EntrySink,
   locals: ReadonlyMap<string, PathLocal>,
+  param?: string,
 ): SetCall | undefined {
   const args = callArgs(expr);
   if (args?.length !== 2) return undefined;
-
-  const callee = calleeOf(expr);
-  if (memberName(callee) !== "set") return undefined;
-  const receiver = memberObject(callee);
-  if (memberName(receiver) !== "searchParams") return undefined;
-  if (!isIdent(memberObject(receiver), urlVar)) return undefined;
+  if (!sink(calleeOf(expr))) return undefined;
 
   const name = stringLit(args[0]);
   if (name === undefined) return undefined;
@@ -176,12 +176,34 @@ function setCall(
   const lookup = literalLookup(inner);
   if (lookup !== undefined) {
     const table = mapTable(lookup.table);
-    const value = valueRef(lookup.index, locals);
+    const value = valueRef(lookup.index, locals, param);
     if (table === undefined || value === undefined) return undefined;
     return { name, value, wrapped, table };
   }
-  const value = valueRef(inner, locals);
+  const value = valueRef(inner, locals, param);
   return value === undefined ? undefined : { name, value, wrapped };
+}
+
+/**
+ * Which call an entry line sends its value through, judged on the call's CALLEE: the query
+ * branch's `<urlVar>.searchParams.set`, or a `cli` tool's `args.push` (src/emit/server/cli.ts,
+ * which writes its flag lines through the emitter's same `renderQueryLines`). Everything else
+ * about the line — the guard, the `String(...)` wrap, a map's lookup — is read once for both.
+ */
+export type EntrySink = (callee: AstNode | undefined) => boolean;
+
+/**
+ * `<urlVar>.searchParams.set` — the receiver pinned to the `new URL` const's own binding, and the
+ * method to `set`; the receiver is a TWO-level member expression, which `methodCallTo` does not
+ * model (see `calleeOf` in read.ts).
+ */
+export function searchParamsSink(urlVar: string): EntrySink {
+  return (callee) => {
+    if (memberName(callee) !== "set") return false;
+    const receiver = memberObject(callee);
+    if (memberName(receiver) !== "searchParams") return false;
+    return isIdent(memberObject(receiver), urlVar);
+  };
 }
 
 /** `<value> !== <right>`, with `<value>` required to be the same expression the `set` call reads. */
@@ -190,10 +212,11 @@ function isNotEqual(
   right: (n: AstNode) => boolean,
   value: ValueRef,
   locals: ReadonlyMap<string, PathLocal>,
+  param?: string,
 ): boolean {
   const b = binary(node);
   if (b?.operator !== "!==" || !right(b.right)) return false;
-  const left = valueRef(b.left, locals);
+  const left = valueRef(b.left, locals, param);
   return left?.arg === value.arg && left.local === value.local;
 }
 
@@ -211,15 +234,18 @@ function guardKind(
   test: AstNode,
   value: ValueRef,
   locals: ReadonlyMap<string, PathLocal>,
+  param?: string,
 ): "absent" | "empty" | undefined {
   const notUndefined = (n: AstNode | undefined): boolean =>
-    isNotEqual(n, (r) => isIdent(r, "undefined"), value, locals);
+    isNotEqual(n, (r) => isIdent(r, "undefined"), value, locals, param);
 
   if (notUndefined(test)) return "absent";
 
   const l = logical(test);
   if (l?.operator !== "&&" || !notUndefined(l.left)) return undefined;
-  return isNotEqual(l.right, (r) => stringLit(r) === "", value, locals) ? "empty" : undefined;
+  return isNotEqual(l.right, (r) => stringLit(r) === "", value, locals, param)
+    ? "empty"
+    : undefined;
 }
 
 /**
@@ -228,8 +254,9 @@ function guardKind(
  */
 function guardedSet(
   statement: AstNode,
-  urlVar: string,
+  sink: EntrySink,
   locals: ReadonlyMap<string, PathLocal>,
+  param?: string,
 ): QueryLine | undefined {
   const s = ifStatement(statement);
   if (s === undefined || s.alternate !== undefined) return undefined;
@@ -237,10 +264,10 @@ function guardedSet(
   const body = blockBody(s.consequent);
   if (body?.length !== 1) return undefined;
 
-  const set = setCall(expressionOf(body[0]!), urlVar, locals);
+  const set = setCall(expressionOf(body[0]!), sink, locals, param);
   if (set === undefined) return undefined;
 
-  const omitWhen = guardKind(s.test, set.value, locals);
+  const omitWhen = guardKind(s.test, set.value, locals, param);
   if (omitWhen === undefined) return undefined;
   return {
     name: set.name,
@@ -265,9 +292,22 @@ export function recognizeQueryLines(
   urlVar: string,
   locals: ReadonlyMap<string, PathLocal>,
 ): QueryLine[] | undefined {
+  return recognizeEntryLines(statements, searchParamsSink(urlVar), locals);
+}
+
+/**
+ * `recognizeQueryLines` for any `EntrySink` — a `cli` tool's flags read through `args.push`.
+ * `param`, when given, is the only receiver a `<param>.<arg>` value or guard may name.
+ */
+export function recognizeEntryLines(
+  statements: readonly AstNode[],
+  sink: EntrySink,
+  locals: ReadonlyMap<string, PathLocal>,
+  param?: string,
+): QueryLine[] | undefined {
   const out: QueryLine[] = [];
   for (const statement of statements) {
-    const bare = setCall(expressionOf(statement), urlVar, locals);
+    const bare = setCall(expressionOf(statement), sink, locals, param);
     if (bare !== undefined) {
       out.push({
         name: bare.name,
@@ -277,7 +317,7 @@ export function recognizeQueryLines(
       });
       continue;
     }
-    const guarded = guardedSet(statement, urlVar, locals);
+    const guarded = guardedSet(statement, sink, locals, param);
     if (guarded === undefined) return undefined;
     out.push(guarded);
   }
@@ -461,7 +501,7 @@ function readPathConstTail(statements: readonly AstNode[], urlVar: string): AstN
  * const, the tail, nor the hoists: given the lines and the args it is decidable on its own, and
  * inline it was the block's only nested region.
  */
-function toQueryEntries(
+export function toQueryEntries(
   lines: readonly QueryLine[],
   args: Readonly<Record<string, ArgFields>>,
 ): QueryEntry[] | undefined {

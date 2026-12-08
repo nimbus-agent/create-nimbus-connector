@@ -456,13 +456,12 @@ describe("renderBlockers", () => {
 });
 
 describe("ambiguityNote", () => {
-  // No fixture in this repo's corpus currently derives with an ambiguous effect — see the
-  // comment on ambiguityNote itself — so this is unit-tested directly with a plain string
-  // rather than through a full deriveFromDirectory round trip.
+  // Unit-tested on its text. zzcliwrite is the fixture whose derivation prints it: its two `cli`
+  // writes carry no method, and test/derive/cli.test.ts pins the attribution and the ambiguity.
   it("names the effect and flags it as unverified", () => {
     const note = ambiguityNote("write");
     expect(note).toContain('effect "write"');
-    expect(note).toMatch(/more than one tool/);
-    expect(note).toMatch(/confirm each before generating/);
+    expect(note).toMatch(/without evidence/);
+    expect(note).toMatch(/confirm each tool's effect before generating/);
   });
 });
