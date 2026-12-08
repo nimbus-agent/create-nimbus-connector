@@ -64,7 +64,10 @@ jobs:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # Above the published-tarball verification's worst case: its retries sleep ~15.5 min before
+    # giving up, and the steps before it took ~67s on 0.18.0's run (2026-12-08). At 15 the job was
+    # cancelled mid-retry, so the step's own error and the provenance check after it never ran.
+    timeout-minutes: 30
     permissions:
       contents: read
       # Required for npm provenance + token-less OIDC trusted publishing.
@@ -303,8 +306,14 @@ jobs:
           # supply-chain failure. `--prefer-online` is also required: npm caches
           # the negative packument, so plain retries re-read the same cached 404
           # instead of asking the registry again.
+          #
+          # The window is ~15 minutes: 0.18.0's packument was still ETARGET
+          # after the earlier ~4.5-minute window ran out, and was live a few
+          # minutes later. Waits grow by 10s and cap at 60s, so a fast registry
+          # is still verified in seconds and a slow one is not read as failure.
           verified=""
-          for attempt in 1 2 3 4 5 6 7 8; do
+          last=19
+          for attempt in $(seq 1 "$last"); do
             if npm install --package-lock-only --prefer-online \
                  --no-audit --no-fund --ignore-scripts \
               && npm ci --no-audit --no-fund --ignore-scripts \
@@ -312,12 +321,13 @@ jobs:
               verified=1
               break
             fi
-            if [ "$attempt" != 8 ]; then
-              sleep $(( attempt * 10 ))
+            if [ "$attempt" != "$last" ]; then
+              wait_s=$(( attempt * 10 ))
+              sleep $(( wait_s > 60 ? 60 : wait_s ))
             fi
           done
           if [ -z "$verified" ]; then
-            echo "::error::create-nimbus-connector@${PUBLISHED_VERSION} could not be installed and signature-verified from the registry after 8 attempts (~4.5 min)."
+            echo "::error::create-nimbus-connector@${PUBLISHED_VERSION} could not be installed and signature-verified from the registry after ${last} attempts (~15 min)."
             exit 1
           fi
 
