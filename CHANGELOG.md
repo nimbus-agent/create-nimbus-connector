@@ -36,6 +36,14 @@ hand-written helpers without it. `rest-kit` and the standalone target are unchan
 
 *Nothing pending.*
 
+## [0.17.0](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.16.0...create-nimbus-connector-v0.17.0) (2026-12-08)
+
+
+### Features
+
+* **derive:** read the two bootstrap forms live connectors write ([#154](https://github.com/nimbus-agent/create-nimbus-connector/issues/154)) ([f3c2a56](https://github.com/nimbus-agent/create-nimbus-connector/commit/f3c2a56f0343f3de243bbd1c01b4d8cacdfff6d8))
+* fetch through shared/env-json-api.ts on the servers target ([#156](https://github.com/nimbus-agent/create-nimbus-connector/issues/156)) ([f778518](https://github.com/nimbus-agent/create-nimbus-connector/commit/f77851810ce667f45619863a8f0ab828b59e51fa))
+
 ## [0.16.0](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.15.0...create-nimbus-connector-v0.16.0) (2026-12-08)
 
 
