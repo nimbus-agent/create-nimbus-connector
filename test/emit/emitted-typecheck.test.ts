@@ -226,6 +226,14 @@ export function requiredEnv(_name: string): string {
 export function optionalEnv(_name: string, _fallback: string): string {
   throw new Error("stub");
 }
+export function envAuthHeaders(_cfg: {
+  readonly env: string;
+  readonly scheme?: string;
+  readonly header?: string;
+  readonly extra?: Record<string, string>;
+}): () => Record<string, string> {
+  throw new Error("stub");
+}
 `;
 
 const MCP_SEARCH_TOOL_STANDIN = `export type SearchFilter = (item: unknown, query: string) => boolean;

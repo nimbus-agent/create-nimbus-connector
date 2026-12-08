@@ -164,6 +164,9 @@ export const RESERVED_IDENTIFIERS: readonly string[] = [
   // scope from `shared/env-json-api.ts` when an accessor on that client calls them.
   "requiredEnv",
   "optionalEnv",
+  // Its header factory, imported beside them when the config calls it in place of an accessor
+  // (src/spec.ts's `authHeadersEntry`).
+  "envAuthHeaders",
   // Task 4 fix round 2: the query branch's absolute-URL passthrough (fetch-helper.ts's
   // hasQueryTool gate) declares `const url = path.startsWith("http") ? path : ...` at
   // function scope, inside `renderFetchHelper` (the read helper) and `renderWriteHelper` —

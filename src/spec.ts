@@ -2708,6 +2708,39 @@ export function usesJsonApiKit(spec: ConnectorSpec): boolean {
 }
 
 /**
+ * Whether an env entry is exactly what `shared/env-json-api.ts`'s `envAuthHeaders` builds, so a
+ * shared-client config can call that in place of the accessor: one required token, read through
+ * `requiredEnv`, sent as `<scheme> <token>` in `Authorization` (`auth: "bearer"`, `authScheme` the
+ * scheme) or bare in one named header (`auth: "headers"`, the call's `scheme: ""`), then `Accept`
+ * and any `extraHeaders`. The header SET is the accessor's; only the object's key order moves,
+ * since the shared helper spreads its `extra` after `Accept` (and `EnvSchema` refuses an extra
+ * header named `Accept`, so nothing it adds can override that one).
+ *
+ * Not a defaulted read (the helper throws where `optionalEnv` would fall back), not a `tokenLocal`
+ * split (its reader is a second function the helper has no seat for), and one var only. 30 of the
+ * 36 live `envAuthHeaders` calls in nimbus-mcp-servers are this inline form (measured 2026-12-08
+ * at 24ae1f0 by grepping its connectors' sources for `headers: envAuthHeaders`).
+ *
+ * In `src/spec.ts` for the reason `usesJsonApiKit` is: the deriver must refuse an accessor the
+ * emitter would have inlined, without importing the emitter.
+ */
+export function inlinesAuthHeaders(e: EnvSpec): boolean {
+  if (e.auth !== "bearer" && e.auth !== "headers") return false;
+  return e.vars.length === 1 && e.default === undefined && e.tokenLocal === undefined;
+}
+
+/**
+ * The env entry a shared-client module passes to `envAuthHeaders` instead of emitting as an
+ * accessor: the one `fetchHelper.headers` names, when `inlinesAuthHeaders` holds. `jsonApi` is
+ * whether the module fetches through that client at all — the servers target and `usesJsonApiKit`.
+ */
+export function authHeadersEntry(spec: ConnectorSpec, jsonApi: boolean): EnvSpec | undefined {
+  if (!jsonApi) return undefined;
+  const entry = spec.env.find((e) => e.local === spec.fetchHelper?.headers);
+  return entry !== undefined && inlinesAuthHeaders(entry) ? entry : undefined;
+}
+
+/**
  * The env var a rest-kit connector's token is read from: the first var of its one `auth` entry.
  * Beside `registrarName` for the same reason that is here: the registrar factory
  * (src/emit/server/tools-rest.ts) and the write tools that call the rest fetch themselves

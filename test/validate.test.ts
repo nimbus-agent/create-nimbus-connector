@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { generate } from "../src/emit/index.ts";
-import { parseSpec } from "../src/spec.ts";
+import { authHeadersEntry, parseSpec, usesJsonApiKit } from "../src/spec.ts";
 import { validateSpec } from "../src/validate.ts";
 
 function specWith(over: Record<string, unknown>) {
@@ -1168,7 +1168,10 @@ describe("the unused-accessor rule agrees with the emitter", () => {
         .filter((g) => g.path.at(-1)?.endsWith(".ts"))
         .map((g) => g.content)
         .join("\n");
+      // The entry a shared-client config hands to `envAuthHeaders` is no accessor at all.
+      const inline = authHeadersEntry(spec, usesJsonApiKit(spec));
       const uncalled = spec.env
+        .filter((e) => e !== inline)
         .map((e) => e.local)
         .filter((l) => src.split(/[^A-Za-z0-9_$]+/).filter((w) => w === l).length < 2);
       expect(uncalled).toEqual([]);

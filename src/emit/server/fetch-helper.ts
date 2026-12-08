@@ -1,4 +1,5 @@
 import {
+  authHeadersEntry,
   type ConnectorSpec,
   emitsReadHelper,
   emitsWriteHelper,
@@ -6,7 +7,7 @@ import {
   isEnvRefHeaderValue,
   usesJsonApiKit,
 } from "../../spec.ts";
-import { envKitImportNames, objectKey } from "./env.ts";
+import { envKitImportNames, objectKey, renderAuthHeadersCall } from "./env.ts";
 
 /** Replace ${env.X} with X() inside a base or header template. */
 function resolveEnvRefs(tpl: string): string {
@@ -224,10 +225,15 @@ function jsonApiConfig(spec: ConnectorSpec): string {
   const fh = fetchHelperOf(spec);
   // An env accessor IS a header factory (`() => Record<string, string>`), passed by reference; an
   // inline header object becomes one. `usesJsonApiKit` has already refused the async accessor.
+  // Or, for the one entry shape the shared module builds itself, `envAuthHeaders(...)` in place of
+  // the accessor (`authHeadersEntry`).
+  const inline = authHeadersEntry(spec, true);
   const headers =
-    fh.inlineHeaders === undefined
-      ? (fh.headers as string)
-      : `() => (${inlineHeadersObject(fh.inlineHeaders)})`;
+    inline !== undefined
+      ? renderAuthHeadersCall(inline)
+      : fh.inlineHeaders === undefined
+        ? (fh.headers as string)
+        : `() => (${inlineHeadersObject(fh.inlineHeaders)})`;
   return [
     "{",
     `${property("base", jsonApiBase(spec))},`,
@@ -271,6 +277,7 @@ export function jsonApiImportNames(spec: ConnectorSpec, consent: boolean): strin
   return [
     ...(read ? ["createJsonGetter"] : []),
     ...(write ? ["createJsonSender"] : []),
+    ...(authHeadersEntry(spec, true) === undefined ? [] : ["envAuthHeaders"]),
     ...(read && write ? ["type JsonApiConfig"] : []),
     ...envKitImportNames(spec, true),
   ];
