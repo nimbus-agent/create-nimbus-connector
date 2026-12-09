@@ -433,10 +433,13 @@ states, `[~]` is for work genuinely half-done, and no half of this stage exists 
 `[x]`-with-a-limit — that form is for a gap no further work *here* closes, and the largest of
 these four is a change to this repository's own emitter.
 
-**Blocked on Nimbus as well (2026-12-08).** The handshake precondition cannot be built safely
-yet: the gateway does not perform the handshake, so a connector that waits for one would hang
-under it. [CONSOLIDATION.md § 1](./CONSOLIDATION.md#1-the-handshake--smaller-than-this-repository-used-to-say)
-has the check and the commit.
+**No longer blocked on the gateway (2026-12-09).** On 2026-12-08 the handshake precondition could
+not be built safely, because the gateway did not perform the handshake and a connector waiting for
+one would hang under it. Since Nimbus `ed77e875f` (#2351) the gateway handshakes with an extension
+whose manifest declares `contractVersions`, and with no other. So the prologue is buildable, but
+only behind that manifest field, and only for gateways from that commit on.
+[CONSOLIDATION.md § 1](./CONSOLIDATION.md#1-the-handshake--smaller-than-this-repository-used-to-say)
+has both checks and what they mean for the emitter. Precondition 4 still gates it.
 
 **[CONSOLIDATION.md](./CONSOLIDATION.md) is the stage**: the four preconditions, what each one
 blocks, what each would cost, and — since every one of them rests on another repository's state
