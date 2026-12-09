@@ -26,6 +26,7 @@ timelessly is a claim that will eventually be wrong and that no reader can falsi
 | nimbus-sdk, the unmerged RFC-0010 branch `docs/rfc-0010-diagnostics-spec` | commit `a485a47` | 2026-08-07 |
 | nimbus-sdk — MIT, `main`, **re-read** | commit `eb0633b` | 2026-12-07 |
 | [nimbus-mcp-servers](https://github.com/nimbus-agent/nimbus-mcp-servers) — AGPL-3.0-only, `main` | commit `24ae1f0`, 100 connector manifests | 2026-12-07 |
+| Nimbus — AGPL-3.0-only, `main`, **re-read** for precondition 1 only | commit `ed77e875f` | 2026-12-09 |
 
 Both checkouts were read locally and **not re-fetched** that day, so upstream may have moved
 past the commits named. **Every count of corpus connectors or manifests below is against that
@@ -123,6 +124,30 @@ catch it either: no fixture declares `contractVersions`, so the prologue would b
 of them and the suite would pass without running it (a fixture that did enable it would fail there
 too, since the harness sends MCP `initialize` with no hello and times out). It is not being built until the gateway sends a hello; re-check this
 paragraph against Nimbus before starting it.
+
+**The gateway speaks it now, opt-in — re-read 2026-12-09, Nimbus `ed77e875f` (#2351).** When an
+installed extension's verified manifest declares `contractVersions`, the gateway spawns it behind
+an unconfined `__nimbus-handshake` role. That role sends the gateway's hello first, waits for the
+extension's (30 s), negotiates, and then relays MCP through byte for byte. A refusal fails the
+start with `ERR_EXTENSION_RUN_HANDSHAKE`. A manifest that declares nothing spawns exactly as
+before, with no hello. That is a deliberate departure from the contract-version spec's §4, under
+which an absent field means `["1"]`: Nimbus reads absence as "does not handshake", because every
+extension already installed speaks MCP from its first byte. Three consequences for the prologue
+here:
+
+- **The gateway half of the gate is lifted, for declaring connectors only.** The prologue must be
+  emitted exactly when the emitted manifest declares `contractVersions`, and never otherwise. A
+  connector that waits for a hello without declaring the field still hangs under Nimbus, so the
+  manifest field and the emitter path are one switch, not two.
+- **A declaring connector needs a gateway from `ed77e875f` on.** An older gateway ignores the field
+  and speaks MCP at once, and a connector waiting for the hello hangs until the connect times out.
+- **The spec and Nimbus disagree about absence**, and §4 is the SDK's to amend. Until it is, the
+  generator follows the host (absent means no handshake), which is also what keeps every existing
+  fixture's output unchanged.
+
+Precondition 4 still gates it, and `standalone-acceptance` still has no fixture that declares the
+field. A fixture that enables the prologue needs a harness that sends the hello first; adding that
+fixture is part of building the prologue.
 
 **Why it was byte-safe by construction** (when the byte invariant existed). The manifest field that would gate it,
 `contractVersions`, is the SDK's own — its `ExtensionManifest` carries it and its v1 conformance
