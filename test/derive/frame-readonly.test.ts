@@ -451,3 +451,64 @@ describe("recognizeFrame, read-only-kit, the contract-version handshake", () => 
     expect(frameFailureKind(parseModule(source))).toBe("frame:no-handshake-import");
   });
 });
+
+/**
+ * The helper is claimed whole by name, so a near miss of its handshake tail is not refused by the
+ * frame: it reads as `handshake: false`. What keeps that from deriving silently is everything
+ * around it — the `./handshake.js` import is then never claimed, and the manifest still declares
+ * `contractVersions` — so the derivation must FAIL, never report a handshake it did not verify.
+ */
+describe("recognizeFrame, read-only-kit, near misses of the helper's handshake tail", () => {
+  const nearMisses: [string, (s: string) => string][] = [
+    [
+      "the undefined guard is removed",
+      (s) =>
+        rewrite(
+          s,
+          [
+            "  if (input !== undefined) {",
+            "    const transport = new StdioServerTransport(input, process.stdout);",
+            "    await mcp.connect(transport);",
+            "  }",
+          ].join("\n"),
+          [
+            "  const transport = new StdioServerTransport(input, process.stdout);",
+            "  await mcp.connect(transport);",
+          ].join("\n"),
+        ),
+    ],
+    [
+      "the transport reads process.stdin instead of the handshake's stream",
+      (s) =>
+        rewrite(
+          s,
+          "new StdioServerTransport(input, process.stdout)",
+          "new StdioServerTransport(process.stdin, process.stdout)",
+        ),
+    ],
+  ];
+
+  for (const [why, surgery] of nearMisses) {
+    it(`does not report handshake: true, and does not derive, when ${why}`, () => {
+      const files = handshakeReadOnly();
+      const server = surgery(files.server);
+      const frame = recognizeFrame(parseModule(server), createClaimSet());
+      expect(frame?.handshake).not.toBe(true);
+
+      const result = deriveSpec({ ...files, server });
+      expect(result.ok).toBe(false);
+      if (!result.ok)
+        expect(result.blockers.map((b) => b.kind)).toEqual(["handshake:manifest-mismatch"]);
+
+      // Without the manifest's field to disagree with, the unused import is what stops it.
+      const { contractVersions: _cv, ...manifest } = JSON.parse(files.manifest) as Record<
+        string,
+        unknown
+      >;
+      const bare = deriveSpec({ server, manifest: JSON.stringify(manifest, null, 2) });
+      expect(bare.ok).toBe(false);
+      if (!bare.ok)
+        expect(bare.blockers.map((b) => b.kind)).toContain("import-from:./handshake.js");
+    });
+  }
+});
