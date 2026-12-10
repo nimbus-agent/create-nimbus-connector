@@ -53,7 +53,34 @@ describe("emitHandshake", () => {
   it("declares exactly the versions it is given, in order", () => {
     const source = renderHandshakeSource(["2", "1"]);
     expect(source).toContain('["2","1"]');
-    expect(source).toContain("handshake refused: ${result.reason}\\n");
+    expect(source).toContain("handshake refused: ${refusal.replace(");
+  });
+
+  it("treats a handshake that throws as a refusal, with the refusal's exit code", () => {
+    const source = renderHandshakeSource(["1"]);
+    // The catch wraps performHandshake and feeds the one refusal path, so a reader that throws on
+    // an oversized pre-hello line exits CONTRACT_HANDSHAKE_EXIT rather than rejecting server.ts.
+    const tryAt = source.indexOf("try {");
+    const callAt = source.indexOf("await performHandshake(");
+    const catchAt = source.indexOf("} catch (error) {");
+    const exitAt = source.indexOf("process.exitCode = CONTRACT_HANDSHAKE_EXIT");
+    expect(tryAt).toBeGreaterThan(-1);
+    expect(tryAt).toBeLessThan(callAt);
+    expect(callAt).toBeLessThan(catchAt);
+    expect(catchAt).toBeLessThan(exitAt);
+    expect(source).toContain('error.message : "error"');
+    // One assignment of the exit code: the throw and the refusal share it.
+    expect(source.split("process.exitCode =").length).toBe(2);
+  });
+
+  it("releases stdin in a finally, however the replay ends", () => {
+    const source = renderHandshakeSource(["1"]);
+    const replay = source.slice(source.indexOf("async function* frames()"));
+    expect(replay).toMatch(
+      /\} finally \{\n\s*\/\/[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*await chunks\.return\?\.\(\);/,
+    );
+    expect(replay.indexOf("reader.push(")).toBeLessThan(replay.indexOf("} finally {"));
+    expect(replay.indexOf("reader.flushFrames()")).toBeLessThan(replay.indexOf("} finally {"));
   });
 
   it("is part of generate()'s standalone output only when declared", () => {
