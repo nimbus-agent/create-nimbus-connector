@@ -17,6 +17,20 @@ section carries no `###` sub-heading and no bulleted entry. The gate runs before
 `npm publish`, because npm cannot unpublish after 72 hours; the recovery path when it fires
 is written next to the step.
 
+*Nothing pending.*
+
+## [0.20.0](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.19.0...create-nimbus-connector-v0.20.0) (2026-12-10)
+
+
+### Features
+
+* a --standalone connector that declares contractVersions handshakes before MCP ([#164](https://github.com/nimbus-agent/create-nimbus-connector/issues/164)) ([f233087](https://github.com/nimbus-agent/create-nimbus-connector/commit/f233087b9ab1a8629eca161cd3a2df258f8ba445))
+
+
+### Bug Fixes
+
+* file the 0.19.0 envAuthHeaders note under its version so releases publish again ([#165](https://github.com/nimbus-agent/create-nimbus-connector/issues/165)) ([a456bc8](https://github.com/nimbus-agent/create-nimbus-connector/commit/a456bc8e940c0ea2181aa1df1dbea520c04ca41e))
+
 ### Breaking: standalone packages depend on `@nimbus-dev/sdk` `^3.0.0`
 
 A `--standalone` package's `package.json` now declares `"@nimbus-dev/sdk": "^3.0.0"` where it
@@ -42,20 +56,6 @@ target that emits `src/handshake.ts`, and the connector handshakes with the gate
 MCP; a refused handshake exits with code 20. The servers target refuses a spec that declares it, and
 says to use `--standalone`. A spec that does not declare it emits byte-identical output, apart from
 the SDK range above.
-
-*Nothing pending.*
-
-## [0.20.0](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.19.0...create-nimbus-connector-v0.20.0) (2026-12-10)
-
-
-### Features
-
-* a --standalone connector that declares contractVersions handshakes before MCP ([#164](https://github.com/nimbus-agent/create-nimbus-connector/issues/164)) ([f233087](https://github.com/nimbus-agent/create-nimbus-connector/commit/f233087b9ab1a8629eca161cd3a2df258f8ba445))
-
-
-### Bug Fixes
-
-* file the 0.19.0 envAuthHeaders note under its version so releases publish again ([#165](https://github.com/nimbus-agent/create-nimbus-connector/issues/165)) ([a456bc8](https://github.com/nimbus-agent/create-nimbus-connector/commit/a456bc8e940c0ea2181aa1df1dbea520c04ca41e))
 
 ## [0.19.0](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.18.0...create-nimbus-connector-v0.19.0) (2026-12-08)
 
