@@ -45,9 +45,16 @@ export function emitHandshake(
  *   would reject server.ts's top-level await and exit with a code other than
  *   `CONTRACT_HANDSHAKE_EXIT`, though an absent or malformed hello is a refusal. Only the
  *   handshake call is guarded — MCP's errors after a successful one propagate as before.
- * - **The replay releases stdin however it ends.** Its loop drives the iterator by hand, so a
- *   reader that throws mid-session or a consumer that stops early would otherwise leave the
- *   iterator open and stdin referenced; `return()` runs in a `finally`.
+ * - **The replay releases stdin when it ends.** Its loop drives the iterator by hand, so a reader
+ *   that throws mid-session would otherwise leave the iterator open and stdin referenced;
+ *   `return()` runs in a `finally`, at end of stream, on a throw, or on a destroy that lands
+ *   between reads. A destroy that lands while the loop awaits stdin is NOT released until the
+ *   next chunk or EOF: `Readable.from`'s destroy waits on the generator's `return()`, which
+ *   queues behind the pending read (probed on Bun 1.4.5; `chunks.return()`,
+ *   `process.stdin.destroy()` or `pause()` from a `close` listener do not help, since `close`
+ *   waits too). Nothing emitted takes that path — the MCP SDK's `StdioServerTransport.close()`
+ *   pauses its input and never destroys it — so the cost is ROADMAP's known limitation, not a
+ *   hang: stdin is read until the gateway closes it.
  * - **Nothing else writes stdout first.** `performHandshake` writes the hello before it reads a
  *   byte; src/server.ts awaits this function before it builds a transport.
  *
@@ -129,9 +136,9 @@ export function renderHandshakeSource(declared: readonly string[]): string {
     "      }",
     "      for (const line of reader.flushFrames().frames) yield encoder.encode(`${line}\\n`);",
     "    } finally {",
-    "      // Reached on an oversized line (the reader throws) or a consumer that stops early, as",
-    "      // well as at end of stream: an iterator left open keeps stdin referenced and the",
-    "      // process alive.",
+    "      // Reached at end of stream and on an oversized line (the reader throws): an iterator",
+    "      // left open keeps stdin referenced and the process alive. A destroy while this awaits",
+    "      // stdin reaches here only at the next chunk or EOF; the MCP transport never destroys it.",
     "      await chunks.return?.();",
     "    }",
     "  }",

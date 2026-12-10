@@ -68,7 +68,13 @@ describe("emitHandshake", () => {
     expect(tryAt).toBeLessThan(callAt);
     expect(callAt).toBeLessThan(catchAt);
     expect(catchAt).toBeLessThan(exitAt);
-    expect(source).toContain('error.message : "error"');
+    // The catch must feed the refusal path, not merely contain the message expression: a catch
+    // that computed it and dropped it would swallow the error and fall through into MCP.
+    const catchBody = source.slice(catchAt, source.indexOf("\n  }\n", catchAt));
+    expect(catchBody).toMatch(
+      /\n\s*refusal = error instanceof Error [^\n]*error\.message : "error";/,
+    );
+    expect(source.indexOf("if (refusal !== undefined) {")).toBeGreaterThan(catchAt);
     // One assignment of the exit code: the throw and the refusal share it.
     expect(source.split("process.exitCode =").length).toBe(2);
   });

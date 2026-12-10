@@ -154,8 +154,9 @@ describe("contractVersions", () => {
     expect(keys.indexOf("contractVersions")).toBe(keys.indexOf("minNimbusVersion") - 1);
   });
 
+  // The parsed property, not the text: a description that mentions the field is not the field.
   it("is absent when the spec does not declare it", () => {
-    expect(emitManifest(spec).content).not.toContain("contractVersions");
+    expect(Object.hasOwn(JSON.parse(emitManifest(spec).content), "contractVersions")).toBe(false);
   });
 
   // Every fixture but the one written to declare it: a fixture that grew the field by accident
@@ -166,11 +167,10 @@ describe("contractVersions", () => {
     const dir = new URL("../../fixtures/", import.meta.url);
     const names = readdirSync(dir).filter((f) => f.endsWith(".spec.json"));
     expect(names.length).toBeGreaterThan(0);
-    const carrying = names.filter((n) =>
-      emitManifest(parse(JSON.parse(readFileSync(new URL(n, dir), "utf8")))).content.includes(
-        "contractVersions",
-      ),
-    );
+    const carrying = names.filter((n) => {
+      const emitted = emitManifest(parse(JSON.parse(readFileSync(new URL(n, dir), "utf8"))));
+      return Object.hasOwn(JSON.parse(emitted.content), "contractVersions");
+    });
     expect(carrying).toEqual(["zzhandshake.spec.json"]);
   });
 });
