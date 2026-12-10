@@ -17,16 +17,6 @@ section carries no `###` sub-heading and no bulleted entry. The gate runs before
 `npm publish`, because npm cannot unpublish after 72 hours; the recovery path when it fires
 is written next to the step.
 
-### Breaking: the shared client's header accessor is `envAuthHeaders(...)`
-
-On the servers target, a connector on the shared JSON client whose header accessor is one required
-token (`auth: "bearer"`, or `auth: "headers"` with one header; no `default`, no `tokenLocal`) no
-longer emits that accessor: the client's config calls `shared/env-json-api.ts`'s
-`envAuthHeaders({ env, scheme?, header?, extra? })` instead, as most live connectors do.
-**Regenerating such a connector changes its `src/tools.ts`**. The headers sent are the same.
-`envAuthHeaders` is newly reserved. A spec derived from such a module names the accessor
-`authHeaders`, since the module no longer spells its name.
-
 *Nothing pending.*
 
 ## [0.19.0](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.18.0...create-nimbus-connector-v0.19.0) (2026-12-08)
@@ -40,6 +30,16 @@ longer emits that accessor: the client's config calls `shared/env-json-api.ts`'s
 ### Bug Fixes
 
 * **ci:** give the published-tarball verification a 15-minute propagation window ([#160](https://github.com/nimbus-agent/create-nimbus-connector/issues/160)) ([cffad03](https://github.com/nimbus-agent/create-nimbus-connector/commit/cffad032cc599f84f0509f4e958cc1001e2d4900))
+
+### Breaking: the shared client's header accessor is `envAuthHeaders(...)`
+
+On the servers target, a connector on the shared JSON client whose header accessor is one required
+token (`auth: "bearer"`, or `auth: "headers"` with one header; no `default`, no `tokenLocal`) no
+longer emits that accessor: the client's config calls `shared/env-json-api.ts`'s
+`envAuthHeaders({ env, scheme?, header?, extra? })` instead, as most live connectors do.
+**Regenerating such a connector changes its `src/tools.ts`**. The headers sent are the same.
+`envAuthHeaders` is newly reserved. A spec derived from such a module names the accessor
+`authHeaders`, since the module no longer spells its name.
 
 ## [0.18.0](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.17.0...create-nimbus-connector-v0.18.0) (2026-12-08)
 
