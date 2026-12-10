@@ -598,7 +598,8 @@ say so.
   gateway's side after the handshake, so a connector that closes its own transport exits when the
   gateway closes stdin, not at the moment it closed the transport. The same holds for code that
   destroys the replay stream while it waits on stdin: `Readable.from` cannot cancel the pending
-  read, so the release waits for the next chunk or EOF. The MCP transport only pauses its input,
+  read, so the release waits for a chunk that completes a non-blank frame, or EOF — a partial or
+  blank line does not count. The MCP transport only pauses its input,
   so nothing generated does that.
 
 ### The measured ceiling

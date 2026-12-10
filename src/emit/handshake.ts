@@ -49,8 +49,9 @@ export function emitHandshake(
  *   that throws mid-session would otherwise leave the iterator open and stdin referenced;
  *   `return()` runs in a `finally`, at end of stream, on a throw, or on a destroy that lands
  *   between reads. A destroy that lands while the loop awaits stdin is NOT released until the
- *   next chunk or EOF: `Readable.from`'s destroy waits on the generator's `return()`, which
- *   queues behind the pending read (probed on Bun 1.4.5; `chunks.return()`,
+ *   loop next yields — a chunk that completes a non-blank frame — or EOF; a partial line or a
+ *   blank one yields nothing and keeps it waiting. `Readable.from`'s destroy waits on the
+ *   generator's `return()`, which queues behind the pending read (probed on Bun 1.4.5; `chunks.return()`,
  *   `process.stdin.destroy()` or `pause()` from a `close` listener do not help, since `close`
  *   waits too). Nothing emitted takes that path — the MCP SDK's `StdioServerTransport.close()`
  *   pauses its input and never destroys it — so the cost is ROADMAP's known limitation, not a
@@ -138,7 +139,8 @@ export function renderHandshakeSource(declared: readonly string[]): string {
     "    } finally {",
     "      // Reached at end of stream and on an oversized line (the reader throws): an iterator",
     "      // left open keeps stdin referenced and the process alive. A destroy while this awaits",
-    "      // stdin reaches here only at the next chunk or EOF; the MCP transport never destroys it.",
+    "      // stdin reaches here only once a complete frame arrives, or at EOF; the MCP transport",
+    "      // never destroys it.",
     "      await chunks.return?.();",
     "    }",
     "  }",
