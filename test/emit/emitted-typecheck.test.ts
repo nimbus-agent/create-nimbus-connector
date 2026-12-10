@@ -1088,6 +1088,61 @@ describe("a standalone package's merged KIT import lints clean under its own bio
   });
 });
 
+describe("a standalone package that declares contractVersions lints clean under its own biome.json", () => {
+  /**
+   * The only emitted file that exists for a declaring spec alone is src/handshake.ts, and the
+   * only import block that exists for one is `./handshake.js` beside `./search-filter.js` in a
+   * single relative group — so the spec has a search tool, or the merged block would not be
+   * exercised at all. `biome check`, not `tsc`, for the reason the header gives: this repository
+   * has no `@nimbus-dev/sdk` to resolve `@nimbus-dev/sdk/ipc` against. The handshake's behaviour
+   * is `standalone-acceptance`'s, against an installed SDK.
+   */
+  const spec = parseSpec({
+    name: "zzhandshake",
+    displayName: "ZZ Handshake",
+    description: "Handshake lint probe.",
+    serviceLabel: "ZZ Handshake",
+    style: "read-only-kit",
+    contractVersions: ["1"],
+    env: [{ vars: ["ZZHS_TOKEN"], local: "authHeaders", auth: "bearer" }],
+    fetchHelper: { local: "zzhsGet", base: "https://api.zzhandshake.test", headers: "authHeaders" },
+    tools: [
+      {
+        name: "zzhandshake_search",
+        description: "Search things.",
+        impl: "search",
+        path: "/v1/things",
+        filter: { export: "filterZzhandshakeThings", fields: ["id"] },
+      },
+    ],
+  });
+
+  it("passes a real `biome check src/` over src/handshake.ts and the merged relative block", async () => {
+    if (!existsSync(BIOME_BIN)) {
+      throw new Error(
+        `${BIOME_BIN} is missing — this project's own @biomejs/biome devDependency should provide it`,
+      );
+    }
+    const dir = tmp.make("cnc-handshake-lint-");
+    await initFormatter();
+    const files = formatAll(generate(spec, { target: "standalone" }));
+    // Non-vacuity: the two things this case exists to lint are actually in what it lints.
+    expect(files.map((f) => f.path.join("/"))).toContain("src/handshake.ts");
+    expect(files.find((f) => f.path.join("/") === "src/server.ts")!.content).toContain(
+      'import { openMcpInput } from "./handshake.js";\nimport { filterZzhandshakeThings } from "./search-filter.js";',
+    );
+    for (const f of files) {
+      const p = join(dir, ...f.path);
+      mkdirSync(join(p, ".."), { recursive: true });
+      writeFileSync(p, f.content, "utf8");
+    }
+
+    const { ok, output } = run([BIOME_BIN, "check", "src/"], dir);
+    expect(output).not.toContain("organizeImports");
+    expect(ok).toBe(true);
+  });
+});
+
 /**
  * Stand-ins for the shared modules a servers-target WRITE connector imports, written here as
  * type signatures from the shapes src/emit/server/consent.ts assumes — NOT copies of the real

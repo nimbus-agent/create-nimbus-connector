@@ -231,7 +231,56 @@ const SYNTHETIC: readonly (readonly [string, unknown])[] = [
       tools: [{ name: "zztt_get", description: "Get.", path: "/v1/things" }],
     },
   ],
+  [
+    // src/handshake.ts and the handshake-wired connect site. Standalone only: the servers target
+    // refuses contractVersions in generate(), and STANDALONE_ONLY below skips it there by name.
+    "contractVersions, standalone read-only-kit + search",
+    {
+      name: "zzhs",
+      displayName: "Zz HS",
+      description: "Probe connector.",
+      serviceLabel: "ZzHS",
+      style: "read-only-kit",
+      contractVersions: ["1"],
+      env: [{ vars: ["ZZ_HS_TOKEN"], local: "authHeaders", auth: "bearer" }],
+      fetchHelper: { local: "zzGet", base: "https://api.test", headers: "authHeaders" },
+      tools: [
+        {
+          name: "zzhs_search",
+          description: "Search.",
+          impl: "search",
+          path: "/v1/things",
+          filter: { export: "filterZzhsThings", fields: ["id"] },
+        },
+      ],
+    },
+  ],
+  [
+    // The module-scope connect site (`tail()`), which read-only-kit never reaches.
+    "contractVersions, standalone hand-rolled",
+    {
+      name: "zzhsh",
+      displayName: "Zz HSH",
+      description: "Probe connector.",
+      serviceLabel: "ZzHSH",
+      style: "hand-rolled",
+      contractVersions: ["1"],
+      env: [{ vars: ["ZZ_HSH_TOKEN"], local: "authHeaders", auth: "bearer" }],
+      fetchHelper: { local: "zzGet", base: "https://api.test", headers: "authHeaders" },
+      tools: [{ name: "zzhsh_get", description: "Get.", path: "/v1/things" }],
+    },
+  ],
 ];
+
+/**
+ * SYNTHETIC entries that have no servers-target output, by label. The servers target refuses
+ * `contractVersions` (src/emit/index.ts), so generating them there throws rather than scanning.
+ * Named rather than inferred from the spec, so a probe cannot drop out of a target unnoticed.
+ */
+const STANDALONE_ONLY = new Set([
+  "contractVersions, standalone read-only-kit + search",
+  "contractVersions, standalone hand-rolled",
+]);
 
 /**
  * Free names that are not collisions, each with the measurement that says so. One entry, and it
@@ -258,6 +307,7 @@ beforeAll(async () => {
     for (const target of ["servers", "standalone"] as const) {
       // A `cli` spec is refused on the standalone target (src/emit/index.ts), so it has no output there.
       if (target === "standalone" && spec.cli !== undefined) continue;
+      if (target === "servers" && STANDALONE_ONLY.has(label)) continue;
       const files = formatAll(generate(spec, { target }));
       const wiring = spec.tools.some((t) => t.name.endsWith("_list"))
         ? formatAll(emitWiring(spec))
@@ -277,6 +327,9 @@ beforeAll(async () => {
 describe("every global the emitted code reads is accounted for", () => {
   it("scans enough emitted TypeScript to be worth trusting", () => {
     expect(sources.length).toBeGreaterThan(80);
+    // src/handshake.ts is emitted only by the SYNTHETIC contractVersions probes; a probe that
+    // stopped declaring the field would leave the file unscanned with nothing failing.
+    expect(sources.filter((s) => s.label.endsWith("standalone src/handshake.ts")).length).toBe(2);
     // The scan reports nothing if the walk breaks, and nothing would pass the subset assertion
     // below vacuously. These are the names it must find in SOME emitted file.
     const everything = new Set(sources.flatMap((s) => [...s.free]));

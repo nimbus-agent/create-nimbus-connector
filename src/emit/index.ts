@@ -4,6 +4,7 @@ import type { ConnectorSpec } from "../spec.ts";
 import type { GeneratedFile } from "../types.ts";
 import { validateSpec } from "../validate.ts";
 import { emitBiomeJson } from "./biome-json.ts";
+import { emitHandshake } from "./handshake.ts";
 import { emitManifest } from "./manifest.ts";
 import { emitPackageJson } from "./package-json.ts";
 import { emitReadme } from "./readme.ts";
@@ -70,6 +71,11 @@ export function generate(spec: ConnectorSpec, options: GenerateOptions = {}): Ge
     // reaches this branch, which is what keeps the six-file fixtures byte-safe.
     ...((): GeneratedFile[] => {
       const f = emitSearchFilter(spec, target);
+      return f === undefined ? [] : [f];
+    })(),
+    // Standalone and declaring only, so every other spec's file list is unchanged.
+    ...((): GeneratedFile[] => {
+      const f = emitHandshake(spec, target);
       return f === undefined ? [] : [f];
     })(),
     emitSandboxTest(),
