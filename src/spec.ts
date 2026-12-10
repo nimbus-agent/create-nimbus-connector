@@ -2292,6 +2292,19 @@ export const ConnectorSpecSchema = z
       })
       .optional(),
     syncInterval: z.number().int().positive().default(300),
+    /**
+     * The contract versions this connector speaks, emitted into the manifest immediately before
+     * `minNimbusVersion`. A contract version is a positive integer without leading zeros
+     * (nimbus-sdk section 3), so the pattern is ASCII-only: `"0"`, `"01"`, `""` and non-ASCII
+     * digits are all invalid. Omitted leaves the key out, so existing manifests cannot move.
+     */
+    contractVersions: z
+      .array(
+        z.string().regex(/^[1-9][0-9]*$/, 'a contract version is a positive integer, such as "1"'),
+      )
+      .nonempty()
+      .refine((v) => new Set(v).size === v.length, "contractVersions must not repeat a version")
+      .optional(),
     minNimbusVersion: z.string().default("0.2.0"),
     env: z.array(EnvSchema).default([]),
     /**

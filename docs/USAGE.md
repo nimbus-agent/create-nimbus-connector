@@ -143,7 +143,7 @@ connector, `fixtures/mercury.spec.json` for search, `fixtures/zzwrite.spec.json`
    emitter cannot render, generation fails with a message naming the field. It will never
    silently emit something other than what you described.
 2. **You cannot reuse the emitter's own identifier names.** `token`, `root`, `matchesResult`
-   and others are reserved because the generated file declares them. The error names the
+   and others (`input` and `openMcpInput` among them) are reserved because the generated file declares them. The error names the
    collision; rename your `local`.
 3. **`style` matters more than it looks.** `rest-kit` cannot do OAuth or search;
    `read-only-kit` and `hand-rolled` can. Pick `hand-rolled` if you are unsure.
@@ -182,7 +182,10 @@ tsconfig.json            extends ../../tsconfig.base.json
 README.md                carries the public-tier H2 the target's audit requires
 ```
 
-A standalone package has a single `src/server.ts` (no `tools.ts`) and gains a `biome.json`.
+A standalone package has a single `src/server.ts` (no `tools.ts`) and gains a `biome.json`. One that
+the spec declares `contractVersions` for also gains `src/handshake.ts`, and its server performs the
+contract-version handshake before serving MCP; a refusal exits with code 20. The default target
+refuses such a spec, so use `--standalone`.
 
 **Write tools declare their safety in the spec.** The connector has `writeScope.kinds`; each write
 tool has `mutates`, `recoverable` (there is no default), `scopeTarget { kind, arg }` and, only when

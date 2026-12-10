@@ -17,6 +17,39 @@ import type { ConnectorSpec } from "../../src/spec.ts";
 import { parseRootArgs } from "./nimbus-root-args.ts";
 
 /**
+ * The fixtures the servers checkout can take, and a printed note naming each one it cannot.
+ *
+ * A fixture that declares `contractVersions` is standalone-only: the servers target refuses the
+ * field (src/emit/index.ts), so the CLI would fail on it inside the copy. It is dropped here, by
+ * name and with a note, rather than skipped silently — and BEFORE `planFixtures`, because the
+ * driver zips `planned[i]` with `fixtures[i]` by index, so filtering one list and not the other
+ * would generate each fixture's raw spec under its neighbour's plan. Generic over the fixture
+ * record so the raw spec travels with the parsed one through the same filter.
+ *
+ * Refuses a run with nothing left, for `planFixtures`' reason: it would pass while checking
+ * nothing.
+ */
+export function serversEligible<T extends { spec: ConnectorSpec }>(
+  fixtures: readonly T[],
+): { eligible: T[]; notes: string[] } {
+  const eligible: T[] = [];
+  const notes: string[] = [];
+  for (const fixture of fixtures) {
+    if (fixture.spec.contractVersions === undefined) {
+      eligible.push(fixture);
+      continue;
+    }
+    notes.push(
+      `${fixture.spec.name}: standalone-only (declares contractVersions), not generated into the servers checkout`,
+    );
+  }
+  if (eligible.length === 0) {
+    throw new Error("no servers-eligible fixtures: an empty run would pass while checking nothing");
+  }
+  return { eligible, notes };
+}
+
+/**
  * Which id each fixture is generated under, so the gate never writes over a real connector.
  *
  * A fixture whose id is taken — as a `connectors/<id>` directory **or** as a `./<id>` exports key —

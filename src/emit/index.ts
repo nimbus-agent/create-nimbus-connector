@@ -4,6 +4,7 @@ import type { ConnectorSpec } from "../spec.ts";
 import type { GeneratedFile } from "../types.ts";
 import { validateSpec } from "../validate.ts";
 import { emitBiomeJson } from "./biome-json.ts";
+import { emitHandshake } from "./handshake.ts";
 import { emitManifest } from "./manifest.ts";
 import { emitPackageJson } from "./package-json.ts";
 import { emitReadme } from "./readme.ts";
@@ -50,6 +51,17 @@ export function generate(spec: ConnectorSpec, options: GenerateOptions = {}): Ge
         "(the default target) instead of with --standalone.",
     );
   }
+  // The contract-version handshake is emitted by the standalone bootstrap only. The servers
+  // bootstrap is nimbus-mcp-servers' AGPL `shared/` (createConnectorServer), which this generator
+  // cannot change, so a declared contractVersions would be silently dropped. Refused by name.
+  if (target === "servers" && spec.contractVersions !== undefined) {
+    throw new Error(
+      `${spec.name} declares "contractVersions", which the servers target cannot emit: the ` +
+        "servers bootstrap is nimbus-mcp-servers' shared/ createConnectorServer, and the " +
+        "contract-version handshake is not part of it. Generate with --standalone instead " +
+        "of the default target.",
+    );
+  }
   return [
     emitServer(spec, target),
     // The servers target splits the connector: src/server.ts is the bootstrap, src/tools.ts
@@ -59,6 +71,11 @@ export function generate(spec: ConnectorSpec, options: GenerateOptions = {}): Ge
     // reaches this branch, which is what keeps the six-file fixtures byte-safe.
     ...((): GeneratedFile[] => {
       const f = emitSearchFilter(spec, target);
+      return f === undefined ? [] : [f];
+    })(),
+    // Standalone and declaring only, so every other spec's file list is unchanged.
+    ...((): GeneratedFile[] => {
+      const f = emitHandshake(spec, target);
       return f === undefined ? [] : [f];
     })(),
     emitSandboxTest(),

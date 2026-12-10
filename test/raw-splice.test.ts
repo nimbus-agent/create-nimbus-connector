@@ -228,7 +228,7 @@ describe("the raw-splice census", () => {
     // Without this, a `stringLeaves` that walked nothing, or an `everyEmittedFile` that returned
     // nothing, would report an empty census — and an empty census compared against an empty
     // expectation is the exact false green this whole file exists to refuse. The numbers are
-    // floors, not measurements: the sweep runs thousands of probes over the 29 fixtures.
+    // floors, not measurements: the sweep runs thousands of probes over the 30 fixtures.
     expect(specDocuments.length).toBeGreaterThan(20);
     expect(CENSUS.probes).toBeGreaterThan(1000);
     expect(CENSUS.inspected).toBeGreaterThan(1000);
@@ -318,7 +318,7 @@ describe("every carrier refuses every sequence that could break out of its const
  * nineteen of the twenty-two fixtures — the second stale count inside one docstring that had
  * just been rewritten to remove the first.
  */
-describe("what the 29 fixtures put in a guarded field", () => {
+describe("what the 30 fixtures put in a guarded field", () => {
   function guardedValues(): { field: string; value: string; file: string }[] {
     const out: { field: string; value: string; file: string }[] = [];
     for (const { file, doc } of specDocuments) {
@@ -353,7 +353,7 @@ describe("what the 29 fixtures put in a guarded field", () => {
     // preState paths are zzwrite's and zzwriterest's unrecoverable writes.
     expect(counts).toEqual({
       "fetchHelper.base": 7,
-      "tools[].path": 26,
+      "tools[].path": 27,
       "tools[].pathWhen[].path": 2,
       "tools[].preState.path": 2,
     });
@@ -473,12 +473,13 @@ const PROBED_WITHOUT_A_FIXTURE: Readonly<Record<string, (marker: string) => unkn
  * rule"). Same shape as its sibling — `Record<string, (marker: string) => unknown>` — so the two
  * mechanisms stay symmetric and a field can move between them without a reshape.
  *
- * **It is currently EMPTY, and the loop below therefore generates no tests.** Read the docstring
- * above as what an entry would mean, not as a claim that some field is proven guarded here today.
- * `env[].authScheme` was the only entry it has ever had, and it left when `zzauth` began setting
- * the field: a fixture that reaches a position beats a probe that patches one, and the census
- * assertion below forces the move rather than leaving both. Add an entry when a pattern-guarded
- * position genuinely has no fixture — that assertion names the position when one appears.
+ * **It is empty.** Its two entries each left when a fixture began setting the field: a fixture
+ * that reaches a position beats a probe that patches one, and the census assertion below forces
+ * the move rather than leaving both. `env[].authScheme` left when `zzauth` set it, and
+ * `contractVersions[]` (the ASCII-only `^[1-9][0-9]*$` pattern) when `zzhandshake` did — that
+ * pattern's refusals are test/spec.test.ts's. Kept rather than removed, like round-trip.test.ts's
+ * empty `PARTIAL_ROUND_TRIP`, as the documented home for the next pattern-guarded position that
+ * genuinely has no fixture; the census assertion still reads it.
  */
 const REFUSED_WITHOUT_A_FIXTURE: Readonly<Record<string, (marker: string) => unknown>> = {};
 

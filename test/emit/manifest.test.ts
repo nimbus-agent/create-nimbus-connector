@@ -145,3 +145,32 @@ describe("emitManifest, permissions.filesystem", () => {
     expect(JSON.parse(out).permissions.filesystem).toEqual(filesystem);
   });
 });
+
+describe("contractVersions", () => {
+  it("is emitted immediately before minNimbusVersion when declared", () => {
+    const m = JSON.parse(emitManifest({ ...spec, contractVersions: ["1"] }).content);
+    expect(m.contractVersions).toEqual(["1"]);
+    const keys = Object.keys(m);
+    expect(keys.indexOf("contractVersions")).toBe(keys.indexOf("minNimbusVersion") - 1);
+  });
+
+  // The parsed property, not the text: a description that mentions the field is not the field.
+  it("is absent when the spec does not declare it", () => {
+    expect(Object.hasOwn(JSON.parse(emitManifest(spec).content), "contractVersions")).toBe(false);
+  });
+
+  // Every fixture but the one written to declare it: a fixture that grew the field by accident
+  // would silently become standalone-only, and the fixture that declares it must still emit it.
+  it("is in exactly the manifest of the fixture that declares it, zzhandshake", async () => {
+    const { readdirSync, readFileSync } = await import("node:fs");
+    const { parseSpec: parse } = await import("../../src/spec.ts");
+    const dir = new URL("../../fixtures/", import.meta.url);
+    const names = readdirSync(dir).filter((f) => f.endsWith(".spec.json"));
+    expect(names.length).toBeGreaterThan(0);
+    const carrying = names.filter((n) => {
+      const emitted = emitManifest(parse(JSON.parse(readFileSync(new URL(n, dir), "utf8"))));
+      return Object.hasOwn(JSON.parse(emitted.content), "contractVersions");
+    });
+    expect(carrying).toEqual(["zzhandshake.spec.json"]);
+  });
+});

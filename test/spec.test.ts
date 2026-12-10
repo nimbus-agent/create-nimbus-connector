@@ -28,6 +28,29 @@ const MINIMAL = {
   ],
 };
 
+describe("contractVersions", () => {
+  it("accepts a declared list", () => {
+    expect(parseSpec({ ...MINIMAL, contractVersions: ["1"] }).contractVersions).toEqual(["1"]);
+    expect(parseSpec(MINIMAL).contractVersions).toBeUndefined();
+  });
+
+  for (const bad of [["0"], ["01"], [""], ["١"], [], ["1", "1"]]) {
+    it(`rejects ${JSON.stringify(bad)}, naming the field`, () => {
+      expect(() => parseSpec({ ...MINIMAL, contractVersions: bad })).toThrow(/contractVersions/);
+    });
+  }
+
+  // src/emit/handshake.ts splices each version into a string literal and relies on this pattern
+  // alone for that to be safe; since zzhandshake reaches the field, the raw-splice census no longer
+  // probes it with its marker. So the refusal of every terminator is asserted here: raw-splice's
+  // own RAW_MARKER, a quote, a backslash and a newline, each after a valid version.
+  for (const bad of ['Zq"Zq', '1"', "1\\", "1\n", "1`", "1${x}"]) {
+    it(`rejects a version carrying a terminator, ${JSON.stringify(bad)}, naming the field`, () => {
+      expect(() => parseSpec({ ...MINIMAL, contractVersions: [bad] })).toThrow(/contractVersions/);
+    });
+  }
+});
+
 describe("parseSpec", () => {
   it("applies derived defaults", () => {
     const s = parseSpec(MINIMAL);

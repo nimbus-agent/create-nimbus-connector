@@ -393,6 +393,8 @@ const GLOSSES: Readonly<Record<string, string>> = {
     "The manifest's `permissions.filesystem`. Omitted leaves the key out of the manifest entirely, which is a different statement from declaring it empty.",
   syncInterval:
     "The manifest's `syncInterval`, in seconds. The Gateway wiring multiplies it by 1000 for its `defaultIntervalMs`.",
+  contractVersions:
+    'The contract versions the connector speaks, emitted into the manifest before `minNimbusVersion`. Each is a positive integer string such as `"1"`; the list is non-empty and unique.',
   minNimbusVersion: "The manifest's `minNimbusVersion`.",
   env: "The environment variables the connector reads, grouped into the accessors the emitter declares.",
   fetchHelper:

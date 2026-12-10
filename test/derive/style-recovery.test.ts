@@ -280,13 +280,37 @@ function fixtureNames(): string[] {
     .sort();
 }
 
+/**
+ * Fixtures the servers target refuses because they declare `contractVersions`, by name — generated
+ * for the standalone target instead, where the tools live in `src/server.ts`. The
+ * "names every standalone-only fixture" test holds this equal to the fixtures that declare it.
+ */
+const STANDALONE_ONLY = new Set(["zzhandshake"]);
+
+/** Where `name`'s tool registrations are emitted: the target it is generated for, and the file. */
+function toolsModule(name: string): { target: "servers" | "standalone"; file: string } {
+  return STANDALONE_ONLY.has(name)
+    ? { target: "standalone", file: "src/server.ts" }
+    : { target: "servers", file: "src/tools.ts" };
+}
+
 describe("Step 6b: the vote's forced value re-emits byte-identical output for every fixture", () => {
+  it("names every standalone-only fixture — exactly the ones that declare contractVersions", () => {
+    const declaring = fixtureNames().filter(
+      (n) =>
+        JSON.parse(readFileSync(join(FIXTURES_DIR, `${n}.spec.json`), "utf8")).contractVersions !==
+        undefined,
+    );
+    expect(declaring).toEqual([...STANDALONE_ONLY].sort());
+  });
+
   for (const name of fixtureNames()) {
     it(`${name}: forcing argsSchemaStyle/staticPathStyle to the vote's value changes nothing`, async () => {
       const raw = JSON.parse(readFileSync(join(FIXTURES_DIR, `${name}.spec.json`), "utf8"));
       const spec = parseSpec(raw);
-      const original = formatAll(generate(spec)).find((f) => f.path.join("/") === "src/tools.ts");
-      if (original === undefined) throw new Error(`${name} emitted no src/tools.ts`);
+      const { target, file } = toolsModule(name);
+      const original = formatAll(generate(spec, { target })).find((f) => f.path.join("/") === file);
+      if (original === undefined) throw new Error(`${name} emitted no ${file}`);
 
       const body = parseModule(original.content);
       const schemaShapes = collectSchemaShapes(body);
@@ -309,10 +333,10 @@ describe("Step 6b: the vote's forced value re-emits byte-identical output for ev
         };
       }
 
-      const forced = formatAll(generate(parseSpec(forcedRaw))).find(
-        (f) => f.path.join("/") === "src/tools.ts",
+      const forced = formatAll(generate(parseSpec(forcedRaw), { target })).find(
+        (f) => f.path.join("/") === file,
       );
-      if (forced === undefined) throw new Error(`${name} (forced) emitted no src/tools.ts`);
+      if (forced === undefined) throw new Error(`${name} (forced) emitted no ${file}`);
 
       expect(forced.content).toBe(original.content);
     });

@@ -92,6 +92,18 @@ said.
 
 A local run needs the SDK built (`bun run build` in the checkout) or it refuses to start.
 
+For a fixture that declares `contractVersions` (`zzhandshake`), the harness plays the gateway:
+its hello and a split-mid-character `initialize` in one write, a refusal that must exit 20, and
+BOM and CRLF hellos. Every other fixture must write no hello. Every manifest goes through the
+SDK-under-test's `validateManifest`; in `--registry` mode that one check reports `SKIP` by name
+until a published SDK carries object-form `permissions` (`RFC0024_FIRST_RELEASE` in
+`scripts/_lib/handshake-peer.ts`), so a registry run withholds the fully-verified sentence until
+then. That is expected, not a failure to chase.
+
+`bun test --coverage` is measured under the Bun version CI pins (`ci.yml`'s `bun-version`). A newer
+local Bun can score `src/format.ts` and `src/derive/ast.ts` below the floor on a tree CI passes;
+run `bunx bun@<pinned> test --coverage` before concluding a file fell under it.
+
 `bun run runtime:acceptance --registry` additionally drives generated connectors against a
 loopback HTTP server, asserting on the requests they actually make. Run it when auth, bodies,
 or path encoding changed.

@@ -54,7 +54,7 @@ export function formatCheckLines(checks: readonly Check[]): string[] {
  *
  * **The verdict sentence is the point.** A run with skips exits 0 — the skipped question is
  * unanswerable, not failed — but it must never print the sentence a fully-verified run prints,
- * so it names the fixtures it skipped instead. "All standalone acceptance checks passed" over a
+ * so it names each skipped check, and the fixtures it was skipped in, instead. "All standalone acceptance checks passed" over a
  * silently reduced fixture set is precisely how a gate stops gating without anyone noticing,
  * which is also why a run that checked nothing at all fails rather than reporting success. A run
  * with a failure prints no verdict sentence at all: the FAIL lines are the report.
@@ -74,14 +74,23 @@ export function standaloneReport(
   }
   if (all.some((c) => !c.ok)) return { lines, exitCode: 1 };
 
-  const skipped = byFixture
-    .filter((f) => f.checks.some((c) => c.skipped === true))
-    .map((f) => f.fixture);
-  if (skipped.length > 0) {
+  // Grouped by check, not by fixture: a fixture with one skipped check out of fifteen is not a
+  // skipped fixture, and saying "SKIPPED 9: <fixtures>" when nine validator checks were skipped
+  // overstates the hole as badly as hiding it would understate it.
+  const skippedIn = new Map<string, string[]>();
+  for (const { fixture, checks } of byFixture) {
+    for (const c of checks) {
+      if (c.skipped !== true) continue;
+      skippedIn.set(c.name, [...(skippedIn.get(c.name) ?? []), fixture]);
+    }
+  }
+  const skipCount = [...skippedIn.values()].reduce((n, fixtures) => n + fixtures.length, 0);
+  if (skipCount > 0) {
+    const named = [...skippedIn].map(([check, fixtures]) => `${check} in ${fixtures.join(", ")}`);
     lines.push(
       "",
-      `Standalone acceptance passed for every fixture it could run, and SKIPPED ${skipped.length}: ${skipped.join(", ")}.`,
-      "Those fixtures are NOT verified against the registry by this run.",
+      `Standalone acceptance passed every check it could run, and SKIPPED ${skipCount} ${skipCount === 1 ? "check" : "checks"}: ${named.join("; ")}.`,
+      "Those checks are NOT verified against the registry by this run.",
     );
     return { lines, exitCode: 0 };
   }

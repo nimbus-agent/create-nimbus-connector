@@ -27,6 +27,7 @@ error, never a silent downgrade**.
 | `network` | Hosts for `permissions.network` |
 | `filesystem` | `{ read, write }`; omitted leaves the key out entirely |
 | `syncInterval` | Seconds, default 300 |
+| `contractVersions` | Optional. Contract versions the connector speaks (`["1"]`; each matches `^[1-9][0-9]*$`, no duplicates). **Standalone only** — the servers target refuses it. Declaring it emits `src/handshake.ts`, and the connector handshakes before MCP; a refusal exits 20 |
 | `minNimbusVersion` | Default `0.2.0` |
 | `env`, `fetchHelper`, `tools` | Below |
 | `handlerStyle` | `concise` (expression-bodied) \| `block`. Per-connector convention, never mixed |
@@ -245,6 +246,10 @@ Grouped by the wave that added it:
   `tagText`, `tagNamesFromObjects`, `makeQueryFilter`, `fieldsFromKeys`.
 - Stage E's `query` branch — `u` and `url`, plus `URL`, which sits with the globals below
   because the branch calls the global constructor directly.
+- Stage G's handshake — `openMcpInput` and `input` (in `src/server.ts`), `Readable`,
+  `CONTRACT_HANDSHAKE_EXIT`, `NdjsonLineReader`, `performHandshake`, `DECLARED_CONTRACT_VERSIONS`
+  (in `src/handshake.ts`), and the globals that file reads: `AsyncIterator`, `AsyncGenerator`,
+  `Uint8Array`, `Symbol`, `TextEncoder`. Reserved for every spec, declaring or not.
 - Plus the emitter's own scaffolding (`mcp`, `reg`, `transport`, `path`, `parsed`, …) and the
   globals the emitted code calls (`fetch`, `process`, `JSON`, `String`, `URL`, …).
 

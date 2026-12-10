@@ -11,6 +11,11 @@ export type ManifestFields = {
    */
   hitlRequired: string[];
   syncInterval: number;
+  /**
+   * Present exactly when the manifest declares it: a standalone connector that handshakes. Its
+   * agreement with src/server.ts's connect site is checked in src/derive/index.ts, where both meet.
+   */
+  contractVersions?: string[];
   minNimbusVersion: string;
 };
 
@@ -55,6 +60,18 @@ function reqString(value: unknown, key: string): string {
 }
 
 /**
+ * A present `contractVersions` as the string array the emitter writes, refusing anything else for
+ * `reqString`'s reason: a cast would carry `[1]` or `"1"` into the derived spec as though the
+ * manifest had declared versions, and parseSpec would then reject a spec the deriver invented.
+ */
+function reqStringArray(value: unknown, key: string): string[] {
+  if (!Array.isArray(value) || !value.every((v) => typeof v === "string")) {
+    throw new TypeError(`nimbus.extension.json's "${key}" is not an array of strings.`);
+  }
+  return value;
+}
+
+/**
  * The inverse of src/emit/manifest.ts, key for key.
  *
  * `hitlRequired` is surfaced as the observed SET the manifest declares, unattributed — see
@@ -76,6 +93,9 @@ export function deriveManifest(json: string): ManifestFields {
     ...(filesystem === undefined ? {} : { filesystem }),
     hitlRequired: req(m.hitlRequired as string[] | undefined, "hitlRequired"),
     syncInterval: req(m.syncInterval as number | undefined, "syncInterval"),
+    ...(m.contractVersions === undefined
+      ? {}
+      : { contractVersions: reqStringArray(m.contractVersions, "contractVersions") }),
     minNimbusVersion: req(m.minNimbusVersion as string | undefined, "minNimbusVersion"),
   };
 }

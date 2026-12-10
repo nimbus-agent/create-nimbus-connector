@@ -1,0 +1,25 @@
+{
+  "name": "zzhandshake",
+  "title": "Zzhandshake",
+  "displayName": "ZZ Handshake",
+  "description": "Throwaway standalone acceptance connector that handshakes before MCP. Read-focused.",
+  "serviceLabel": "ZZ Handshake",
+  "style": "rest-kit",
+  "network": ["api.zzhandshake.test"],
+  "syncInterval": 300,
+  "minNimbusVersion": "0.2.0",
+  "contractVersions": ["1"],
+  "env": [
+    { "vars": ["ZZHANDSHAKE_TOKEN"], "local": "authHeaders", "bindings": ["t"], "auth": "bearer" }
+  ],
+  "fetchHelper": { "local": "zzFetch", "base": "https://api.zzhandshake.test" },
+  "tools": [
+    { "name": "zzhandshake_item_list", "description": "List items.", "path": "/v1/items" },
+    {
+      "name": "zzhandshake_item_get",
+      "description": "Get one item by id.",
+      "args": { "itemId": { "type": "string", "min": 1 } },
+      "path": "/v1/items/${arg.itemId|enc}"
+    }
+  ]
+}

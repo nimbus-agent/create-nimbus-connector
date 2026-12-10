@@ -425,11 +425,12 @@ still carries it and this stage does not.
 
 ### Stage G — consolidation `[ ]`
 
-**Scoped, not started — and scoping is not building.** Its preconditions are now recorded and
-checked rather than guessed at, and one of them turned out to be materially smaller than this
-document used to claim. But none is closed and no emitter path has moved toward any of them, so
-the marker stays `[ ]`. It is not `[~]`: by the test [Stage F](#stage-f--authoring-experience-x)
-states, `[~]` is for work genuinely half-done, and no half of this stage exists yet. Nor is it
+**Scoped, and only its preconditions have moved.** Its preconditions are recorded and checked
+rather than guessed at, and one of them turned out to be materially smaller than this document
+used to claim. Precondition 1 is met for the standalone target and 4 is built but unreleased (both
+below); the stage itself — retiring the other scaffolder — has not started, so the marker stays
+`[ ]`. It is not `[~]`: by the test [Stage F](#stage-f--authoring-experience-x) states, `[~]` is
+for work genuinely half-done, and preconditions are not half of the stage. Nor is it
 `[x]`-with-a-limit — that form is for a gap no further work *here* closes, and the largest of
 these four is a change to this repository's own emitter.
 
@@ -439,7 +440,23 @@ one would hang under it. Since Nimbus `ed77e875f` (#2351) the gateway handshakes
 whose manifest declares `contractVersions`, and with no other. So the prologue is buildable, but
 only behind that manifest field, and only for gateways from that commit on.
 [CONSOLIDATION.md § 1](./CONSOLIDATION.md#1-the-handshake--smaller-than-this-repository-used-to-say)
-has both checks and what they mean for the emitter. Precondition 4 still gates it.
+has both checks and what they mean for the emitter.
+
+**Precondition 1 is met for the standalone target.** A spec may declare `contractVersions`, and a
+declaring `--standalone` package handshakes before it serves MCP; `standalone-acceptance` plays the
+gateway's side against the `zzhandshake` fixture. The servers target does not emit the handshake
+(see [Known limitations](#known-limitations)). **Precondition 4 is built, not met:** RFC-0024 closes
+it on the SDK side, but is not yet merged or released, so the manifest check it enables is a named
+`SKIP` under `--registry` until it ships. The marker stays `[ ]`: preconditions 2 and 3 are
+unchanged, 4 waits on that release, and the stage is the retirement of the other scaffolder, which
+none of this does.
+
+- [ ] **Point `--registry` at the first SDK release carrying RFC-0024.** Once it is published, set
+  `RFC0024_FIRST_RELEASE` in `scripts/_lib/handshake-peer.ts` and update the test in
+  `test/scripts/handshake-peer.test.ts` that pins it `undefined`. Until then
+  `standalone-acceptance --registry` reports `validateManifest` as `SKIP`, so the daily cron run is
+  never fully verified — precondition 4 is met only when that check runs against the published
+  artifact.
 
 **[CONSOLIDATION.md](./CONSOLIDATION.md) is the stage**: the four preconditions, what each one
 blocks, what each would cost, and — since every one of them rests on another repository's state
@@ -563,6 +580,27 @@ about whether that recognizer can express what the connector's tools do.
 Measured, not guessed, and each one kept on screen rather than hidden. They are listed here so
 nobody rediscovers them the hard way. Entries about the retired byte gates are kept as history and
 say so.
+
+### The contract-version handshake, and the servers target
+
+- **The servers target does not emit the handshake, and a spec that declares `contractVersions`
+  is refused there by name.** The servers bootstrap is `createConnectorServer` (or
+  `runReadOnlyMcpConnector`) in nimbus-mcp-servers' AGPL `shared/`. It constructs and connects the
+  transport itself, so a prologue cannot be placed in front of it from this MIT repository, and
+  copying it to do so is the vendoring `CLAUDE.md` forbids. Silently dropping the field would emit a
+  manifest that promises a handshake the connector never performs, so `generate()` throws and names
+  `--standalone`. Closing it is a change to `shared/`, not to this generator.
+- **A declaring connector's MCP input passes through the SDK's `NdjsonLineReader`**, so it inherits
+  that reader's per-line size cap (`IPC_MAX_LINE_BYTES`), and it normalises CRLF to LF and drops
+  blank lines. MCP's own stdio reader treats those the same way, so the difference is not observable
+  there; it is stated because it is a change to the bytes MCP sees.
+- **After the transport closes, stdin is still read until EOF.** The replay keeps draining the
+  gateway's side after the handshake, so a connector that closes its own transport exits when the
+  gateway closes stdin, not at the moment it closed the transport. The same holds for code that
+  destroys the replay stream while it waits on stdin: `Readable.from` cannot cancel the pending
+  read, so the release waits for a chunk that completes a non-blank frame, or EOF — a partial or
+  blank line does not count. The MCP transport only pauses its input,
+  so nothing generated does that.
 
 ### The measured ceiling
 

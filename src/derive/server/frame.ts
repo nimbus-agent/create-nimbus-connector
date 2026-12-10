@@ -57,4 +57,11 @@ export type Frame = {
    * against the tools it recognized. Unset on standalone, which always builds one.
    */
   readonly readRegistrar?: boolean;
+  /**
+   * Standalone only: whether the module connects through `./handshake.js` — the two-statement
+   * `openMcpInput()` tail (`connectLines`, src/emit/server/index.ts), at module scope or inside the
+   * inlined read-only helper. The frame never sees the manifest, so src/derive/index.ts holds this
+   * against `contractVersions`. Unset on the servers target, whose bootstrap cannot handshake.
+   */
+  readonly handshake?: boolean;
 };

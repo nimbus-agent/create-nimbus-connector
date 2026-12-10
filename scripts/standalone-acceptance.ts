@@ -32,6 +32,19 @@ import { run } from "../src/golden/run.ts";
 import { parseSpec } from "../src/spec.ts";
 import { type Check, isUnpublishedFloorFailure, standaloneReport } from "./_lib/checks.ts";
 import { findEscapingImports } from "./_lib/escaping-imports.ts";
+import {
+  acceptedHandshakeCheck,
+  gatewayHello,
+  type HelloParser,
+  initializeFrame,
+  installedSdkVersion,
+  loadSdkUnderTest,
+  manifestValidatorCheck,
+  noHelloCheck,
+  RFC0024_FIRST_RELEASE,
+  refusedHandshakeCheck,
+  splitOpening,
+} from "./_lib/handshake-peer.ts";
 import { toolsListCheck } from "./_lib/mcp-driver.ts";
 import { assertLocalSdkBuilt, modeBanner, resolveSdkPkg, withLocalSdk } from "./_lib/sdk-pkg.ts";
 
@@ -73,6 +86,9 @@ const FIXTURES = [
   // taking the fieldsOf extractor branch and one converging onto fieldsFromKeys, so a single
   // registry run proves both import lists resolve.
   "zzextract",
+  // The one fixture that declares contractVersions, so the one whose src/handshake.ts is
+  // compiled and executed anywhere: the gateway's side of the handshake is spoken to it below.
+  "zzhandshake",
 ] as const;
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 
@@ -121,7 +137,7 @@ async function runFixture(NAME: string, sdkPkg: string | undefined): Promise<Che
             skipped: true,
             output:
               `@nimbus-dev/sdk ${declaredSdkDep} is not on the registry yet, so this fixture's ` +
-              "10 checks cannot run in --registry mode. Nothing is verified about it here. " +
+              "checks cannot run in --registry mode. Nothing is verified about it here. " +
               "Run the harness against a local SDK checkout to cover it before the release, " +
               "and re-run this mode after the release lands — it needs no edit to re-enable.",
           },
@@ -182,12 +198,62 @@ async function runFixture(NAME: string, sdkPkg: string | undefined): Promise<Che
 
     const expectedTools = spec.tools.map((t) => t.name);
 
+    // The SDK installed in this package, in both modes: what the connector itself imports.
+    // A broken install throws here; it is reported as this fixture's failure rather than thrown
+    // out of main(), which would abandon every later fixture's report.
+    let sdk: Awaited<ReturnType<typeof loadSdkUnderTest>>;
+    try {
+      sdk = await loadSdkUnderTest(outDir);
+    } catch (error) {
+      checks.push({
+        name: "load @nimbus-dev/sdk under test",
+        ok: false,
+        output: error instanceof Error ? error.message : String(error),
+      });
+      return checks;
+    }
+    // Guarded the same way: an unreadable installed version makes validatorCheckMode throw
+    // (deliberately, rather than skip), and that is this fixture's FAIL row, not main()'s crash.
+    // The later checks still run, since they do not depend on the manifest.
+    try {
+      checks.push(
+        manifestValidatorCheck({
+          registry: sdkPkg === undefined,
+          installedVersion: installedSdkVersion(outDir),
+          firstRelease: RFC0024_FIRST_RELEASE,
+          validate: sdk.validateManifest,
+          manifestText: readFileSync(join(outDir, "nimbus.extension.json"), "utf8"),
+        }),
+      );
+    } catch (error) {
+      checks.push({
+        name: "validateManifest(nimbus.extension.json) returns []",
+        ok: false,
+        output: error instanceof Error ? error.message : String(error),
+      });
+    }
+
+    // A connector that declares contractVersions refuses a first line that is not a hello, so
+    // the plain toolsListCheck conversation would be refused: it is held through the handshake.
+    const declared = spec.contractVersions;
+    const listOverStdio = (entry: string) =>
+      declared === undefined
+        ? toolsListCheck(outDir, entry, expectedTools)
+        : acceptedHandshakeCheck({
+            cwd: outDir,
+            entry,
+            declared,
+            parseHello: sdk.parseHello,
+            opening: splitOpening(declared),
+            expectedTools,
+          });
+
     checks.push(
       // src/server.ts is what `bun run dev` runs — worth proving on its own, independent of
       // the bundler.
       {
         name: "tools/list over stdio (src)",
-        ...(await toolsListCheck(outDir, "src/server.ts", expectedTools)),
+        ...(await listOverStdio("src/server.ts")),
       },
       // nimbus.extension.json declares entrypoint: "dist/server.js", which is what the Nimbus
       // Gateway actually launches. Nothing else in this project builds or runs that artifact,
@@ -211,14 +277,73 @@ async function runFixture(NAME: string, sdkPkg: string | undefined): Promise<Che
       // over stdio too, not just the unbundled source.
       {
         name: "tools/list over stdio (dist/server.js)",
-        ...(await toolsListCheck(outDir, "dist/server.js", expectedTools)),
+        ...(await listOverStdio("dist/server.js")),
       },
     );
+    if (declared === undefined) {
+      checks.push({
+        name: "no hello before MCP (dist/server.js)",
+        ...(await noHelloCheck({
+          cwd: outDir,
+          entry: "dist/server.js",
+          parseHello: sdk.parseHello,
+        })),
+      });
+    } else {
+      checks.push(
+        ...(await handshakeRefusalChecks(outDir, declared, sdk.parseHello, expectedTools)),
+      );
+    }
   } finally {
     rmSync(outDir, { recursive: true, force: true });
   }
 
   return checks;
+}
+
+/**
+ * The handshake cases beyond the split happy path, against the Gateway-launched
+ * dist/server.js. Each runs in its own process, in order.
+ */
+async function handshakeRefusalChecks(
+  outDir: string,
+  declared: readonly string[],
+  parseHello: HelloParser,
+  expectedTools: readonly string[],
+): Promise<Check[]> {
+  const entry = "dist/server.js";
+  const enc = (s: string) => new TextEncoder().encode(s);
+  const refused = async (name: string, line: string): Promise<Check> => ({
+    name,
+    ...(await refusedHandshakeCheck({
+      cwd: outDir,
+      entry,
+      declared,
+      parseHello,
+      input: enc(`${line}${initializeFrame()}`),
+    })),
+  });
+  const accepted = async (name: string, line: string): Promise<Check> => ({
+    name,
+    ...(await acceptedHandshakeCheck({
+      cwd: outDir,
+      entry,
+      declared,
+      parseHello,
+      opening: [enc(`${line}${initializeFrame()}`)],
+      expectedTools,
+    })),
+  });
+  const hello = gatewayHello(declared);
+  return [
+    await refused(
+      "handshake: no common version -> exit 20, no MCP reply",
+      '{"nimbus":"hello","contractVersions":["99"]}\n',
+    ),
+    await refused("handshake: not-json hello -> exit 20, no MCP reply", "not json\n"),
+    await accepted("handshake: BOM-prefixed hello accepted", `\uFEFF${hello}`),
+    await accepted("handshake: CRLF-terminated hello accepted", `${hello.slice(0, -1)}\r\n`),
+  ];
 }
 
 async function main(argv: readonly string[]): Promise<void> {

@@ -218,6 +218,35 @@ export const RESERVED_IDENTIFIERS: readonly string[] = [
   "createJsonSender",
   "JsonApiConfig",
   "apiConfig",
+  // The contract-version handshake (src/emit/handshake.ts), standalone and declaring specs only,
+  // reserved unconditionally for the reason every entry above is.
+  //
+  //   openMcpInput   imported into src/server.ts from ./handshake.js
+  //   input          the const src/server.ts awaits it into — at module scope for hand-rolled
+  //                  and rest-kit, so a fetch helper or env accessor of that name is redeclared
+  //   Readable  CONTRACT_HANDSHAKE_EXIT  NdjsonLineReader  performHandshake
+  //   DECLARED_CONTRACT_VERSIONS
+  //                  src/handshake.ts's own module scope: its three imports and the declared set
+  //   AsyncIterator AsyncGenerator Uint8Array Symbol TextEncoder
+  //                  the globals src/handshake.ts reads, found by test/emitted-globals.test.ts.
+  //                  The first three are named only in type positions; reserved rather than
+  //                  argued into NOT_A_COLLISION, because no fixture uses them as a name and
+  //                  proving each harmless by compiling it would cost more than reserving it.
+  //
+  // No spec name reaches src/handshake.ts today, so the second and third groups guard a future
+  // emitter path rather than a collision that happens now; the list is one flat rule either way.
+  "openMcpInput",
+  "input",
+  "Readable",
+  "CONTRACT_HANDSHAKE_EXIT",
+  "NdjsonLineReader",
+  "performHandshake",
+  "DECLARED_CONTRACT_VERSIONS",
+  "AsyncIterator",
+  "AsyncGenerator",
+  "Uint8Array",
+  "Symbol",
+  "TextEncoder",
 ];
 
 function claim(seen: Map<string, string>, name: string, owner: string): void {

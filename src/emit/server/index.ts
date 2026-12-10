@@ -38,11 +38,43 @@ const RUN_READ_ONLY = "../../../shared/run-read-only-mcp-connector.ts";
 const SEARCH_TOOL = "../../../shared/mcp-search-tool.ts";
 const REST_TOOL_KIT = "../../../shared/rest-tool-kit.ts";
 const ZOD_IMPORT = 'import { z } from "zod";';
+const HANDSHAKE = "./handshake.js";
+const HANDSHAKE_IMPORT = `import { openMcpInput } from "${HANDSHAKE}";`;
 
 /** Lexicographic order of two strings, as a `sort` comparator result. */
 function compareStrings(a: string, b: string): number {
   if (a < b) return -1;
   return a > b ? 1 : 0;
+}
+
+/**
+ * Whether src/server.ts connects through src/handshake.ts (src/emit/handshake.ts). Every caller
+ * here is on the standalone target already: generate() refuses the field on the servers target.
+ */
+function declaresHandshake(spec: ConnectorSpec): boolean {
+  return spec.contractVersions !== undefined;
+}
+
+/**
+ * The statements that connect `v` to stdio, shared by the module-scope tail and the read-only-kit
+ * glue so the two connect sites cannot answer differently.
+ *
+ * Without contractVersions, the bare transport, byte for byte what it has always been. With it,
+ * the handshake runs first — nothing before it writes stdout, and the hello has to be the first
+ * byte there — and MCP reads the stream it returns, which replays whatever the gateway sent past
+ * its hello. `undefined` is a refusal whose exit code is already set, so nothing connects.
+ */
+function connectLines(spec: ConnectorSpec, v: string): string[] {
+  if (!declaresHandshake(spec)) {
+    return ["const transport = new StdioServerTransport();", `await ${v}.connect(transport);`];
+  }
+  return [
+    "const input = await openMcpInput();",
+    "if (input !== undefined) {",
+    "const transport = new StdioServerTransport(input, process.stdout);",
+    `await ${v}.connect(transport);`,
+    "}",
+  ];
 }
 
 function isHandStyle(spec: ConnectorSpec): boolean {
@@ -291,8 +323,15 @@ function standaloneImportLines(spec: ConnectorSpec, target: GenerateTarget): str
   ]);
   const lines = renderNamedImport(kitNames, KIT);
   if (usesZod(spec, target)) lines.push(ZOD_IMPORT);
+  // One relative group behind one blank line, sorted by specifier: Biome's organizeImports sorts
+  // within a group and treats a blank line as a boundary, so two blocks would each pass alone
+  // while the file reads as two import groups where the target's own lint expects one.
   const filters = filterImport(spec, target);
-  if (filters !== undefined) lines.push("", filters);
+  const relative = sortedRelativeImportLines([
+    ...(declaresHandshake(spec) ? [{ from: HANDSHAKE, lines: [HANDSHAKE_IMPORT] }] : []),
+    ...(filters === undefined ? [] : [{ from: filterSpecifier(target), lines: [filters] }]),
+  ]);
+  if (relative.length > 0) lines.push("", ...relative);
   return lines;
 }
 
@@ -466,9 +505,7 @@ function wiring(spec: ConnectorSpec): string | undefined {
 function tail(spec: ConnectorSpec): string | undefined {
   if (spec.style === "read-only-kit") return undefined;
   const v = spec.style === "hand-rolled" ? "mcp" : "server";
-  return ["const transport = new StdioServerTransport();", `await ${v}.connect(transport);`].join(
-    "\n",
-  );
+  return connectLines(spec, v).join("\n");
 }
 
 /** `consent`: the servers target, which registers write tools through the consent registrar. */
@@ -544,7 +581,7 @@ function renderToolSurface(spec: ConnectorSpec): string {
  * @modelcontextprotocol/sdk, and the generated package already does. The two registrar
  * primitives it builds on ARE SDK exports, so only this glue is local.
  */
-function renderRunReadOnlyGlue(): string {
+function renderRunReadOnlyGlue(spec: ConnectorSpec): string {
   return [
     "type ZodToolRegistrar = <T>(",
     "  name: string,",
@@ -559,8 +596,9 @@ function renderRunReadOnlyGlue(): string {
     "): Promise<void> {",
     '  const mcp = new McpServer({ name: serverName, version: "0.1.0" });',
     "  register(createZodToolRegistrar(createRegisterSimpleTool(mcp)));",
-    "  const transport = new StdioServerTransport();",
-    "  await mcp.connect(transport);",
+    // Indented only so a non-declaring spec's unformatted source stays what it was; Biome
+    // reindents either way.
+    ...connectLines(spec, "mcp").map((l) => `  ${l}`),
     "}",
   ].join("\n");
 }
@@ -657,7 +695,7 @@ export function emitServer(spec: ConnectorSpec, target: GenerateTarget): Generat
     imports(spec, target),
     ...helperSections(spec),
     ...(w === undefined ? [] : [w]),
-    ...(spec.style === "read-only-kit" ? [renderRunReadOnlyGlue()] : []),
+    ...(spec.style === "read-only-kit" ? [renderRunReadOnlyGlue(spec)] : []),
     // Before the registrations that call it, and before the runReadOnly wrapper on the styles
     // that have one.
     ...(needsSearchSchemaGlue(spec, target) ? [renderSearchSchemaGlue()] : []),

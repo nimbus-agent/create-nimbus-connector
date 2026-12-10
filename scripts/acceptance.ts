@@ -10,7 +10,9 @@
  *   2. generates every fixture in fixtures/ into the copy through the real CLI binary, with the
  *      copy as cwd and no `--out-dir`, so root discovery, the default `connectors/<id>/` path and
  *      the `exports` edit run exactly as they do for an author — a fixture whose id is taken is
- *      generated as `<id>-gen` (scripts/_lib/acceptance-plan.ts's `planFixtures`);
+ *      generated as `<id>-gen` (scripts/_lib/acceptance-plan.ts's `planFixtures`). The exception
+ *      is a fixture that declares `contractVersions`: it is standalone-only, and is named in a
+ *      printed note instead of generated (`serversEligible`);
  *   3. applies exactly the target-side edits the CLI prints and never makes (src/next-steps.ts:
  *      the connector count, the launcher doc's eligibility counts, the write-scope table), parsed
  *      back out of its output — a step printed as manual fails the gate — and then refuses the run
@@ -56,6 +58,7 @@ import {
   parseAcceptanceArgs,
   planFixtures,
   refusedEdits,
+  serversEligible,
   toolNamesMismatch,
   unexpectedChanges,
 } from "./_lib/acceptance-plan.ts";
@@ -390,7 +393,9 @@ async function gate(
   source: string,
   before: ReadonlyMap<string, string>,
 ): Promise<{ passed: string[]; steps: string[] }> {
-  const fixtures: Fixture[] = readFixtures();
+  // Partitioned before planFixtures, which `planned[i]`/`fixtures[i]` below zip by index.
+  const { eligible: fixtures, notes } = serversEligible(readFixtures());
+  for (const note of notes) console.log(note);
   // The expected WRITES entry is Biome-formatted, as the CLI formats it.
   await initFormatter();
   const tmp = mkdtempSync(join(tmpdir(), "cnc-acceptance-"));

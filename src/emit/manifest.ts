@@ -75,6 +75,8 @@ export function emitManifest(spec: ConnectorSpec): GeneratedFile {
     },
     hitlRequired: hitlRequired(spec),
     syncInterval: spec.syncInterval,
+    // Spread so an undeclared field leaves the key out and every existing manifest unchanged.
+    ...(spec.contractVersions === undefined ? {} : { contractVersions: spec.contractVersions }),
     minNimbusVersion: spec.minNimbusVersion,
   };
   const json = JSON.stringify(manifest, undefined, 2);
