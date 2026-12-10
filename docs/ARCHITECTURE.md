@@ -230,7 +230,12 @@ nothing, is [TESTING.md](./TESTING.md).
 4. **`standalone-acceptance`** — generate into a temp dir, install a real SDK, then typecheck,
    lint, build, and **drive the server over stdio** — from source and again from the bundled
    `dist/server.js`, because a bundler can strip an import in a way that leaves every
-   source-level check green.
+   source-level check green. For the fixture that declares `contractVersions` the harness plays the
+   gateway's side (`scripts/_lib/handshake-peer.ts`): the hello first, then an `initialize` split
+   mid-UTF-8, refusals that must exit 20, a BOM and CRLF that must be accepted, and a check that a
+   non-declaring connector writes no hello. Every generated manifest is also checked with the
+   SDK-under-test's `validateManifest`, which is a named `SKIP` under `--registry` until a published
+   SDK carries RFC-0024.
 
 `runtime:acceptance` sits alongside 4, executing generated connectors against a loopback HTTP
 server and asserting on the requests they actually make — the only check that observes runtime

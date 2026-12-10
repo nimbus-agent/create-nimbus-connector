@@ -645,11 +645,13 @@ There is **no refresh-token flow and no authorization-code flow** — no connect
 
 `contractVersions` declares the contract versions the connector speaks, as an array of strings such as `["1"]`. It is emitted into `nimbus.extension.json` immediately before `minNimbusVersion`, matching the manifest's field order, and the key is left out entirely when the spec does not declare it, so every spec written before the field existed emits the same manifest.
 
-A contract version is a positive integer without leading zeros (nimbus-sdk section 3), written as a string and matched ASCII-only by `^[1-9][0-9]*$`. `"0"`, `"01"`, `""` and non-ASCII digits such as `"١"` are rejected, as is an empty array and a list that repeats a version. The field is a manifest declaration only here; it carries no behaviour on its own.
+A contract version is a positive integer without leading zeros (nimbus-sdk section 3), written as a string and matched ASCII-only by `^[1-9][0-9]*$`. `"0"`, `"01"`, `""` and non-ASCII digits such as `"١"` are rejected, as is an empty array and a list that repeats a version. At the standalone target a declaring spec also changes the package: it gains `src/handshake.ts`, and `src/server.ts` awaits `openMcpInput()` before it connects MCP, so the connector answers the gateway's hello first. A spec that omits the field emits no prologue and writes no hello, which is what Nimbus expects of an extension that declares nothing. The servers target refuses a spec that declares it, naming `--standalone`.
 
 ## Reserved identifiers
 
 The emitter declares module-scope names of its own, so a spec may not reuse them. `local` names, `registrar` names and similar spec-supplied identifiers are validated against `RESERVED_IDENTIFIERS` in `src/validate.ts`, which is the authoritative list. Reusing one is a validation error rather than a package that emits two declarations of the same name and fails its own `typecheck`.
+
+The contract-version handshake adds `input` and `openMcpInput` (the bootstrap's import and the constant it awaits it into, at module scope for `hand-rolled` and `rest-kit`), the names `src/handshake.ts` declares or imports (`Readable`, `CONTRACT_HANDSHAKE_EXIT`, `NdjsonLineReader`, `performHandshake`, `DECLARED_CONTRACT_VERSIONS`), and the globals it reads (`AsyncIterator`, `AsyncGenerator`, `Uint8Array`, `Symbol`, `TextEncoder`). They are reserved whether or not the spec declares `contractVersions`, for the same reason every other entry is.
 
 The list covers the OAuth path (`token`, `cachedToken`, `encodeBasicAuthHeader`), the write path (`URLSearchParams`, `<local>Send`), the `read-only-kit` and search paths (`runReadOnlyMcpConnector`, `ZodToolRegistrar`, `searchToolInputSchema`, `matchesResult`, `McpListResult`, `ZodObjectSchema`, `SearchMatchOptions`, `root`), and the globals emitted code calls (`fetch`, `process`, `JSON`, …).
 

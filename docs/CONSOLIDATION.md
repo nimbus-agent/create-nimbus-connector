@@ -145,9 +145,27 @@ here:
   generator follows the host (absent means no handshake), which is also what keeps every existing
   fixture's output unchanged.
 
-Precondition 4 still gates it, and `standalone-acceptance` still has no fixture that declares the
-field. A fixture that enables the prologue needs a harness that sends the hello first; adding that
-fixture is part of building the prologue.
+**Built for the standalone target.** A spec may declare `contractVersions`; the manifest carries it,
+and a declaring `--standalone` package gets `src/handshake.ts` (`openMcpInput()`, built on
+`performHandshake` and `NdjsonLineReader` from `@nimbus-dev/sdk/ipc`) which `src/server.ts` awaits
+before it connects MCP, in all three styles. A refusal writes one stderr line and sets exit code 20
+through `process.exitCode`, never `process.exit`; bytes that arrive after the gateway's hello are
+replayed to MCP. A spec that does not declare the field emits no prologue and no hello. The servers
+target refuses a declaring spec by name, because its bootstrap is nimbus-mcp-servers' `shared/`
+(see [ROADMAP Known limitations](./ROADMAP.md#known-limitations)). `--from-connector` derives the
+handshake back, and a manifest that disagrees with the server is a blocker. The fixture `zzhandshake`
+declares the field, and `standalone-acceptance` plays the gateway's side against it: the hello first,
+an `initialize` split mid-UTF-8, refusals that must exit 20, a BOM and CRLF that must be accepted, and
+a check that a non-declaring connector writes no hello.
+
+**Status: met for the standalone target.** What remains is the servers target, which is not this
+repository's to change, and the SDK-side companion work in
+[precondition 4](#4-the-permissions-shape-fork--owned-by-neither-repository). Two companion
+nimbus-sdk changes were prepared alongside this one and are not yet merged: RFC-0023, which states
+that an absent `contractVersions` means no handshake (settling the disagreement with §4 above in
+the host's favour), and RFC-0024, which makes the manifest validator accept the object-form
+`permissions`. The standalone SDK range moved to `^3.0.0` for this, a breaking change for regenerated
+packages.
 
 **Why it was byte-safe by construction** (when the byte invariant existed). The manifest field that would gate it,
 `contractVersions`, is the SDK's own — its `ExtensionManifest` carries it and its v1 conformance
@@ -249,6 +267,13 @@ are untouched by it. And it blocks that target only *if it is still unresolved w
 ships* — which, given RFC-0010, it may well not be. RFC-0010 has landed (accepted, above), so
 what to watch now is the SDK's manifest validator: the fork closes when its conformance corpus
 accepts the object form.
+
+**Status: met on the SDK side by RFC-0024, pending its release.** RFC-0024, "manifest validator
+accepts object-form `permissions`", is the change that closes the fork from the SDK's end; it is not
+yet merged or published. Until a published SDK carries it, `standalone-acceptance` checks every
+generated manifest with the SDK-under-test's `validateManifest` in local mode and reports `SKIP` by
+name under `--registry`, rather than passing a check it could not make. The generator still emits
+the object form and still adds no translation layer.
 
 ## The free interim item
 

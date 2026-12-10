@@ -103,6 +103,11 @@ So the gap is structural, not an oversight, and it is closed by installing the r
 dependencies — which is what `standalone-acceptance` does, and why the fixture list in
 `scripts/standalone-acceptance.ts` names all three styles rather than one.
 
+It is also the only check that runs a generated `src/handshake.ts`: `zzhandshake` is the one fixture
+that declares `contractVersions`, and the harness speaks the gateway's side to it. `acceptance` does
+not see it, because the servers target refuses a declaring spec, so it partitions the fixture out with
+a printed note rather than skipping it silently.
+
 ## What `emitted-typecheck.test.ts` compiles, measured
 
 The file's name promises more than it delivers, and the shortfall was measured, not assumed.
