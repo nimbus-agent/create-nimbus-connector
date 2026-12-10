@@ -36,10 +36,17 @@ const SERVERS_DEPENDENCIES = {
  * carries the search kit, so one floor now serves both. If an emitted import ever needs a
  * symbol newer than this floor, raise it for the specs that name that symbol, as the search
  * floor once was — not for everyone.
+ *
+ * It moved to `^3.0.0` because a standalone package that declares `contractVersions` imports
+ * `performHandshake` and `NdjsonLineReader` from `@nimbus-dev/sdk/ipc`, which exist from 2.3.0,
+ * and because the gateway handshake those speak (RFC-0024) ships in 3.x. A caret range never
+ * crosses a major, so `^2.0.0` could not install 3.x at all. 3.0.0's one breaking change is a
+ * desktop distribution channel read from a nimbus-channel marker, which no emitted import
+ * touches; `standalone-acceptance --registry` is what checks that against the published release.
  */
 const STANDALONE_DEPENDENCIES = {
   "@modelcontextprotocol/sdk": "1.32.0",
-  "@nimbus-dev/sdk": "^2.0.0",
+  "@nimbus-dev/sdk": "^3.0.0",
   zod: "^4.6.5",
 };
 
