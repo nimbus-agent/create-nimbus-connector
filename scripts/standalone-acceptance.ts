@@ -40,6 +40,7 @@ import {
   installedSdkVersion,
   loadSdkUnderTest,
   manifestValidatorCheck,
+  noHelloCheck,
   RFC0024_FIRST_RELEASE,
   refusedHandshakeCheck,
   splitOpening,
@@ -268,7 +269,16 @@ async function runFixture(NAME: string, sdkPkg: string | undefined): Promise<Che
         ...(await listOverStdio("dist/server.js")),
       },
     );
-    if (declared !== undefined) {
+    if (declared === undefined) {
+      checks.push({
+        name: "no hello before MCP (dist/server.js)",
+        ...(await noHelloCheck({
+          cwd: outDir,
+          entry: "dist/server.js",
+          parseHello: sdk.parseHello,
+        })),
+      });
+    } else {
       checks.push(
         ...(await handshakeRefusalChecks(outDir, declared, sdk.parseHello, expectedTools)),
       );

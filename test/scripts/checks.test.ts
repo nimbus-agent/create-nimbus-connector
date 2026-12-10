@@ -162,8 +162,8 @@ describe("standaloneReport", () => {
       "SKIP  [zzextract] bun install (@nimbus-dev/sdk ^9.0.0)",
       "@nimbus-dev/sdk ^9.0.0 is not on the registry yet",
       "",
-      "Standalone acceptance passed for every fixture it could run, and SKIPPED 2: zzsearch, zzextract.",
-      "Those fixtures are NOT verified against the registry by this run.",
+      "Standalone acceptance passed every check it could run, and SKIPPED 2 checks: bun install (@nimbus-dev/sdk ^9.0.0) in zzsearch, zzextract.",
+      "Those checks are NOT verified against the registry by this run.",
     ]);
     expect(lines).not.toContain(ALL_PASSED);
     // A skip is unanswerable, not failed: exiting non-zero would red the daily registry run
@@ -171,14 +171,29 @@ describe("standaloneReport", () => {
     expect(exitCode).toBe(0);
   });
 
-  it("counts and names a skipped fixture once, however many of its checks were skipped", () => {
+  it("counts skipped checks, not fixtures, and names each check with where it was skipped", () => {
     const { lines } = standaloneReport([
       { fixture: "zzsearch", checks: [skip("bun install"), skip("tsc --noEmit")] },
+      { fixture: "zzwrite", checks: [pass("bun install"), skip("tsc --noEmit")] },
     ]);
 
     expect(lines.at(-2)).toBe(
-      "Standalone acceptance passed for every fixture it could run, and SKIPPED 1: zzsearch.",
+      "Standalone acceptance passed every check it could run, and SKIPPED 3 checks: bun install in zzsearch; tsc --noEmit in zzsearch, zzwrite.",
     );
+  });
+
+  // The registry run's real shape: one skipped check in every fixture, the rest passing. Each
+  // fixture was run, so the summary must not call the fixtures skipped.
+  it("says one check, singular, when one was skipped", () => {
+    const { lines, exitCode } = standaloneReport([
+      { fixture: "zzhandshake", checks: [pass("bun install"), skip("validateManifest")] },
+    ]);
+
+    expect(lines.at(-2)).toBe(
+      "Standalone acceptance passed every check it could run, and SKIPPED 1 check: validateManifest in zzhandshake.",
+    );
+    expect(lines).not.toContain(ALL_PASSED);
+    expect(exitCode).toBe(0);
   });
 
   it("lets a failure outrank a skip: exit 1, and neither verdict sentence", () => {

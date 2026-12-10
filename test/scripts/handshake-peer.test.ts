@@ -27,6 +27,8 @@ import {
   loadSdkUnderTest,
   manifestValidatorCheck,
   midCharacterOffsets,
+  noHelloCheck,
+  notHelloVerdict,
   RFC0024_FIRST_RELEASE,
   refusedHandshakeCheck,
   SPLIT_CHAR,
@@ -317,14 +319,15 @@ const say = (msg) => out(JSON.stringify(msg) + "\n");
 
 if (mode === "silent") process.exit(0);
 if (mode === "banner") out("banner\n");
-out(JSON.stringify({ nimbus: "hello", contractVersions: mode === "wrongset" ? ["2"] : ["1"] }) + "\n");
+// "plain" is a connector whose manifest declares no contractVersions: MCP from its first byte.
+let helloSeen = mode === "plain";
+if (!helloSeen) out(JSON.stringify({ nimbus: "hello", contractVersions: mode === "wrongset" ? ["2"] : ["1"] }) + "\n");
 
 // "lossy" decodes every chunk on its own, the bug a mid-character split exists to catch.
 const decoder = new TextDecoder();
 const decode = (chunk) => mode === "lossy" ? new TextDecoder().decode(chunk) : decoder.decode(chunk, { stream: true });
 
 let buf = "";
-let helloSeen = false;
 let refused = false;
 for await (const chunk of Bun.stdin.stream()) {
   buf += decode(chunk);
@@ -350,8 +353,10 @@ for await (const chunk of Bun.stdin.stream()) {
     if (refused && mode !== "refuse-talk") continue;
     const msg = JSON.parse(line);
     if (msg.method === "initialize") {
-      say({ jsonrpc: "2.0", method: "notifications/message", params: {} });
-      out("not json noise\n");
+      if (mode !== "plain") {
+        say({ jsonrpc: "2.0", method: "notifications/message", params: {} });
+        out("not json noise\n");
+      }
       say({ jsonrpc: "2.0", id: msg.id, result: {} });
     } else if (msg.method === "tools/list") {
       if (mode === "list-error") say({ jsonrpc: "2.0", id: msg.id, error: { message: "nope" } });
@@ -470,5 +475,48 @@ describe("refusedHandshakeCheck", () => {
   it("fails a connector with no hello, or a wrong first line", async () => {
     expect((await refuse("silent")).output).toContain("wrote no hello");
     expect((await refuse("banner")).ok).toBe(false);
+  });
+});
+
+describe("notHelloVerdict", () => {
+  it("passes the reply to the request the harness sent", () => {
+    const got = notHelloVerdict(`{"jsonrpc":"2.0","id":"x","result":{}}`, parseHello, "x");
+    expect(got).toEqual({ ok: true, output: "the first stdout line is the initialize reply" });
+  });
+
+  // The anti-goal: a hello from a connector whose manifest omits the field.
+  it("fails a hello, naming it as one", () => {
+    const got = notHelloVerdict(HELLO_1, parseHello, "x");
+    expect(got.ok).toBe(false);
+    expect(got.output).toContain(
+      "declares no contractVersions, but the first stdout line is a hello",
+    );
+  });
+
+  it("fails any other first line: a banner, or a frame that is not the reply", () => {
+    expect(notHelloVerdict("banner", parseHello, "x").output).toContain('not the reply to "x"');
+    expect(notHelloVerdict('{"jsonrpc":"2.0","method":"n"}', parseHello, "x").ok).toBe(false);
+  });
+});
+
+describe("noHelloCheck", () => {
+  const run = (mode: string) =>
+    noHelloCheck({ ...fakeConnector(mode), parseHello, timeoutMs: 5_000 });
+
+  it("passes a connector that answers initialize on its first line", async () => {
+    expect(await run("plain")).toEqual({
+      ok: true,
+      output: "the first stdout line is the initialize reply",
+    });
+  });
+
+  it("fails a connector that writes a hello first", async () => {
+    const got = await run("good");
+    expect(got.ok).toBe(false);
+    expect(got.output).toContain("is a hello");
+  });
+
+  it("fails a connector that writes nothing", async () => {
+    expect((await run("silent")).output).toContain("wrote no line");
   });
 });

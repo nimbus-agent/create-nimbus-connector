@@ -285,6 +285,41 @@ export function helloVerdict(
   return { ok: true, output: `hello ${JSON.stringify(parsed.contractVersions)}` };
 }
 
+/**
+ * Whether a connector that declares NO contractVersions kept its first stdout line for MCP: it
+ * must be the reply to the request the harness sent, and must not be a hello.
+ *
+ * The gateway performs the exchange only with an extension whose manifest declares the field, so
+ * for every other connector the first line it reads is MCP. A hello there is a stray line in the
+ * MCP stream — and readJsonLines would step over it (a hello is valid JSON with no id), which is
+ * why this reads the first line raw, as the declaring path does.
+ */
+export function notHelloVerdict(
+  line: string,
+  parseHello: HelloParser,
+  expectedId: unknown,
+): { ok: boolean; output: string } {
+  if (parseHello(line).ok) {
+    return {
+      ok: false,
+      output: `the manifest declares no contractVersions, but the first stdout line is a hello: ${JSON.stringify(line)}`,
+    };
+  }
+  let id: unknown;
+  try {
+    id = (JSON.parse(line) as { id?: unknown }).id;
+  } catch {
+    id = undefined;
+  }
+  if (id !== expectedId) {
+    return {
+      ok: false,
+      output: `the first stdout line is not the reply to ${JSON.stringify(expectedId)}: ${JSON.stringify(line)}`,
+    };
+  }
+  return { ok: true, output: "the first stdout line is the initialize reply" };
+}
+
 /** A connector's stdout as bytes: raw lines on demand, and everything left at end of stream. */
 class StdoutBytes {
   private buffered: Uint8Array = new Uint8Array(0);
@@ -500,6 +535,29 @@ export async function refusedHandshakeCheck(opts: {
     }
     if (faults.length > 0) return { ok: false, output: faults.join("\n") };
     return { ok: true, output: `${hello.output}; ${exit}` };
+  } finally {
+    await c.end();
+  }
+}
+
+/**
+ * A connector that declares no contractVersions, sent a plain `initialize` as its first input:
+ * its first raw stdout line must be the reply (notHelloVerdict).
+ */
+export async function noHelloCheck(opts: {
+  cwd: string;
+  entry: string;
+  parseHello: HelloParser;
+  timeoutMs?: number;
+}): Promise<{ ok: boolean; output: string }> {
+  const c = spawnConnector(opts.cwd, opts.entry, opts.timeoutMs ?? 15_000);
+  try {
+    await c.write(encoder.encode(initializeFrame()));
+    const line = await c.out.line();
+    if (line === undefined) {
+      return { ok: false, output: `the connector wrote no line. ${await c.describeExit()}` };
+    }
+    return notHelloVerdict(line, opts.parseHello, INIT_ID);
   } finally {
     await c.end();
   }
