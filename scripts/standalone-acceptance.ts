@@ -212,15 +212,26 @@ async function runFixture(NAME: string, sdkPkg: string | undefined): Promise<Che
       });
       return checks;
     }
-    checks.push(
-      manifestValidatorCheck({
-        registry: sdkPkg === undefined,
-        installedVersion: installedSdkVersion(outDir),
-        firstRelease: RFC0024_FIRST_RELEASE,
-        validate: sdk.validateManifest,
-        manifestText: readFileSync(join(outDir, "nimbus.extension.json"), "utf8"),
-      }),
-    );
+    // Guarded the same way: an unreadable installed version makes validatorCheckMode throw
+    // (deliberately, rather than skip), and that is this fixture's FAIL row, not main()'s crash.
+    // The later checks still run, since they do not depend on the manifest.
+    try {
+      checks.push(
+        manifestValidatorCheck({
+          registry: sdkPkg === undefined,
+          installedVersion: installedSdkVersion(outDir),
+          firstRelease: RFC0024_FIRST_RELEASE,
+          validate: sdk.validateManifest,
+          manifestText: readFileSync(join(outDir, "nimbus.extension.json"), "utf8"),
+        }),
+      );
+    } catch (error) {
+      checks.push({
+        name: "validateManifest(nimbus.extension.json) returns []",
+        ok: false,
+        output: error instanceof Error ? error.message : String(error),
+      });
+    }
 
     // A connector that declares contractVersions refuses a first line that is not a hello, so
     // the plain toolsListCheck conversation would be refused: it is held through the handshake.

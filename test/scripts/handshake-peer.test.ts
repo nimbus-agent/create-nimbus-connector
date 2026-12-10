@@ -171,6 +171,21 @@ describe("helloVerdict", () => {
     expect(helloVerdict('{"id":1}', ["1"], parseHello).output).toContain("is not a hello");
   });
 
+  // The stand-in parseHello above ignores unknown members, as the SDK's does. A connector
+  // importing that same parser cannot be judged by it alone, so the exact frame is checked too.
+  it("refuses a frame parseHello accepts but the exact hello shape does not", () => {
+    const frame = '{"nimbus":"hello","contractVersions":["1"],"extra":true}';
+    expect(parseHello(frame).ok).toBe(true);
+    const got = helloVerdict(frame, ["1"], parseHello);
+    expect(got.ok).toBe(false);
+    expect(got.output).toContain("is not exactly");
+  });
+
+  it("accepts the exact frame whatever its member order", () => {
+    const frame = '{"contractVersions":["1"],"nimbus":"hello"}';
+    expect(helloVerdict(frame, ["1"], parseHello).ok).toBe(true);
+  });
+
   it("refuses a hello declaring a set other than the spec's", () => {
     const got = helloVerdict('{"nimbus":"hello","contractVersions":["2"]}', ["1"], parseHello);
     expect(got.ok).toBe(false);

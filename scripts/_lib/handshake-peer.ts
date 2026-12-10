@@ -25,7 +25,9 @@ import { describeToolsList } from "./mcp-frames.ts";
  * The first @nimbus-dev/sdk release whose `validateManifest` accepts the object-form
  * `permissions` (RFC-0024) the generator emits. `undefined` until that release exists: published
  * 3.0.0 predates it and reports every emitted manifest as a violation. Set it when the release
- * ships — `--registry`'s validator check then runs, with no other edit.
+ * ships — `--registry`'s validator check then runs. The one other edit is the test in
+ * test/scripts/handshake-peer.test.ts that pins this constant to `undefined`, which fails on
+ * purpose so the change is made deliberately.
  */
 export const RFC0024_FIRST_RELEASE: string | undefined = undefined;
 
@@ -280,6 +282,16 @@ export function helloVerdict(
       output:
         `the connector's hello declares ${JSON.stringify(parsed.contractVersions)}, but the ` +
         `spec declares ${JSON.stringify(declared)}`,
+    };
+  }
+  // Independent of the SDK under test: the connector imports the same parseHello this harness
+  // uses, so a parseHello grown lenient would pass a connector emitting the same lenient frame.
+  // The exact frame the protocol specifies is checked here instead, with no extra member.
+  const expected = { nimbus: "hello", contractVersions: [...declared] };
+  if (!Bun.deepEquals(JSON.parse(line), expected, true)) {
+    return {
+      ok: false,
+      output: `the connector's hello is not exactly ${JSON.stringify(expected)}: ${JSON.stringify(line)}`,
     };
   }
   return { ok: true, output: `hello ${JSON.stringify(parsed.contractVersions)}` };
