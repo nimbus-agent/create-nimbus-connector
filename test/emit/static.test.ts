@@ -204,6 +204,13 @@ describe("license stamping", () => {
     expect(() => generate(spec, { license: "MIT" })).toThrow(/AGPL-3\.0-only unconditionally/);
   });
 
+  it("refuses contractVersions on the servers target and accepts it standalone", () => {
+    const declared = { ...spec, contractVersions: ["1"] };
+    expect(() => generate(declared)).toThrow(/contractVersions/);
+    expect(() => generate(declared)).toThrow(/--standalone/);
+    expect(() => generate(declared, { target: "standalone" })).not.toThrow();
+  });
+
   it("leaves the servers README's byte-locked License section alone", () => {
     // The real connectors' README.md says "AGPL-3.0" under the heading, not the SPDX id.
     expect(emitReadme(spec, "servers").content).toContain("## License\n\nAGPL-3.0\n");

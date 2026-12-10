@@ -50,6 +50,17 @@ export function generate(spec: ConnectorSpec, options: GenerateOptions = {}): Ge
         "(the default target) instead of with --standalone.",
     );
   }
+  // The contract-version handshake is emitted by the standalone bootstrap only. The servers
+  // bootstrap is nimbus-mcp-servers' AGPL `shared/` (createConnectorServer), which this generator
+  // cannot change, so a declared contractVersions would be silently dropped. Refused by name.
+  if (target === "servers" && spec.contractVersions !== undefined) {
+    throw new Error(
+      `${spec.name} declares "contractVersions", which the servers target cannot emit: the ` +
+        "servers bootstrap is nimbus-mcp-servers' shared/ createConnectorServer, and the " +
+        "contract-version handshake is not part of it. Generate with --standalone instead " +
+        "of the default target.",
+    );
+  }
   return [
     emitServer(spec, target),
     // The servers target splits the connector: src/server.ts is the bootstrap, src/tools.ts
