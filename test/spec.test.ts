@@ -28,6 +28,19 @@ const MINIMAL = {
   ],
 };
 
+describe("contractVersions", () => {
+  it("accepts a declared list", () => {
+    expect(parseSpec({ ...MINIMAL, contractVersions: ["1"] }).contractVersions).toEqual(["1"]);
+    expect(parseSpec(MINIMAL).contractVersions).toBeUndefined();
+  });
+
+  for (const bad of [["0"], ["01"], [""], ["١"], [], ["1", "1"]]) {
+    it(`rejects ${JSON.stringify(bad)}, naming the field`, () => {
+      expect(() => parseSpec({ ...MINIMAL, contractVersions: bad })).toThrow(/contractVersions/);
+    });
+  }
+});
+
 describe("parseSpec", () => {
   it("applies derived defaults", () => {
     const s = parseSpec(MINIMAL);

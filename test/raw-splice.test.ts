@@ -473,14 +473,15 @@ const PROBED_WITHOUT_A_FIXTURE: Readonly<Record<string, (marker: string) => unkn
  * rule"). Same shape as its sibling — `Record<string, (marker: string) => unknown>` — so the two
  * mechanisms stay symmetric and a field can move between them without a reshape.
  *
- * **It is currently EMPTY, and the loop below therefore generates no tests.** Read the docstring
- * above as what an entry would mean, not as a claim that some field is proven guarded here today.
- * `env[].authScheme` was the only entry it has ever had, and it left when `zzauth` began setting
- * the field: a fixture that reaches a position beats a probe that patches one, and the census
- * assertion below forces the move rather than leaving both. Add an entry when a pattern-guarded
- * position genuinely has no fixture — that assertion names the position when one appears.
+ * **Its one entry is `contractVersions[]`**, guarded by the ASCII-only `^[1-9][0-9]*$` pattern, so a
+ * marker (which carries a quote) never reaches the manifest. `env[].authScheme` was the other entry
+ * it has had, and left when `zzauth` began setting the field: a fixture that reaches a position
+ * beats a probe that patches one, and the census assertion below forces the move rather than
+ * leaving both. Add an entry when a pattern-guarded position genuinely has no fixture.
  */
-const REFUSED_WITHOUT_A_FIXTURE: Readonly<Record<string, (marker: string) => unknown>> = {};
+const REFUSED_WITHOUT_A_FIXTURE: Readonly<Record<string, (marker: string) => unknown>> = {
+  "contractVersions[]": (m) => ({ contractVersions: [m] }),
+};
 
 describe("the census's coverage of the spec language", () => {
   const declared = new Set<string>();

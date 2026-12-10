@@ -68,6 +68,7 @@ content rule while the JSON Schema was being written. Read them where they are e
 | `network` | `string[]` | `[]` | — | The manifest's `permissions.network` — the hosts the connector may reach. |
 | `filesystem` | [object](#filesystem) | — | — | The manifest's `permissions.filesystem`. Omitted leaves the key out of the manifest entirely, which is a different statement from declaring it empty. |
 | `syncInterval` | `integer` | `300` | exclusiveMinimum 0, maximum 9007199254740991 | The manifest's `syncInterval`, in seconds. The Gateway wiring multiplies it by 1000 for its `defaultIntervalMs`. |
+| `contractVersions` | `string[]` | — | minItems 1, items matches `^[1-9][0-9]*$` | The contract versions the connector speaks, emitted into the manifest before `minNimbusVersion`. Each is a positive integer string such as `"1"`; the list is non-empty and unique. |
 | `minNimbusVersion` | `string` | `"0.2.0"` | — | The manifest's `minNimbusVersion`. |
 | `env` | [object[]](#env) | `[]` | — | The environment variables the connector reads, grouped into the accessors the emitter declares. |
 | `fetchHelper` | [object](#fetchhelper) | — | — | The fetch helper the tools issue their requests through: its name, its base URL and its headers. Required whenever a tool fetches over HTTP: a REST or search tool, or a `preState.path`. |

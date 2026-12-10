@@ -641,6 +641,12 @@ There is **no refresh-token flow and no authorization-code flow** — no connect
 
 `credentialsIn` controls how the id and secret reach the token endpoint: `"basic"` sends them as an `Authorization: Basic` header (as Nimbus's `ramp` does); `"body"` puts `client_id`/`client_secret` in the form body (as `looker`, `powerbi`, `teams` and `wiz` do). `scope` is optional; exactly two `vars`, `tokenUrl` and `credentialsIn` are required. The one style it cannot pair with is **`rest-kit`**, because that registrar resolves a single bearer credential itself and has no seam for a token exchange; `hand-rolled` and `read-only-kit` both accept it, and the latter emits the same module-scope exchange above a `runReadOnlyMcpConnector` call. A connector may declare **at most one** `client-credentials` entry — the exchange declares `token` and `cachedToken` at module scope, so a second would redeclare both.
 
+## Contract versions: `contractVersions`
+
+`contractVersions` declares the contract versions the connector speaks, as an array of strings such as `["1"]`. It is emitted into `nimbus.extension.json` immediately before `minNimbusVersion`, matching the manifest's field order, and the key is left out entirely when the spec does not declare it, so every spec written before the field existed emits the same manifest.
+
+A contract version is a positive integer without leading zeros (nimbus-sdk section 3), written as a string and matched ASCII-only by `^[1-9][0-9]*$`. `"0"`, `"01"`, `""` and non-ASCII digits such as `"١"` are rejected, as is an empty array and a list that repeats a version. The field is a manifest declaration only here; it carries no behaviour on its own.
+
 ## Reserved identifiers
 
 The emitter declares module-scope names of its own, so a spec may not reuse them. `local` names, `registrar` names and similar spec-supplied identifiers are validated against `RESERVED_IDENTIFIERS` in `src/validate.ts`, which is the authoritative list. Reusing one is a validation error rather than a package that emits two declarations of the same name and fails its own `typecheck`.

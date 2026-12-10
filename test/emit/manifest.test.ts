@@ -145,3 +145,28 @@ describe("emitManifest, permissions.filesystem", () => {
     expect(JSON.parse(out).permissions.filesystem).toEqual(filesystem);
   });
 });
+
+describe("contractVersions", () => {
+  it("is emitted immediately before minNimbusVersion when declared", () => {
+    const m = JSON.parse(emitManifest({ ...spec, contractVersions: ["1"] }).content);
+    expect(m.contractVersions).toEqual(["1"]);
+    const keys = Object.keys(m);
+    expect(keys.indexOf("contractVersions")).toBe(keys.indexOf("minNimbusVersion") - 1);
+  });
+
+  it("is absent when the spec does not declare it", () => {
+    expect(emitManifest(spec).content).not.toContain("contractVersions");
+  });
+
+  it("is absent from every existing fixture's manifest", async () => {
+    const { readdirSync, readFileSync } = await import("node:fs");
+    const { parseSpec: parse } = await import("../../src/spec.ts");
+    const dir = new URL("../../fixtures/", import.meta.url);
+    const names = readdirSync(dir).filter((f) => f.endsWith(".spec.json"));
+    expect(names.length).toBeGreaterThan(0);
+    for (const n of names) {
+      const sp = parse(JSON.parse(readFileSync(new URL(n, dir), "utf8")));
+      expect(emitManifest(sp).content).not.toContain("contractVersions");
+    }
+  });
+});
