@@ -174,6 +174,11 @@ import { displayPath } from "../../src/types.ts";
  * They were one fixture until 2026-12-03, when `bun run acceptance` showed its two uncalled
  * accessors fail nimbus-mcp-servers' lint and typecheck; `validateSpec` now refuses an accessor
  * nothing calls, so each shape is the fetch helper's `headers` in a fixture of its own.
+ *
+ * `zzhandshake` is the one fixture round-tripped on the STANDALONE target (`STANDALONE_ONLY`): it
+ * declares `contractVersions`, which the servers target refuses. It proves the rest-kit handshake
+ * tail, its `./handshake.js` import and the manifest field derive back; `HANDSHAKE_STYLES` at the
+ * end of this file proves the other two styles' connect sites the same way.
  */
 const ROUND_TRIP = [
   "newrelic",
@@ -208,7 +213,18 @@ const ROUND_TRIP = [
   "zzcliwrite",
   "zzcliproject",
   "google-meet",
+  "zzhandshake",
 ];
+
+/**
+ * The fixtures round-tripped on the STANDALONE target, by name. Each declares `contractVersions`,
+ * which the servers target refuses (src/emit/index.ts), so the default target has no output to
+ * round-trip. Named rather than inferred, so a fixture cannot leave the servers round trip
+ * unnoticed: the "names every standalone-only fixture" test below holds this set equal to the
+ * fixtures that declare the field. `zzhandshake` is the rest-kit one; the other two styles' connect
+ * sites are round-tripped from `HANDSHAKE_STYLES` below.
+ */
+const STANDALONE_ONLY = new Set(["zzhandshake"]);
 
 /**
  * Fixtures that DERIVE, and re-emit every file byte-identically except the ones named.
@@ -275,14 +291,16 @@ function fixtureSpec(name: string): Record<string, unknown> {
   return JSON.parse(readFileSync(specPath, "utf8")) as Record<string, unknown>;
 }
 
+type Target = "servers" | "standalone";
+
 /** Every path a spec emits, keyed to its content — the full file set, not just server.ts. */
-function emitToMap(spec: unknown): Map<string, string> {
-  const files = formatAll(generate(parseSpec(spec)));
+function emitToMap(spec: unknown, target: Target): Map<string, string> {
+  const files = formatAll(generate(parseSpec(spec), { target }));
   return new Map(files.map((f) => [displayPath(f.path), f.content]));
 }
 
-function emittedFiles(name: string): Map<string, string> {
-  return emitToMap(fixtureSpec(name));
+function targetFor(name: string): Target {
+  return STANDALONE_ONLY.has(name) ? "standalone" : "servers";
 }
 
 beforeAll(async () => {
@@ -313,8 +331,13 @@ function writeSafety(raw: unknown): Record<string, unknown> {
  * "exactly these spec fields are unrecoverable, and nothing else about this fixture is wrong",
  * which is the claim `gap.reason` actually makes.
  */
-function checkReEmission(name: string, gap?: PartialGap): void {
-  const files = emittedFiles(name);
+function checkReEmission(
+  name: string,
+  gap?: PartialGap,
+  raw: Record<string, unknown> = fixtureSpec(name),
+  target: Target = targetFor(name),
+): void {
+  const files = emitToMap(raw, target);
   const server = files.get("src/server.ts");
   const manifest = files.get("nimbus.extension.json");
   if (server === undefined || manifest === undefined) {
@@ -338,9 +361,9 @@ function checkReEmission(name: string, gap?: PartialGap): void {
   // names the field when it does, and what checks the derived `effect` behind a consent write,
   // which only the manifest's deduplicated `hitlRequired` set otherwise sees. Every fixture runs
   // it, so a read-only one proves the deriver invents none of these fields.
-  expect(writeSafety(derivation.spec)).toEqual(writeSafety(fixtureSpec(name)));
+  expect(writeSafety(derivation.spec)).toEqual(writeSafety(raw));
 
-  const reFiles = emitToMap(derivation.spec);
+  const reFiles = emitToMap(derivation.spec, target);
 
   // Byte equality per file is not enough: a recognizer that caused an extra file to be
   // emitted (or dropped one) would still pass a loop that only checks paths present in
@@ -360,9 +383,9 @@ function checkReEmission(name: string, gap?: PartialGap): void {
   if (gap === undefined) return;
   const restoredSpec = {
     ...derivation.spec,
-    ...gap.unrecovered(fixtureSpec(name), derivation.spec),
+    ...gap.unrecovered(raw, derivation.spec),
   };
-  const restored = emitToMap(restoredSpec);
+  const restored = emitToMap(restoredSpec, target);
   expect([...restored.keys()].sort()).toEqual([...files.keys()].sort());
   for (const [path, content] of files) {
     expect(restored.get(path)).toBe(content);
@@ -386,6 +409,18 @@ describe("deriveSpec round-trips this repository's own output", () => {
     expect(listed).toHaveLength(new Set(listed).size);
   });
 
+  // The other direction of STANDALONE_ONLY: every fixture the servers target refuses is in it, and
+  // nothing else is. A declaring fixture missing from it would throw in generate() rather than skip,
+  // but one that stopped declaring would silently lose its servers round trip without this.
+  it("names every standalone-only fixture — exactly the ones that declare contractVersions", () => {
+    const names = readdirSync(join(import.meta.dir, "..", "..", "fixtures"))
+      .filter((f) => f.endsWith(".spec.json"))
+      .map((f) => f.replace(".spec.json", ""));
+    const declaring = names.filter((n) => fixtureSpec(n)["contractVersions"] !== undefined).sort();
+    expect(declaring).toEqual([...STANDALONE_ONLY].sort());
+    expect(declaring).toEqual(["zzhandshake"]);
+  });
+
   for (const name of ROUND_TRIP) {
     it(`re-emits byte-identical output for every file ${name} emits`, () => {
       checkReEmission(name);
@@ -396,6 +431,28 @@ describe("deriveSpec round-trips this repository's own output", () => {
     const but = gap.files.length === 0 ? "" : ` but ${gap.files.join(", ")}`;
     it(`re-emits every file ${name} emits${but} once its unrecovered fields are restored (${gap.reason})`, () => {
       checkReEmission(name, gap);
+    });
+  }
+});
+
+/**
+ * The handshake's three connect sites, one per style: `tail()` writes it at module scope for
+ * hand-rolled and rest-kit, `renderRunReadOnlyGlue` inside the inlined helper for read-only-kit.
+ * `zzhandshake` is the rest-kit fixture above; these two are the existing synthetic fixtures with
+ * `contractVersions` added, so all three styles' recognizers are proved against what the emitter
+ * actually writes, on the standalone target, where alone the field is emitted.
+ */
+const HANDSHAKE_STYLES: Record<string, string> = {
+  "hand-rolled": "zzstandalonehand",
+  "read-only-kit": "zzreadonly",
+};
+
+describe("the contract-version handshake round-trips in every style", () => {
+  for (const [style, base] of Object.entries(HANDSHAKE_STYLES)) {
+    it(`re-emits byte-identical standalone output for ${base} + contractVersions (${style})`, () => {
+      const raw: Record<string, unknown> = { ...fixtureSpec(base), contractVersions: ["1"] };
+      expect(raw["style"]).toBe(style);
+      checkReEmission(base, undefined, raw, "standalone");
     });
   }
 });

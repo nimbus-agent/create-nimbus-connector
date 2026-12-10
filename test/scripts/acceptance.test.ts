@@ -17,6 +17,7 @@ import {
   parseAcceptanceArgs,
   planFixtures,
   refusedEdits,
+  serversEligible,
   toolNamesMismatch,
   unexpectedChanges,
 } from "../../scripts/_lib/acceptance-plan.ts";
@@ -406,5 +407,42 @@ describe("countEditProblem", () => {
     expect(countEditProblem({ ...e, new: "101 items, all 100 are eligible" }, [pattern])).toEqual([
       "docs/standalone-launcher.md: a count edit must raise 100 to 101",
     ]);
+  });
+});
+
+describe("serversEligible", () => {
+  it("drops zzhandshake by name, with the note the gate prints, and keeps every other fixture in order", async () => {
+    const names = ["newrelic", "zzhandshake", "zzwrite"];
+    const fixtures = await Promise.all(
+      names.map(async (name) => ({ name, spec: await fixture(name) })),
+    );
+    const { eligible, notes } = serversEligible(fixtures);
+    expect(eligible.map((f) => f.name)).toEqual(["newrelic", "zzwrite"]);
+    // The record passes through whole, so the raw spec stays paired with its parsed one.
+    expect(eligible[0]).toBe(fixtures[0]!);
+    expect(notes).toEqual([
+      "zzhandshake: standalone-only (declares contractVersions), not generated into the servers checkout",
+    ]);
+  });
+
+  it("prints no note when every fixture is eligible", async () => {
+    const { eligible, notes } = serversEligible([{ spec: await fixture("newrelic") }]);
+    expect(eligible).toHaveLength(1);
+    expect(notes).toEqual([]);
+  });
+
+  it("refuses a run left with nothing, which would pass while checking nothing", async () => {
+    const only = [{ spec: await fixture("zzhandshake") }];
+    expect(() => serversEligible(only)).toThrow(/no servers-eligible fixtures/);
+  });
+
+  it("is the only fixture the gate drops: exactly zzhandshake declares contractVersions", async () => {
+    const { readdirSync } = await import("node:fs");
+    const all = readdirSync(`${import.meta.dir}/../../fixtures`)
+      .filter((f) => f.endsWith(".spec.json"))
+      .map((f) => f.replace(".spec.json", ""));
+    const specs = await Promise.all(all.map(async (name) => ({ name, spec: await fixture(name) })));
+    const kept = new Set(serversEligible(specs).eligible.map((f) => f.name));
+    expect(all.filter((n) => !kept.has(n))).toEqual(["zzhandshake"]);
   });
 });

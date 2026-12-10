@@ -86,6 +86,19 @@ describe("deriveManifest", () => {
     expect(deriveManifest(noId)).not.toHaveProperty("id");
   });
 
+  it("recovers contractVersions when declared, and omits it when not — its absence is meaningful", () => {
+    const declared = JSON.stringify({ ...JSON.parse(MANIFEST), contractVersions: ["1"] });
+    expect(deriveManifest(declared).contractVersions).toEqual(["1"]);
+    expect(deriveManifest(MANIFEST)).not.toHaveProperty("contractVersions");
+  });
+
+  it("refuses a contractVersions that is not an array of strings rather than carrying it", () => {
+    for (const bad of ["1", [1], [["1"]]]) {
+      const json = JSON.stringify({ ...JSON.parse(MANIFEST), contractVersions: bad });
+      expect(() => deriveManifest(json)).toThrow(/contractVersions/);
+    }
+  });
+
   it("throws MissingManifestKey naming the missing key, not a generic Error — a well-formed manifest lacking one field is a different failure from a file that is not a manifest at all", () => {
     expect.assertions(2);
     try {

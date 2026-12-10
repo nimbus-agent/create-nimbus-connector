@@ -678,6 +678,7 @@ function deriveRestKitSpec(
       ...optional("id", manifest.id),
       ...optional("filesystem", manifest.filesystem),
       syncInterval: manifest.syncInterval,
+      ...optional("contractVersions", manifest.contractVersions),
       minNimbusVersion: manifest.minNimbusVersion,
       // The single entry ConnectorSpecSchema's rest-kit refine requires: one var, auth
       // "bearer". `local` names nothing the emitted source calls — rest-kit's
@@ -1244,6 +1245,7 @@ function deriveSharedStyleSpec(
     ...optional("id", manifest.id),
     ...optional("filesystem", manifest.filesystem),
     syncInterval: manifest.syncInterval,
+    ...optional("contractVersions", manifest.contractVersions),
     minNimbusVersion: manifest.minNimbusVersion,
     env,
     fetchHelper: {
@@ -1579,7 +1581,27 @@ function deriveFromSources(files: SourceFiles): Derivation {
     if (frame === undefined) {
       return blocked(frameFailureKind(statements), "src/server.ts is not a recognized frame");
     }
-    return assemble(frame, claims, manifest, { source: files.server }, files.filter, false);
+    return (
+      handshakeMismatch(frame.handshake === true, manifest) ??
+      assemble(frame, claims, manifest, { source: files.server }, files.filter, false)
+    );
   }
-  return deriveServersSpec(statements, files, manifest);
+  return handshakeMismatch(false, manifest) ?? deriveServersSpec(statements, files, manifest);
+}
+
+/**
+ * `src/server.ts` and `nimbus.extension.json` disagreeing about the handshake, as a blocker naming
+ * both, or undefined when they agree. The emitter writes both from one field (`contractVersions`),
+ * and the frame that reads the connect site never sees the manifest, so this is the one place the
+ * two meet. The servers bootstrap cannot handshake at all (generate() refuses the field there), so
+ * on that target a declaring manifest is the disagreement.
+ */
+function handshakeMismatch(handshake: boolean, manifest: ManifestFields): Derivation | undefined {
+  const declared = manifest.contractVersions !== undefined;
+  if (handshake === declared) return undefined;
+  return blocked(
+    "handshake:manifest-mismatch",
+    `src/server.ts ${handshake ? "connects through ./handshake.js" : "connects without a handshake"}, ` +
+      `but nimbus.extension.json ${declared ? "declares" : "declares no"} contractVersions`,
+  );
 }

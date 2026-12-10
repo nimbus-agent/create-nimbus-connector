@@ -273,11 +273,13 @@ const SYNTHETIC: readonly (readonly [string, unknown])[] = [
 ];
 
 /**
- * SYNTHETIC entries that have no servers-target output, by label. The servers target refuses
- * `contractVersions` (src/emit/index.ts), so generating them there throws rather than scanning.
- * Named rather than inferred from the spec, so a probe cannot drop out of a target unnoticed.
+ * Entries that have no servers-target output, by label: the `zzhandshake` fixture and the
+ * SYNTHETIC handshake probes. The servers target refuses `contractVersions` (src/emit/index.ts),
+ * so generating them there throws rather than scanning. Named rather than inferred from the spec,
+ * so an entry cannot drop out of a target unnoticed.
  */
 const STANDALONE_ONLY = new Set([
+  "zzhandshake.spec.json",
   "contractVersions, standalone read-only-kit + search",
   "contractVersions, standalone hand-rolled",
 ]);
@@ -327,9 +329,16 @@ beforeAll(async () => {
 describe("every global the emitted code reads is accounted for", () => {
   it("scans enough emitted TypeScript to be worth trusting", () => {
     expect(sources.length).toBeGreaterThan(80);
-    // src/handshake.ts is emitted only by the SYNTHETIC contractVersions probes; a probe that
-    // stopped declaring the field would leave the file unscanned with nothing failing.
-    expect(sources.filter((s) => s.label.endsWith("standalone src/handshake.ts")).length).toBe(2);
+    // src/handshake.ts is emitted only by the STANDALONE_ONLY entries — the zzhandshake fixture
+    // and the two SYNTHETIC probes; one that stopped declaring the field would leave the file
+    // unscanned with nothing failing.
+    const handshakeSuffix = " standalone src/handshake.ts";
+    expect(
+      sources
+        .filter((s) => s.label.endsWith(handshakeSuffix))
+        .map((s) => s.label.slice(0, -handshakeSuffix.length))
+        .sort(),
+    ).toEqual([...STANDALONE_ONLY].sort());
     // The scan reports nothing if the walk breaks, and nothing would pass the subset assertion
     // below vacuously. These are the names it must find in SOME emitted file.
     const everything = new Set(sources.flatMap((s) => [...s.free]));

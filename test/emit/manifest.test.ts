@@ -158,15 +158,19 @@ describe("contractVersions", () => {
     expect(emitManifest(spec).content).not.toContain("contractVersions");
   });
 
-  it("is absent from every existing fixture's manifest", async () => {
+  // Every fixture but the one written to declare it: a fixture that grew the field by accident
+  // would silently become standalone-only, and the fixture that declares it must still emit it.
+  it("is in exactly the manifest of the fixture that declares it, zzhandshake", async () => {
     const { readdirSync, readFileSync } = await import("node:fs");
     const { parseSpec: parse } = await import("../../src/spec.ts");
     const dir = new URL("../../fixtures/", import.meta.url);
     const names = readdirSync(dir).filter((f) => f.endsWith(".spec.json"));
     expect(names.length).toBeGreaterThan(0);
-    for (const n of names) {
-      const sp = parse(JSON.parse(readFileSync(new URL(n, dir), "utf8")));
-      expect(emitManifest(sp).content).not.toContain("contractVersions");
-    }
+    const carrying = names.filter((n) =>
+      emitManifest(parse(JSON.parse(readFileSync(new URL(n, dir), "utf8")))).content.includes(
+        "contractVersions",
+      ),
+    );
+    expect(carrying).toEqual(["zzhandshake.spec.json"]);
   });
 });
