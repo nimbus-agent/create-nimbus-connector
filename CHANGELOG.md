@@ -27,6 +27,32 @@ longer emits that accessor: the client's config calls `shared/env-json-api.ts`'s
 `envAuthHeaders` is newly reserved. A spec derived from such a module names the accessor
 `authHeaders`, since the module no longer spells its name.
 
+### Breaking: standalone packages depend on `@nimbus-dev/sdk` `^3.0.0`
+
+A `--standalone` package's `package.json` now declares `"@nimbus-dev/sdk": "^3.0.0"` where it
+declared `^2.0.0`, so **regenerating a standalone package changes its `package.json`**. The servers
+target is unchanged. A package that declares `contractVersions` imports `performHandshake` and
+`NdjsonLineReader`, which need SDK 2.3.0 or later, and RFC-0024 — the manifest validator accepting
+the object-form `permissions` this generator emits — will ship in a 3.x release. A caret range never
+crosses a major, so `^2.0.0` could never install it.
+
+### Breaking: newly reserved identifiers
+
+The handshake adds twelve names to `RESERVED_IDENTIFIERS`: `openMcpInput`, `input`, `Readable`,
+`CONTRACT_HANDSHAKE_EXIT`, `NdjsonLineReader`, `performHandshake`, `DECLARED_CONTRACT_VERSIONS`,
+`AsyncIterator`, `AsyncGenerator`, `Uint8Array`, `Symbol` and `TextEncoder`. They are reserved for
+every spec, declaring or not, so **a spec that uses one as a local, fetch-helper, env-local or
+argument-local name now fails validation**. `input` is the one a real spec is most likely to use.
+The fix is a rename.
+
+### `contractVersions`: the contract-version handshake, standalone only
+
+A spec may declare `contractVersions`, the contract versions its connector speaks. On the standalone
+target that emits `src/handshake.ts`, and the connector handshakes with the gateway before it serves
+MCP; a refused handshake exits with code 20. The servers target refuses a spec that declares it, and
+says to use `--standalone`. A spec that does not declare it emits byte-identical output, apart from
+the SDK range above.
+
 *Nothing pending.*
 
 ## [0.19.0](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.18.0...create-nimbus-connector-v0.19.0) (2026-12-08)
