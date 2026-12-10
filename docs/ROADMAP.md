@@ -441,13 +441,21 @@ only behind that manifest field, and only for gateways from that commit on.
 [CONSOLIDATION.md § 1](./CONSOLIDATION.md#1-the-handshake--smaller-than-this-repository-used-to-say)
 has both checks and what they mean for the emitter.
 
-**Preconditions 1 and 4 are met for the standalone target.** A spec may declare `contractVersions`,
-and a declaring `--standalone` package handshakes before it serves MCP; `standalone-acceptance`
-plays the gateway's side against the `zzhandshake` fixture. Precondition 4 is met on the SDK side by
-RFC-0024, which is prepared but not yet merged or released, so the manifest check it enables is a
-named `SKIP` under `--registry` until it ships. The servers target does not emit the handshake (see
-[Known limitations](#known-limitations)). The marker stays `[ ]`: preconditions 2 and 3 are
-unchanged, and the stage is the retirement of the other scaffolder, which none of this does.
+**Precondition 1 is met for the standalone target.** A spec may declare `contractVersions`, and a
+declaring `--standalone` package handshakes before it serves MCP; `standalone-acceptance` plays the
+gateway's side against the `zzhandshake` fixture. The servers target does not emit the handshake
+(see [Known limitations](#known-limitations)). **Precondition 4 is built, not met:** RFC-0024 closes
+it on the SDK side, but is not yet merged or released, so the manifest check it enables is a named
+`SKIP` under `--registry` until it ships. The marker stays `[ ]`: preconditions 2 and 3 are
+unchanged, 4 waits on that release, and the stage is the retirement of the other scaffolder, which
+none of this does.
+
+- [ ] **Point `--registry` at the first SDK release carrying RFC-0024.** Once it is published, set
+  `RFC0024_FIRST_RELEASE` in `scripts/_lib/handshake-peer.ts` and update the test in
+  `test/scripts/handshake-peer.test.ts` that pins it `undefined`. Until then
+  `standalone-acceptance --registry` reports `validateManifest` as `SKIP`, so the daily cron run is
+  never fully verified — precondition 4 is met only when that check runs against the published
+  artifact.
 
 **[CONSOLIDATION.md](./CONSOLIDATION.md) is the stage**: the four preconditions, what each one
 blocks, what each would cost, and — since every one of them rests on another repository's state
