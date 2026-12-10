@@ -17,16 +17,6 @@ section carries no `###` sub-heading and no bulleted entry. The gate runs before
 `npm publish`, because npm cannot unpublish after 72 hours; the recovery path when it fires
 is written next to the step.
 
-### Breaking: the shared client's header accessor is `envAuthHeaders(...)`
-
-On the servers target, a connector on the shared JSON client whose header accessor is one required
-token (`auth: "bearer"`, or `auth: "headers"` with one header; no `default`, no `tokenLocal`) no
-longer emits that accessor: the client's config calls `shared/env-json-api.ts`'s
-`envAuthHeaders({ env, scheme?, header?, extra? })` instead, as most live connectors do.
-**Regenerating such a connector changes its `src/tools.ts`**. The headers sent are the same.
-`envAuthHeaders` is newly reserved. A spec derived from such a module names the accessor
-`authHeaders`, since the module no longer spells its name.
-
 ### Breaking: standalone packages depend on `@nimbus-dev/sdk` `^3.0.0`
 
 A `--standalone` package's `package.json` now declares `"@nimbus-dev/sdk": "^3.0.0"` where it
@@ -66,6 +56,16 @@ the SDK range above.
 ### Bug Fixes
 
 * **ci:** give the published-tarball verification a 15-minute propagation window ([#160](https://github.com/nimbus-agent/create-nimbus-connector/issues/160)) ([cffad03](https://github.com/nimbus-agent/create-nimbus-connector/commit/cffad032cc599f84f0509f4e958cc1001e2d4900))
+
+### Breaking: the shared client's header accessor is `envAuthHeaders(...)`
+
+On the servers target, a connector on the shared JSON client whose header accessor is one required
+token (`auth: "bearer"`, or `auth: "headers"` with one header; no `default`, no `tokenLocal`) no
+longer emits that accessor: the client's config calls `shared/env-json-api.ts`'s
+`envAuthHeaders({ env, scheme?, header?, extra? })` instead, as most live connectors do.
+**Regenerating such a connector changes its `src/tools.ts`**. The headers sent are the same.
+`envAuthHeaders` is newly reserved. A spec derived from such a module names the accessor
+`authHeaders`, since the module no longer spells its name.
 
 ## [0.18.0](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.17.0...create-nimbus-connector-v0.18.0) (2026-12-08)
 
