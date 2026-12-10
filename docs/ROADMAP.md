@@ -425,11 +425,12 @@ still carries it and this stage does not.
 
 ### Stage G — consolidation `[ ]`
 
-**Scoped, not started — and scoping is not building.** Its preconditions are now recorded and
-checked rather than guessed at, and one of them turned out to be materially smaller than this
-document used to claim. But none is closed and no emitter path has moved toward any of them, so
-the marker stays `[ ]`. It is not `[~]`: by the test [Stage F](#stage-f--authoring-experience-x)
-states, `[~]` is for work genuinely half-done, and no half of this stage exists yet. Nor is it
+**Scoped, and only its preconditions have moved.** Its preconditions are recorded and checked
+rather than guessed at, and one of them turned out to be materially smaller than this document
+used to claim. Precondition 1 is met for the standalone target and 4 is built but unreleased (both
+below); the stage itself — retiring the other scaffolder — has not started, so the marker stays
+`[ ]`. It is not `[~]`: by the test [Stage F](#stage-f--authoring-experience-x) states, `[~]` is
+for work genuinely half-done, and preconditions are not half of the stage. Nor is it
 `[x]`-with-a-limit — that form is for a gap no further work *here* closes, and the largest of
 these four is a change to this repository's own emitter.
 
