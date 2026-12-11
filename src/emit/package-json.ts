@@ -40,7 +40,7 @@ const SERVERS_DEPENDENCIES = {
  * It moved to `^3.0.0` because a standalone package that declares `contractVersions` imports
  * `performHandshake` and `NdjsonLineReader` from `@nimbus-dev/sdk/ipc`, which exist from 2.3.0,
  * and because RFC-0024 — the manifest validator accepting the object-form `permissions` this
- * generator emits — will ship in a 3.x release. A caret range never crosses a major,
+ * generator emits — shipped in 3.1.0. A caret range never crosses a major,
  * so `^2.0.0` could never install it. 3.0.0's one breaking change is a
  * desktop distribution channel read from a nimbus-channel marker, which no emitted import
  * touches; `standalone-acceptance --registry` is what checks that against the published release.

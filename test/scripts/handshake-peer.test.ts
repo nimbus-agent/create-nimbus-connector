@@ -100,8 +100,8 @@ describe("validatorCheckMode", () => {
     expect(() => validatorCheckMode("latest", "3.1.0")).toThrow(/not a semver version/);
   });
 
-  it("is still undefined: no SDK release carries RFC-0024 yet", () => {
-    expect(RFC0024_FIRST_RELEASE).toBeUndefined();
+  it("is 3.1.0, the first SDK release that carries RFC-0024", () => {
+    expect(RFC0024_FIRST_RELEASE).toBe("3.1.0");
   });
 });
 

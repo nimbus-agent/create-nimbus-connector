@@ -95,10 +95,10 @@ A local run needs the SDK built (`bun run build` in the checkout) or it refuses 
 For a fixture that declares `contractVersions` (`zzhandshake`), the harness plays the gateway:
 its hello and a split-mid-character `initialize` in one write, a refusal that must exit 20, and
 BOM and CRLF hellos. Every other fixture must write no hello. Every manifest goes through the
-SDK-under-test's `validateManifest`; in `--registry` mode that one check reports `SKIP` by name
-until a published SDK carries object-form `permissions` (`RFC0024_FIRST_RELEASE` in
-`scripts/_lib/handshake-peer.ts`), so a registry run withholds the fully-verified sentence until
-then. That is expected, not a failure to chase.
+SDK-under-test's `validateManifest`. That one check reports `SKIP` by name only when the installed
+SDK predates object-form `permissions` (`RFC0024_FIRST_RELEASE`, 3.1.0, in
+`scripts/_lib/handshake-peer.ts`), and a skip withholds the fully-verified sentence. A `--registry`
+run installs `^3.0.0`, which resolves to 3.1.0 or later, so a skip there is a failure to chase.
 
 `bun test --coverage` is measured under the Bun version CI pins (`ci.yml`'s `bun-version`). A newer
 local Bun can score `src/format.ts` and `src/derive/ast.ts` below the floor on a tree CI passes;

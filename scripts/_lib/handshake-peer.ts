@@ -23,13 +23,12 @@ import { describeToolsList } from "./mcp-frames.ts";
 
 /**
  * The first @nimbus-dev/sdk release whose `validateManifest` accepts the object-form
- * `permissions` (RFC-0024) the generator emits. `undefined` until that release exists: published
- * 3.0.0 predates it and reports every emitted manifest as a violation. Set it when the release
- * ships — `--registry`'s validator check then runs. The one other edit is the test in
- * test/scripts/handshake-peer.test.ts that pins this constant to `undefined`, which fails on
- * purpose so the change is made deliberately.
+ * `permissions` (RFC-0024) the generator emits. 3.0.0 predates it and reports every emitted
+ * manifest as a violation, so an installed SDK older than this skips the check by name rather than
+ * failing it. The type keeps `undefined` because `validatorCheckMode` still handles "no release
+ * yet", the state this was in until 3.1.0; test/scripts/handshake-peer.test.ts pins the value.
  */
-export const RFC0024_FIRST_RELEASE: string | undefined = undefined;
+export const RFC0024_FIRST_RELEASE: string | undefined = "3.1.0";
 
 /**
  * The exit code a refused handshake must end with. Written here rather than read from the SDK

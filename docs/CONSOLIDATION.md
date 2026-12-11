@@ -161,10 +161,10 @@ a check that a non-declaring connector writes no hello.
 **Status: met for the standalone target.** What remains is the servers target, which is not this
 repository's to change, and the SDK-side companion work in
 [precondition 4](#4-the-permissions-shape-fork--owned-by-neither-repository). Two companion
-nimbus-sdk changes were prepared alongside this one and are not yet merged: RFC-0023, which states
-that an absent `contractVersions` means no handshake (settling the disagreement with §4 above in
-the host's favour), and RFC-0024, which makes the manifest validator accept the object-form
-`permissions`. The standalone SDK range moved to `^3.0.0` for this, a breaking change for regenerated
+nimbus-sdk changes landed alongside this one: RFC-0023, which states that an absent
+`contractVersions` means no handshake (settling the disagreement with §4 above in the host's
+favour), and RFC-0024, which makes the manifest validator accept the object-form `permissions` and
+shipped in `@nimbus-dev/sdk` 3.1.0. The standalone SDK range moved to `^3.0.0` for this, a breaking change for regenerated
 packages.
 
 **Why it was byte-safe by construction** (when the byte invariant existed). The manifest field that would gate it,
@@ -268,11 +268,11 @@ ships* — which, given RFC-0010, it may well not be. RFC-0010 has landed (accep
 what to watch now is the SDK's manifest validator: the fork closes when its conformance corpus
 accepts the object form.
 
-**Status: met on the SDK side by RFC-0024, pending its release.** RFC-0024, "manifest validator
-accepts object-form `permissions`", is the change that closes the fork from the SDK's end; it is not
-yet merged or published. Until a published SDK carries it, `standalone-acceptance` checks every
-generated manifest with the SDK-under-test's `validateManifest` in local mode and reports `SKIP` by
-name under `--registry`, rather than passing a check it could not make. The generator still emits
+**Status: met (2026-12-11).** RFC-0024, "manifest validator accepts object-form `permissions`",
+closes the fork from the SDK's end and shipped in `@nimbus-dev/sdk` 3.1.0. `standalone-acceptance`
+checks every generated manifest with the SDK-under-test's `validateManifest`, in local mode and
+under `--registry`; an installed SDK older than 3.1.0 reports that check as `SKIP` by name rather
+than failing it. The generator still emits
 the object form and still adds no translation layer.
 
 ## The free interim item
