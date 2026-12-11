@@ -76,7 +76,7 @@ describe("emitHandshake", () => {
     );
     expect(source.indexOf("if (refusal !== undefined) {")).toBeGreaterThan(catchAt);
     // One assignment of the exit code: the throw and the refusal share it.
-    expect(source.split("process.exitCode =").length).toBe(2);
+    expect(source.split("process.exitCode =")).toHaveLength(2);
   });
 
   it("releases stdin in a finally, however the replay ends", () => {

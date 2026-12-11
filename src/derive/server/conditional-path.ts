@@ -178,40 +178,21 @@ export function recognizeConditionalPath(
   readReturn: ReturnReader,
   readQuery: QueryRunReader,
 ): ConditionalPath | undefined {
-  const pathWhen: PathWhen[] = [];
-  const guardPrefixes: (BasePrefix | undefined)[] = [];
-  const styles = new Set<StaticPathStyle>();
-
-  let i = 0;
-  for (; i < statements.length; i++) {
-    const rung = recognizeRung(statements[i]!, param, readReturn, readQuery);
-    if (rung === undefined) break;
-    pathWhen.push(rung.guard);
-    guardPrefixes.push(rung.basePrefix);
-    if (rung.staticStyle !== undefined) styles.add(rung.staticStyle);
-  }
+  const { pathWhen, guardPrefixes, styles, end } = readRungs(
+    statements,
+    param,
+    readReturn,
+    readQuery,
+  );
   if (pathWhen.length === 0) return undefined;
 
   // Whatever ended the run must be the fallthrough and nothing more: one `return`, or the query
   // run the fallthrough writes when the tool has a `query`. A statement the rung reader refused —
   // an `else`, a compound test — lands here as an extra statement rather than as a silently
   // dropped one, so a near-miss ladder is refused whole instead of read as a shorter one.
-  const rest = statements.slice(i);
+  const rest = statements.slice(end);
   if (rest.length !== 1) {
-    const run = readQuery(rest);
-    if (run === undefined) return undefined;
-    // A query path carries no static-path-style evidence (see QueryBlock), so only the plain
-    // rungs voted; they still have to agree with one another.
-    if (styles.size > 1) return undefined;
-    const [staticStyle] = styles;
-    return {
-      pathWhen,
-      path: run.path,
-      query: run.query,
-      basePrefix: run.basePrefix,
-      ...withGuardPrefixes(guardPrefixes),
-      ...(staticStyle === undefined ? {} : { staticStyle }),
-    };
+    return queryFallthrough(rest, readQuery, pathWhen, guardPrefixes, styles);
   }
   const last = rest[0]!;
   if (last.type !== "ReturnStatement") return undefined;
@@ -225,6 +206,51 @@ export function recognizeConditionalPath(
   return {
     pathWhen,
     path: fallthrough.path,
+    ...withGuardPrefixes(guardPrefixes),
+    ...(staticStyle === undefined ? {} : { staticStyle }),
+  };
+}
+
+/** The leading run of guard rungs, what each one voted, and the index of the first non-rung. */
+function readRungs(
+  statements: readonly AstNode[],
+  param: string,
+  readReturn: ReturnReader,
+  readQuery: QueryRunReader,
+) {
+  const pathWhen: PathWhen[] = [];
+  const guardPrefixes: (BasePrefix | undefined)[] = [];
+  const styles = new Set<StaticPathStyle>();
+  let end = 0;
+  for (; end < statements.length; end++) {
+    const rung = recognizeRung(statements[end]!, param, readReturn, readQuery);
+    if (rung === undefined) break;
+    pathWhen.push(rung.guard);
+    guardPrefixes.push(rung.basePrefix);
+    if (rung.staticStyle !== undefined) styles.add(rung.staticStyle);
+  }
+  return { pathWhen, guardPrefixes, styles, end };
+}
+
+/** The fallthrough of a ladder whose tool has a `query`: the query run in place of one `return`. */
+function queryFallthrough(
+  rest: readonly AstNode[],
+  readQuery: QueryRunReader,
+  pathWhen: PathWhen[],
+  guardPrefixes: (BasePrefix | undefined)[],
+  styles: ReadonlySet<StaticPathStyle>,
+): ConditionalPath | undefined {
+  const run = readQuery(rest);
+  if (run === undefined) return undefined;
+  // A query path carries no static-path-style evidence (see QueryBlock), so only the plain
+  // rungs voted; they still have to agree with one another.
+  if (styles.size > 1) return undefined;
+  const [staticStyle] = styles;
+  return {
+    pathWhen,
+    path: run.path,
+    query: run.query,
+    basePrefix: run.basePrefix,
     ...withGuardPrefixes(guardPrefixes),
     ...(staticStyle === undefined ? {} : { staticStyle }),
   };

@@ -228,12 +228,10 @@ function jsonApiConfig(spec: ConnectorSpec): string {
   // Or, for the one entry shape the shared module builds itself, `envAuthHeaders(...)` in place of
   // the accessor (`authHeadersEntry`).
   const inline = authHeadersEntry(spec, true);
-  const headers =
-    inline !== undefined
-      ? renderAuthHeadersCall(inline)
-      : fh.inlineHeaders === undefined
-        ? (fh.headers as string)
-        : `() => (${inlineHeadersObject(fh.inlineHeaders)})`;
+  let headers: string;
+  if (inline !== undefined) headers = renderAuthHeadersCall(inline);
+  else if (fh.inlineHeaders === undefined) headers = fh.headers as string;
+  else headers = `() => (${inlineHeadersObject(fh.inlineHeaders)})`;
   return [
     "{",
     `${property("base", jsonApiBase(spec))},`,
@@ -262,7 +260,8 @@ export function renderJsonApiHelpers(spec: ConnectorSpec, consent: boolean): str
     ].join("\n");
   }
   const factory = read ? "createJsonGetter" : "createJsonSender";
-  return `const ${read ? local : `${local}Send`} = ${factory}(${jsonApiConfig(spec)});`;
+  const name = read ? local : `${local}Send`;
+  return `const ${name} = ${factory}(${jsonApiConfig(spec)});`;
 }
 
 /**

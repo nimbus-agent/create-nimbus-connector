@@ -2732,6 +2732,24 @@ describe("cli tools — impl: cli, the cli block, command, flags and preState.co
     expect(() => parseSpec(rest)).toThrow(/"command" is only valid on a tool with "impl": "cli"/);
   });
 
+  it("refuses preState.command on a tool that is not a cli tool", () => {
+    const rest = {
+      ...base("zzcli"),
+      fetchHelper: { local: "zzGet", base: "https://zz.example.test", inlineHeaders: {} },
+      tools: [
+        ...(base("zzcli")["tools"] as unknown[]),
+        {
+          name: "zz_status",
+          description: "Status.",
+          path: "/v1/status",
+          args: {},
+          preState: { command: ["x"] },
+        },
+      ],
+    };
+    expect(() => parseSpec(rest)).toThrow(/"preState.command" is only valid on a "cli" tool/);
+  });
+
   it("holds each ${arg.X} command element to a whole, declared, required, non-boolean arg", () => {
     const cmd = (command: string[], args?: Record<string, unknown>) =>
       withGetTool((t) => ({ ...t, command, ...(args === undefined ? {} : { args }) }));

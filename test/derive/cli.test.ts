@@ -72,6 +72,23 @@ function roundTrips(raw: unknown): Derivation {
   return derivation;
 }
 
+describe("a cli connector that passes the process environment", () => {
+  /** `raw` with its `cli.env` taken off, which is the default: the runner and spawns add none. */
+  const withoutEnv = (raw: Record<string, unknown>) => {
+    const { env: _env, ...cli } = raw["cli"] as Record<string, unknown>;
+    return { ...raw, cli };
+  };
+
+  it("round-trips a connector of reads with no env builder", () => {
+    const raw = withoutEnv(fixture("zzcliwrite"));
+    // Dropping `env` changes nothing the module carries but the two env expressions.
+    const tools = emit(raw).get("src/tools.ts")!;
+    expect(tools).toContain("runCliOkThrowing(");
+    expect(tools).not.toContain("gcloudEnv");
+    roundTrips(raw);
+  });
+});
+
 describe("a cli connector's module-scope parts", () => {
   it("refuses a runner whose empty result is neither {} nor []", () => {
     const d = derive(fixture("zzcli"), swap("emptyResult: {},", "emptyResult: { none: true },"));

@@ -84,6 +84,46 @@ export function renderStubTool(
   ].join("\n");
 }
 
+/** The body expression of a non-GET tool, `undefined` for a GET; see `renderBodyExpr`. */
+function renderToolBody(
+  tool: ConnectorSpec["tools"][number],
+  hoisted: ReturnType<typeof hoistedLocals>,
+  jsonApi: boolean,
+): ReturnType<typeof renderBodyExpr> | undefined {
+  if (tool.method === "GET") return undefined;
+  return renderBodyExpr(tool, { param: PARAM, hoisted }, jsonApi ? "value" : "string");
+}
+
+/**
+ * One `jsonResult(await <helper>(...))` call. The shared JSON sender takes the method first, the
+ * hand-written `<local>Send` the path first; a GET goes through the read helper whatever the style.
+ */
+function renderFetchCall(
+  local: string,
+  method: string,
+  pathArg: string,
+  bodyExpr: string | undefined,
+  jsonApi: boolean,
+): string {
+  if (method === "GET") return `jsonResult(await ${local}(${pathArg}))`;
+  const body = bodyExpr ?? "undefined";
+  const m = JSON.stringify(method);
+  const args = jsonApi ? `${m}, ${pathArg}, ${body}` : `${pathArg}, ${m}, ${body}`;
+  return `jsonResult(await ${local}Send(${args}))`;
+}
+
+/** Whether the path or the query names an arg the handler reads straight off the parameter. */
+function readsUnhoistedArg(
+  segments: ReturnType<typeof parsePathTemplate>,
+  query: readonly QueryParam[] | undefined,
+  hoisted: ReadonlyMap<string, unknown>,
+): boolean {
+  return (
+    segments.some((s) => s.kind === "arg" && !hoisted.has(s.name)) ||
+    (query ?? []).some((q) => !hoisted.has(q.arg))
+  );
+}
+
 function renderTool(
   spec: ConnectorSpec,
   tool: ConnectorSpec["tools"][number],
@@ -152,10 +192,7 @@ function renderTool(
   // they ARE in scope here and the full map is passed: a defaulted arg appearing in both
   // the path and the body renders the same const in both, rather than the defaulted value
   // in the URL and the raw `undefined` arg in the body.
-  const body =
-    tool.method === "GET"
-      ? undefined
-      : renderBodyExpr(tool, { param: PARAM, hoisted }, jsonApi ? "value" : "string");
+  const body = renderToolBody(tool, hoisted, jsonApi);
   const bodyExpr = body?.expr;
   // With a query the path is the `path` const the block below declares, not the inline
   // expression — but WHICH helper receives it is still the method's decision. Substituting
@@ -166,11 +203,7 @@ function renderTool(
   // path: two hand-written copies of this ternary would compile even after they diverged, so the
   // moment the write path changes only one of them would follow.
   const callFor = (pathArg: string): string =>
-    tool.method === "GET"
-      ? `jsonResult(await ${fetchHelperOf(spec).local}(${pathArg}))`
-      : jsonApi
-        ? `jsonResult(await ${fetchHelperOf(spec).local}Send(${JSON.stringify(tool.method)}, ${pathArg}, ${bodyExpr ?? "undefined"}))`
-        : `jsonResult(await ${fetchHelperOf(spec).local}Send(${pathArg}, ${JSON.stringify(tool.method)}, ${bodyExpr ?? "undefined"}))`;
+    renderFetchCall(fetchHelperOf(spec).local, tool.method, pathArg, bodyExpr, jsonApi);
   const call = callFor(callPath);
 
   // Only hoists something actually reads are emitted — see renderHoists, and usedHoists for
@@ -223,9 +256,8 @@ function renderTool(
   const needsParam =
     used.size > 0 ||
     guards.length > 0 ||
-    segments.some((s) => s.kind === "arg" && !hoisted.has(s.name)) ||
     bodyExpr !== undefined ||
-    (query ?? []).some((q) => !hoisted.has(q.arg));
+    readsUnhoistedArg(segments, query, hoisted);
 
   const param = needsParam ? `(${PARAM})` : "()";
 
