@@ -70,13 +70,12 @@ function readLines(e: EnvEntry, kit = false): string[] {
   const form = kitReads(e, kit);
   return e.vars.map((v, i) => {
     const b = bindingOf(e, i);
-    const name = JSON.stringify(v);
-    if (form === "optional")
-      return `  const ${b} = optionalEnv(${name}, ${JSON.stringify(e.default)});`;
+    const name = tsString(v);
+    if (form === "optional") return `  const ${b} = optionalEnv(${name}, ${tsString(e.default)});`;
     if (form === "required") return `  const ${b} = requiredEnv(${name});`;
     const read = `process.env[${name}]?.trim()`;
     return e.default !== undefined
-      ? `  const ${b} = ${read} || ${JSON.stringify(e.default)};`
+      ? `  const ${b} = ${read} || ${tsString(e.default)};`
       : `  const ${b} = ${read};`;
   });
 }
@@ -91,7 +90,7 @@ function guardLines(e: EnvEntry, kit = false): string[] {
     .join(" || ");
   const message =
     e.vars.length === 1 ? `${e.vars[0]} is not set` : `${e.vars.join(" and ")} must be set`;
-  return [`  if (${conds}) {`, `    throw new Error(${JSON.stringify(message)});`, `  }`];
+  return [`  if (${conds}) {`, `    throw new Error(${tsString(message)});`, `  }`];
 }
 
 /**
@@ -106,7 +105,23 @@ function guardLines(e: EnvEntry, kit = false): string[] {
  * dependency-direction reason its own docstring gives.
  */
 export function objectKey(name: string): string {
-  return IDENTIFIER_RE.test(name) ? name : JSON.stringify(name);
+  return IDENTIFIER_RE.test(name) ? name : tsString(name);
+}
+
+const UNSAFE_IN_SOURCE = /[<>\u2028\u2029]/g;
+
+/**
+ * A spec value as a TypeScript string literal in emitted source: `JSON.stringify`, plus `<`, `>`,
+ * U+2028 and U+2029 as `\u` escapes. The escaped literal denotes the same string, and for every
+ * value without those characters the bytes are identical to `JSON.stringify`, so no golden fixture
+ * moves; the escapes keep a spec value from closing a surrounding context in the emitted file.
+ */
+export function tsString(value: string | undefined): string {
+  // `JSON.stringify(undefined)` is `undefined`, which a template prints as `undefined`; kept as is.
+  return (JSON.stringify(value) ?? "undefined").replaceAll(
+    UNSAFE_IN_SOURCE,
+    (c) => `\\u${(c.codePointAt(0) ?? 0).toString(16).padStart(4, "0")}`,
+  );
 }
 
 /**
@@ -153,7 +168,7 @@ function bindingValues(e: EnvEntry): string[] {
 /** The static header lines, in spec order, between the auth entries and the trailing Accept. */
 function extraProps(e: EnvEntry): string[] {
   return Object.entries(e.extraHeaders ?? {}).map(
-    ([name, value]) => `${objectKey(name)}: ${JSON.stringify(value)}`,
+    ([name, value]) => `${objectKey(name)}: ${tsString(value)}`,
   );
 }
 
@@ -208,7 +223,7 @@ function renderTokenFunction(e: EnvEntry, serviceLabel: string): string {
   // token endpoint. The `set` lines are emitted only when the spec actually declares them.
   const bodyLines = [
     `  const body = new URLSearchParams({ grant_type: "client_credentials" });`,
-    ...(e.scope === undefined ? [] : [`  body.set("scope", ${JSON.stringify(e.scope)});`]),
+    ...(e.scope === undefined ? [] : [`  body.set("scope", ${tsString(e.scope)});`]),
     ...(credentialsIn === "body"
       ? [`  body.set("client_id", ${idBinding});`, `  body.set("client_secret", ${secretBinding});`]
       : []),
@@ -228,8 +243,8 @@ function renderTokenFunction(e: EnvEntry, serviceLabel: string): string {
         ];
 
   // Built here rather than inline at its use site: nesting a template literal inside a
-  // JSON.stringify() inside the emitted line's own template is unreadable three ways.
-  const missingTokenMessage = JSON.stringify(`${serviceLabel} token response missing access_token`);
+  // tsString() inside the emitted line's own template is unreadable three ways.
+  const missingTokenMessage = tsString(`${serviceLabel} token response missing access_token`);
 
   return [
     "let cachedToken: string | null = null;",
@@ -240,7 +255,7 @@ function renderTokenFunction(e: EnvEntry, serviceLabel: string): string {
     ...readLines(e),
     ...guardLines(e),
     ...bodyLines,
-    `  const res = await fetch(${JSON.stringify(e.tokenUrl)}, {`,
+    `  const res = await fetch(${tsString(e.tokenUrl)}, {`,
     '    method: "POST",',
     ...headerLines,
     "    body: body.toString(),",
@@ -289,13 +304,13 @@ function renderBasic(e: EnvEntry, kit = false): string {
   const readAndGuard = e.vars.flatMap((v, i) => {
     const b = bindingOf(e, i);
     // Each credential is guarded on its own, so each is one `requiredEnv` on the kit.
-    if (kit) return [`  const ${b} = requiredEnv(${JSON.stringify(v)});`];
+    if (kit) return [`  const ${b} = requiredEnv(${tsString(v)});`];
     // Built here rather than inline, for the reason renderTokenFunction's missingTokenMessage
-    // is: a template literal nested inside a JSON.stringify() inside the emitted line's own
+    // is: a template literal nested inside a tsString() inside the emitted line's own
     // template is unreadable.
-    const missingMessage = JSON.stringify(`${v} is not set`);
+    const missingMessage = tsString(`${v} is not set`);
     return [
-      `  const ${b} = process.env[${JSON.stringify(v)}]?.trim();`,
+      `  const ${b} = process.env[${tsString(v)}]?.trim();`,
       `  if (${b} === undefined || ${b} === "") {`,
       `    throw new Error(${missingMessage});`,
       "  }",
@@ -406,9 +421,9 @@ export function renderAuthHeadersCall(e: EnvEntry): string {
   const scheme = e.auth === "headers" ? "" : e.authScheme;
   const extra = extraProps(e);
   const props = [
-    `env: ${JSON.stringify(e.vars[0])}`,
-    ...(scheme === undefined ? [] : [`scheme: ${JSON.stringify(scheme)}`]),
-    ...(headerName === "Authorization" ? [] : [`header: ${JSON.stringify(headerName)}`]),
+    `env: ${tsString(e.vars[0])}`,
+    ...(scheme === undefined ? [] : [`scheme: ${tsString(scheme)}`]),
+    ...(headerName === "Authorization" ? [] : [`header: ${tsString(headerName)}`]),
     ...(extra.length === 0 ? [] : [`extra: { ${extra.join(", ")} }`]),
   ];
   return `envAuthHeaders({ ${props.join(", ")} })`;
