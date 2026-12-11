@@ -362,9 +362,8 @@ class StdoutBytes {
 
   /** Every byte after what was read as lines, up to the end of the stream. */
   async rest(): Promise<Uint8Array> {
-    while (await this.more()) {
-      // read to the end
-    }
+    let more = await this.more();
+    while (more) more = await this.more(); // NOSONAR S9382: the stream is read to its end in order; each read resumes after the last
     return this.buffered;
   }
 }
@@ -465,8 +464,8 @@ async function writeToolsList(
   );
   const list = `${JSON.stringify({ jsonrpc: "2.0", method: "tools/list", id: LIST_ID })}\n`;
   for (const chunk of splitBytesAt(encoder.encode(list), midCharacterOffsets(list, SPLIT_CHAR))) {
-    await write(chunk);
-    await Bun.sleep(gapMs);
+    await write(chunk); // NOSONAR S9382: chunk order and the gap between writes are what the check proves
+    await Bun.sleep(gapMs); // NOSONAR S9382: the gap between chunked writes is what the check proves
   }
 }
 
@@ -502,12 +501,14 @@ export async function acceptedHandshakeCheck(opts: {
     if (!hello.ok) return hello;
 
     for (const chunk of later) {
-      await Bun.sleep(gapMs);
-      await c.write(chunk);
+      await Bun.sleep(gapMs); // NOSONAR S9382: the gap between chunked writes is what the check proves
+      await c.write(chunk); // NOSONAR S9382: chunk order is what the check proves
     }
 
     let awaiting = INIT_ID;
-    for (let raw = await c.out.line(); raw !== undefined; raw = await c.out.line()) {
+    for (;;) {
+      const raw = await c.out.line(); // NOSONAR S9382: the conversation reads one reply line at a time, in the order the connector writes them
+      if (raw === undefined) break;
       const reply = classifyReply(raw, awaiting);
       if (reply.kind === "skip") continue;
       if (reply.kind === "fail") return { ok: false, output: reply.output };
@@ -516,7 +517,7 @@ export async function acceptedHandshakeCheck(opts: {
         return { ok: verdict.ok, output: `${hello.output}; ${verdict.output}` };
       }
       awaiting = LIST_ID;
-      await writeToolsList(c.write, gapMs);
+      await writeToolsList(c.write, gapMs); // NOSONAR S9382: tools/list is sent only after the initialize reply, in conversation order
     }
     return {
       ok: false,
