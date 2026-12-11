@@ -25,6 +25,22 @@ function toolsOf(raw: unknown): string {
   return tools.content;
 }
 
+/** The number of write tools in a fixture: each emits exactly one write spawn. */
+function writeCountOf(name: string): number {
+  const raw = JSON.parse(readFileSync(join(FIXTURES, `${name}.spec.json`), "utf8"));
+  return (raw.tools as { mutates?: unknown }[]).filter((t) => t.mutates !== undefined).length;
+}
+
+/** Each write spawn's call line, so its environment argument is asserted spawn by spawn. */
+function writeSpawnsOf(tools: string): string[] {
+  return tools.split("\n").filter((l) => l.includes("await runCliOkThrowing("));
+}
+
+/** Each `env:` property line in the emitted file (the runner's, when there is one). */
+function envPropsOf(tools: string): string[] {
+  return tools.split("\n").filter((l) => /^\s*env:/.test(l));
+}
+
 function fixtureWithEnv(name: string, env: string | undefined): unknown {
   const raw = JSON.parse(readFileSync(join(FIXTURES, `${name}.spec.json`), "utf8"));
   const { env: _env, ...cli } = raw.cli;
@@ -34,20 +50,26 @@ function fixtureWithEnv(name: string, env: string | undefined): unknown {
 describe("a cli connector's env expression", () => {
   it("passes gcloudEnv() to every write spawn and `env: gcloudEnv` to the runner", () => {
     const tools = toolsOf(fixtureWithEnv("zzcliwrite", "gcloud"));
-    expect(tools).toContain("env: gcloudEnv,");
-    expect(tools).toContain('"json"], gcloudEnv());');
+    expect(envPropsOf(tools).map((l) => l.trim())).toEqual(["env: gcloudEnv,"]);
+    const spawns = writeSpawnsOf(tools);
+    expect(spawns).toHaveLength(writeCountOf("zzcliwrite"));
+    for (const spawn of spawns) expect(spawn.trimEnd()).toEndWith('"json"], gcloudEnv());');
   });
 
   it("passes an empty environment to a write spawn and no `env:` to the runner by default", () => {
     const tools = toolsOf(fixtureWithEnv("zzcliwrite", undefined));
-    expect(tools).not.toContain("env:");
+    expect(envPropsOf(tools)).toEqual([]);
     expect(tools).not.toContain("gcloudEnv");
-    expect(tools).toContain('"json"], {});');
+    const spawns = writeSpawnsOf(tools);
+    expect(spawns).toHaveLength(writeCountOf("zzcliwrite"));
+    for (const spawn of spawns) expect(spawn.trimEnd()).toEndWith('"json"], {});');
   });
 
   it("passes awsCliEnv() to a write spawn when the connector is an aws one", () => {
     const tools = toolsOf(fixtureWithEnv("zzcliwrite", "aws"));
-    expect(tools).toContain("env: awsCliEnv,");
-    expect(tools).toContain('"json"], awsCliEnv());');
+    expect(envPropsOf(tools).map((l) => l.trim())).toEqual(["env: awsCliEnv,"]);
+    const spawns = writeSpawnsOf(tools);
+    expect(spawns).toHaveLength(writeCountOf("zzcliwrite"));
+    for (const spawn of spawns) expect(spawn.trimEnd()).toEndWith('"json"], awsCliEnv());');
   });
 });
