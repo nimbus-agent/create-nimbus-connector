@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { parse } from "@babel/parser";
 import { generate } from "../../../src/emit/index.ts";
 import { formatAll, initFormatter } from "../../../src/format.ts";
 import { parseSpec } from "../../../src/spec.ts";
@@ -31,14 +32,55 @@ function writeCountOf(name: string): number {
   return (raw.tools as { mutates?: unknown }[]).filter((t) => t.mutates !== undefined).length;
 }
 
-/** Each write spawn's call line, so its environment argument is asserted spawn by spawn. */
-function writeSpawnsOf(tools: string): string[] {
-  return tools.split("\n").filter((l) => l.includes("await runCliOkThrowing("));
+type Node = { readonly type: string; readonly start: number; readonly end: number } & Record<
+  string,
+  unknown
+>;
+
+function isNode(v: unknown): v is Node {
+  return typeof v === "object" && v !== null && typeof (v as { type?: unknown }).type === "string";
 }
 
-/** Each `env:` property line in the emitted file (the runner's, when there is one). */
-function envPropsOf(tools: string): string[] {
-  return tools.split("\n").filter((l) => /^\s*env:/.test(l));
+/** Every node of the parsed file, depth first. */
+function* nodesOf(v: unknown): Generator<Node> {
+  if (Array.isArray(v)) {
+    for (const x of v) yield* nodesOf(x);
+    return;
+  }
+  if (!isNode(v)) return;
+  yield v;
+  for (const [k, x] of Object.entries(v)) if (k !== "loc") yield* nodesOf(x);
+}
+
+function calleeName(call: Node): string | undefined {
+  const callee = call["callee"];
+  return isNode(callee) && callee.type === "Identifier" ? String(callee["name"]) : undefined;
+}
+
+/**
+ * The environment wiring, read from the parsed file rather than its text: the `env` property of
+ * the object literal handed to `createCliJsonRunner` (undefined when it has none), and the second
+ * argument of each `runCliOkThrowing(...)` write call, each as its source text.
+ */
+function envWiringOf(tools: string): { runnerEnv: string | undefined; writeEnvs: string[] } {
+  const ast = parse(tools, { sourceType: "module", plugins: ["typescript"] });
+  const calls = [...nodesOf(ast.program)].filter((n) => n.type === "CallExpression");
+  const src = (n: Node): string => tools.slice(n.start, n.end);
+  const runners = calls.filter((c) => calleeName(c) === "createCliJsonRunner");
+  if (runners.length !== 1) throw new Error(`expected one runner, found ${runners.length}`);
+  const options = (runners[0]?.["arguments"] as unknown[])[0];
+  if (!isNode(options) || options.type !== "ObjectExpression") throw new Error("runner options");
+  const envProp = (options["properties"] as unknown[]).find(
+    (p): p is Node => isNode(p) && isNode(p["key"]) && p["key"]["name"] === "env",
+  );
+  const writeEnvs = calls
+    .filter((c) => calleeName(c) === "runCliOkThrowing")
+    .map((c) => {
+      const env = (c["arguments"] as unknown[])[1];
+      if (!isNode(env)) throw new Error("a write call passes no environment");
+      return src(env);
+    });
+  return { runnerEnv: isNode(envProp?.["value"]) ? src(envProp["value"]) : undefined, writeEnvs };
 }
 
 function fixtureWithEnv(name: string, env: string | undefined): unknown {
@@ -50,26 +92,23 @@ function fixtureWithEnv(name: string, env: string | undefined): unknown {
 describe("a cli connector's env expression", () => {
   it("passes gcloudEnv() to every write spawn and `env: gcloudEnv` to the runner", () => {
     const tools = toolsOf(fixtureWithEnv("zzcliwrite", "gcloud"));
-    expect(envPropsOf(tools).map((l) => l.trim())).toEqual(["env: gcloudEnv,"]);
-    const spawns = writeSpawnsOf(tools);
-    expect(spawns).toHaveLength(writeCountOf("zzcliwrite"));
-    for (const spawn of spawns) expect(spawn.trimEnd()).toEndWith('"json"], gcloudEnv());');
+    const { runnerEnv, writeEnvs } = envWiringOf(tools);
+    expect(runnerEnv).toBe("gcloudEnv");
+    expect(writeEnvs).toEqual(Array(writeCountOf("zzcliwrite")).fill("gcloudEnv()"));
   });
 
   it("passes an empty environment to a write spawn and no `env:` to the runner by default", () => {
     const tools = toolsOf(fixtureWithEnv("zzcliwrite", undefined));
-    expect(envPropsOf(tools)).toEqual([]);
+    const { runnerEnv, writeEnvs } = envWiringOf(tools);
+    expect(runnerEnv).toBeUndefined();
     expect(tools).not.toContain("gcloudEnv");
-    const spawns = writeSpawnsOf(tools);
-    expect(spawns).toHaveLength(writeCountOf("zzcliwrite"));
-    for (const spawn of spawns) expect(spawn.trimEnd()).toEndWith('"json"], {});');
+    expect(writeEnvs).toEqual(Array(writeCountOf("zzcliwrite")).fill("{}"));
   });
 
   it("passes awsCliEnv() to a write spawn when the connector is an aws one", () => {
     const tools = toolsOf(fixtureWithEnv("zzcliwrite", "aws"));
-    expect(envPropsOf(tools).map((l) => l.trim())).toEqual(["env: awsCliEnv,"]);
-    const spawns = writeSpawnsOf(tools);
-    expect(spawns).toHaveLength(writeCountOf("zzcliwrite"));
-    for (const spawn of spawns) expect(spawn.trimEnd()).toEndWith('"json"], awsCliEnv());');
+    const { runnerEnv, writeEnvs } = envWiringOf(tools);
+    expect(runnerEnv).toBe("awsCliEnv");
+    expect(writeEnvs).toEqual(Array(writeCountOf("zzcliwrite")).fill("awsCliEnv()"));
   });
 });
