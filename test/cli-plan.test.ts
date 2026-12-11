@@ -212,7 +212,13 @@ describe("the root package.json", () => {
     expect(edit?.line).toBe('"./beta": "./connectors/beta/src/server.ts"');
     expect(edit?.pkgPath).toBe(join(root, "package.json"));
     expect(edit?.replaced).toBe(false);
-    expect(edit?.text).toContain('"./beta": "./connectors/beta/src/server.ts"');
+    const planned: unknown = JSON.parse(edit?.text ?? "");
+    expect(planned).toEqual({
+      exports: {
+        "./alpha": "./connectors/alpha/src/server.ts",
+        "./beta": "./connectors/beta/src/server.ts",
+      },
+    });
   });
 
   it("explains why it registered nothing when the output is somewhere else", () => {

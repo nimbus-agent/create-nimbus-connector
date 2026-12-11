@@ -81,10 +81,11 @@ describe("runQuestionnaire", () => {
   });
 
   it("forgives the case and whitespace of an auth type, and asks for a header for non-bearer", () => {
-    const { ask, asked } = scripted(["", "", "", "", "  Basic ", "", "", "X-Custom"]);
+    const { ask, asked } = scripted(["", "", "", "", "  Basic ", "", "X-Custom"]);
     const spec = runQuestionnaire(ask, "acme");
     expect(asked.map((a) => a.question)).toContain("Header name");
-    expect(JSON.stringify(spec)).toContain("X-Custom");
+    expect(spec.env?.[0]?.headerNames).toEqual(["X-Custom"]);
+    expect(spec.tools.map((t) => t.name)).toEqual(["acme_list"]);
   });
 
   it("skips the header question for bearer", () => {

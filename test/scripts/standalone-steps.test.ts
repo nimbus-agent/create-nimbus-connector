@@ -39,7 +39,8 @@ describe("installChecks", () => {
     const checks = installChecks("zz", dir, "/sdk/pkg", "^1.2.0", r.io);
     expect(r.calls).toEqual([{ cmd: ["bun", "install", "--force"], cwd: dir }]);
     expect(checks).toEqual([{ name: "bun install", ok: true, output: "installed" }]);
-    expect(readFileSync(join(dir, "package.json"), "utf8")).toContain("/sdk/pkg");
+    const pkg: unknown = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+    expect(pkg).toEqual({ name: "p", dependencies: { "@nimbus-dev/sdk": "file:/sdk/pkg" } });
     expect(r.log).toEqual([]);
   });
 
