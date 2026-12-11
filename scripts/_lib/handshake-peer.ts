@@ -145,7 +145,7 @@ export function installedSdkVersion(pkgDir: string): string {
     readFileSync(join(pkgDir, "node_modules", "@nimbus-dev", "sdk", "package.json"), "utf8"),
   ) as { version?: unknown };
   if (typeof pkg.version !== "string") {
-    throw new Error(`${pkgDir}'s installed @nimbus-dev/sdk declares no version`);
+    throw new TypeError(`${pkgDir}'s installed @nimbus-dev/sdk declares no version`);
   }
   return pkg.version;
 }
@@ -165,7 +165,7 @@ export async function loadSdkUnderTest(
     parseHello?: unknown;
   };
   if (typeof root.validateManifest !== "function" || typeof ipc.parseHello !== "function") {
-    throw new Error(
+    throw new TypeError(
       `the @nimbus-dev/sdk installed in ${pkgDir} exports no validateManifest (root) or no ` +
         "parseHello (/ipc)",
     );
@@ -420,6 +420,56 @@ function spawnConnector(cwd: string, entry: string, timeoutMs: number): Connecto
   };
 }
 
+type Reply =
+  | { kind: "skip" }
+  | { kind: "fail"; output: string }
+  | { kind: "result"; result: { tools?: Array<{ name?: string }> } };
+
+/**
+ * One stdout line read while the request `awaiting` names is outstanding. Non-JSON noise, and
+ * notifications or server requests, are skipped: after the hello they are untidy, not a protocol
+ * error — as readJsonLines treats them.
+ */
+function classifyReply(raw: string, awaiting: string): Reply {
+  let msg: { id?: unknown; method?: unknown; result?: { tools?: Array<{ name?: string }> } };
+  try {
+    msg = JSON.parse(raw);
+  } catch {
+    return { kind: "skip" };
+  }
+  if (msg.method !== undefined || !("id" in msg)) return { kind: "skip" };
+  if (msg.id !== awaiting) {
+    return {
+      kind: "fail",
+      output:
+        `a reply arrived under id ${JSON.stringify(msg.id)} while ${JSON.stringify(awaiting)} ` +
+        "was outstanding — a request split across writes did not reach MCP byte-for-byte: " +
+        raw,
+    };
+  }
+  if (msg.result === undefined) return { kind: "fail", output: `request refused: ${raw}` };
+  return { kind: "result", result: msg.result };
+}
+
+/**
+ * `notifications/initialized`, then `tools/list` cut mid-character into separate writes. Each
+ * write is awaited in turn on purpose: the cut only tests reassembly if the chunks reach the
+ * connector as distinct reads, in order.
+ */
+async function writeToolsList(
+  write: (bytes: Uint8Array) => Promise<void>,
+  gapMs: number,
+): Promise<void> {
+  await write(
+    encoder.encode(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`),
+  );
+  const list = `${JSON.stringify({ jsonrpc: "2.0", method: "tools/list", id: LIST_ID })}\n`;
+  for (const chunk of splitBytesAt(encoder.encode(list), midCharacterOffsets(list, SPLIT_CHAR))) {
+    await write(chunk);
+    await Bun.sleep(gapMs);
+  }
+}
+
 /**
  * An accepted handshake that goes on into MCP: the opening writes, the connector's hello as its
  * first raw line, then `initialize` and `tools/list` answered under their exact ids.
@@ -458,41 +508,15 @@ export async function acceptedHandshakeCheck(opts: {
 
     let awaiting = INIT_ID;
     for (let raw = await c.out.line(); raw !== undefined; raw = await c.out.line()) {
-      let msg: { id?: unknown; method?: unknown; result?: { tools?: Array<{ name?: string }> } };
-      try {
-        msg = JSON.parse(raw);
-      } catch {
-        continue; // non-JSON noise after the hello is untidy, not a protocol error — as readJsonLines
-      }
-      if (msg.method !== undefined || !("id" in msg)) continue; // a notification or server request
-      if (msg.id !== awaiting) {
-        return {
-          ok: false,
-          output:
-            `a reply arrived under id ${JSON.stringify(msg.id)} while ${JSON.stringify(awaiting)} ` +
-            "was outstanding — a request split across writes did not reach MCP byte-for-byte: " +
-            raw,
-        };
-      }
-      if (msg.result === undefined) return { ok: false, output: `request refused: ${raw}` };
+      const reply = classifyReply(raw, awaiting);
+      if (reply.kind === "skip") continue;
+      if (reply.kind === "fail") return { ok: false, output: reply.output };
       if (awaiting === LIST_ID) {
-        const verdict = describeToolsList(msg.result.tools, opts.expectedTools);
+        const verdict = describeToolsList(reply.result.tools, opts.expectedTools);
         return { ok: verdict.ok, output: `${hello.output}; ${verdict.output}` };
       }
       awaiting = LIST_ID;
-      await c.write(
-        encoder.encode(
-          `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`,
-        ),
-      );
-      const list = `${JSON.stringify({ jsonrpc: "2.0", method: "tools/list", id: LIST_ID })}\n`;
-      for (const chunk of splitBytesAt(
-        encoder.encode(list),
-        midCharacterOffsets(list, SPLIT_CHAR),
-      )) {
-        await c.write(chunk);
-        await Bun.sleep(gapMs);
-      }
+      await writeToolsList(c.write, gapMs);
     }
     return {
       ok: false,
