@@ -83,14 +83,19 @@ export function formatterUnavailableReasonFor(err: unknown): string {
  * Load Biome if it is installed. Idempotent, and never throws for a missing
  * dependency — @biomejs/js-api is an optionalDependency, so a consumer running
  * `bunx create-nimbus-connector` may not have it.
+ *
+ * `load` is the dynamic import, injectable only so a test can reach the failure arm in-process.
+ * Callers pass nothing.
  */
-export async function initFormatter(): Promise<void> {
+export async function initFormatter(
+  load: () => Promise<unknown> = () => import(JS_API),
+): Promise<void> {
   if (initialised) return;
   initialised = true;
 
   let BiomeCtor: new () => BiomeLike;
   try {
-    ({ Biome: BiomeCtor } = (await import(JS_API)) as {
+    ({ Biome: BiomeCtor } = (await load()) as {
       Biome: new () => BiomeLike;
     });
   } catch (err) {

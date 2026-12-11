@@ -62,12 +62,19 @@ export function parserUnavailableReasonFor(err: unknown): string {
   );
 }
 
-/** Load the parser if present. Idempotent, and never throws — callers check parserAvailable(). */
-export async function initParser(): Promise<void> {
+/**
+ * Load the parser if present. Idempotent, and never throws — callers check parserAvailable().
+ *
+ * `load` is the dynamic import, injectable only so a test can reach the failure arm in-process
+ * (the parser cannot be made unresolvable in a repo that depends on it). Callers pass nothing.
+ */
+export async function initParser(
+  load: () => Promise<unknown> = () => import(PARSER),
+): Promise<void> {
   if (initialised) return;
   initialised = true;
   try {
-    ({ parse } = (await import(PARSER)) as { parse: ParseFn });
+    ({ parse } = (await load()) as { parse: ParseFn });
     unavailableReason = undefined;
   } catch (err) {
     parse = undefined;
