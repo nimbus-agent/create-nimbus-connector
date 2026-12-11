@@ -1442,14 +1442,29 @@ const PLAIN_CLI_WORD = /^[A-Za-z0-9_.][A-Za-z0-9_.-]*$/;
  * a number (whose string form `-1` is a flag to most CLIs).
  */
 function checkCliArg(name: string, arg: z.infer<typeof ArgSchema>, add: AddQueryIssue): void {
-  // A default is substituted after the schema has run, so the guard never sees it: it is held
-  // here to what the guard and the bounds would have demanded of a caller's value.
-  //
-  // A plain string's guard is a nimbus-mcp-servers schema whose rules differ by CLI (`file://` for
-  // aws, a leading `@` for az, control characters for all), and they live there. So a string
-  // default is held to a plain-word alphabet every guard accepts by construction — letters,
-  // digits, `.`, `_` and a `-` that does not lead — and to its own length bounds. An enum default
-  // is already one of `values`, each checked below.
+  checkCliStringDefault(name, arg, add);
+  checkCliNumberDefault(name, arg, add);
+  checkCliEnumValues(name, arg, add);
+  checkCliNumberMin(name, arg, add);
+}
+
+/**
+ * A string default reaches the command without the guard seeing it.
+ *
+ * A default is substituted after the schema has run, so the guard never sees it: it is held
+ * here to what the guard and the bounds would have demanded of a caller's value.
+ *
+ * A plain string's guard is a nimbus-mcp-servers schema whose rules differ by CLI (`file://` for
+ * aws, a leading `@` for az, control characters for all), and they live there. So a string
+ * default is held to a plain-word alphabet every guard accepts by construction — letters,
+ * digits, `.`, `_` and a `-` that does not lead — and to its own length bounds. An enum default
+ * is already one of `values`, each checked by `checkCliEnumValues`.
+ */
+function checkCliStringDefault(
+  name: string,
+  arg: z.infer<typeof ArgSchema>,
+  add: AddQueryIssue,
+): void {
   if (typeof arg.default === "string" && arg.values === undefined) {
     const d = arg.default;
     const outOfBounds =
@@ -1465,6 +1480,14 @@ function checkCliArg(name: string, arg: z.infer<typeof ArgSchema>, add: AddQuery
       });
     }
   }
+}
+
+/** A number default is held to `min`, `max` and `int`, and may not begin with `-`. */
+function checkCliNumberDefault(
+  name: string,
+  arg: z.infer<typeof ArgSchema>,
+  add: AddQueryIssue,
+): void {
   if (typeof arg.default === "number") {
     const d = arg.default;
     const outOfBounds =
@@ -1480,6 +1503,14 @@ function checkCliArg(name: string, arg: z.infer<typeof ArgSchema>, add: AddQuery
       });
     }
   }
+}
+
+/** An enum member that begins with `-` would be read as an option. */
+function checkCliEnumValues(
+  name: string,
+  arg: z.infer<typeof ArgSchema>,
+  add: AddQueryIssue,
+): void {
   for (const v of arg.values ?? []) {
     if (v.startsWith("-")) {
       add({
@@ -1490,6 +1521,10 @@ function checkCliArg(name: string, arg: z.infer<typeof ArgSchema>, add: AddQuery
       });
     }
   }
+}
+
+/** A number arg needs a `min` of 0 or more, so its string form never begins with `-`. */
+function checkCliNumberMin(name: string, arg: z.infer<typeof ArgSchema>, add: AddQueryIssue): void {
   if (arg.type === "number" && (arg.min === undefined || arg.min < 0)) {
     add({
       path: ["args", name, "min"],
