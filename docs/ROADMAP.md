@@ -214,7 +214,7 @@ them on one row.
       `storybook`) and `server.ts` imports it in 15 of them; the generator assumes one source
       file. Carrying the file and being *blocked by* it are different questions, and the answer
       is now the sharper of the two: the ones that are pure shims report as
-      `frame:tools-in-second-file` under `bun run reach --verbose`, rather than as an
+      `frame:tools-in-second-file` under the since-retired `bun run reach --verbose`, rather than as an
       `import-from:./tools.ts` statement blocker plus a per-connector `call:register<X>Tools`
       one. **How many is in [The measured ceiling](#the-measured-ceiling)**, with its date and
       corpus tree, rather than restated here where it would go stale unmarked. The label does
@@ -411,8 +411,8 @@ still carries it and this stage does not.
       vocabulary.
 - [x] **`--from-connector`**, deriving a starting spec from an existing connector directory, to
       make regeneration coverage measurable in bulk rather than one hand-written fixture at a
-      time. Shipped, with `--partial` for a draft from a module that blocks; `bun run reach` is
-      the bulk half, running the same deriver over a whole checkout. See
+      time. Shipped, with `--partial` for a draft from a module that blocks; the since-retired
+      `bun run reach` was the bulk half, running the same deriver over a whole checkout. See
       [Known limitations](#known-limitations) for what its report does and does not carry.
 - [x] **Better validation errors**, pointing at the JSON path rather than naming the field. Every
       `parseSpec` issue now renders as `tools[0].args.limit.max: <why> (received "ten")` — the whole
@@ -992,7 +992,7 @@ alone.
   entry here exists to make visible.
 - **Multi-file connectors.** The generator emits one source file; some connectors split their
   tools into `src/tools.ts`. **Open Stage E work**, and the larger of the two: the
-  [Stage E bullet](#stage-e--the-corpus-tail-) carries the count, why `bun run reach` labels these
+  [Stage E bullet](#stage-e--the-corpus-tail-) carries the count, why the since-retired `bun run reach` labelled these
   `frame:tools-in-second-file` rather than as import blockers, and which stage of the deriver
   applies the label. Closing it is a spec-language gap *and* an emitter change, since the emitter
   cannot today write the file a recognizer would be reading.
@@ -1072,7 +1072,7 @@ alone.
   That is the measured result, not a prediction: all 27 connectors on these axes are `blocked`
   today, on statement-level blockers the frame used to hide. **Not one reaches `emits`** — and no
   connector in the corpus carries that tier as its verdict, since the only six that derive and
-  emit all go on to `server-identical`. (`bun run reach` prints the tiers cumulatively, so
+  emit all go on to `server-identical`. (the since-retired `bun run reach` printed the tiers cumulatively, so
   "spec derived + emits 6/94" beside "server.ts identical 6/94" is that same fact, not a
   separate six.) The frame widening reveals rather than clears, which is what it was for.
   The `emits` ceiling stated here is what these axes would impose *if* everything behind them
