@@ -250,8 +250,8 @@ deriver gets on each real connector, against `fixtures/reach-baseline.json`) and
 `packages/mcp-connectors` tree, which no longer exists, and a byte match with it said nothing about
 whether a connector survives where it now lives. The cost is real and worth stating: **nothing in
 this repository now tells you how far the deriver gets on a live nimbus-mcp-servers connector.**
-`--from-connector` is measured by hand: against nimbus-mcp-servers at `24ae1f0` on 2026-12-08,
-**0 of 100** live connectors derive without a blocker ([ROADMAP § Known limitations](./ROADMAP.md#known-limitations)
+`--from-connector` is measured by hand: against nimbus-mcp-servers at `24ae1f0` on 2026-12-11,
+**1 of 100** live connectors derives without a blocker ([ROADMAP § Known limitations](./ROADMAP.md#known-limitations)
 has what stops them). That is a one-off measurement, not a gate.
 
 ### The target's `audit:tool-names` skips shapes silently

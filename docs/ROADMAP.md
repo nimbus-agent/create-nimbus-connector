@@ -483,7 +483,7 @@ as `connectors/<id>/`. The generator's default target followed.
       deleted `packages/mcp-connectors/shared/mcp-tool-kit.ts`.
 - [x] **`--from-connector` reads `server.ts` and `tools.ts` and the write-safety fields.** Its bar is
       this generator's own output; a live connector written in forms the generator never emits gets
-      a blocker report: **0 of 100** live connectors derive without one —
+      a blocker report: **1 of 100** live connectors derives without one —
       [Known limitations](#known-limitations) has the dated measurement and what stops them.
 - [x] **Validation.** `validate` refuses an env accessor nothing calls, and an import is emitted as
       `import type` when every imported name is a type.
@@ -606,7 +606,7 @@ say so.
 > pre-move `packages/mcp-connectors` tree and is retired ([Stage H](#stage-h--re-target-nimbus-mcp-servers-x)).
 > They describe the corpus as it stood on 2026-08-14, not nimbus-mcp-servers, and no tool in this
 > repository reports how far the deriver gets on a live connector today (it was measured once by hand:
-> 0 of 100 derive without a blocker, at `24ae1f0` on 2026-12-08 — see [Known limitations](#known-limitations)).
+> 1 of 100 derives without a blocker, at `24ae1f0` on 2026-12-11 — see [Known limitations](#known-limitations)).
 
 **Re-measured 2026-08-14 against the pre-move `packages/mcp-connectors` tree `23c90b92` (Nimbus
 commit `a8f76942`).** This is the one place in this repository where the corpus *regeneration* counts
@@ -1202,7 +1202,20 @@ per-shape matrix and the probes behind these.
   inside its accessor; see `docs/SPEC-RULES.md`'s *The servers target's fetch helpers*), and
   `envAuthHeaders` inline in the client's config, not yet the base-URL readers (`requiredBaseUrl`
   strips every trailing slash and refuses credentials in the URL, a behaviour change rather than a
-  spelling); the counts above have not been re-measured since.
+  spelling).
+
+  **Re-measured 2026-12-11, same tree `24ae1f0`, generator 0.20.1: 1 of 100 derives without a
+  blocker** — `newrelic`, whose one env-json-api import (`createJsonGetter`, `envAuthHeaders`) is now names the
+  generator writes. Since the
+  tree did not move, every change below is the generator's. By first blocker: `shared/env-json-api.ts`
+  20 (from 36), a register-function signature 10, `shared/mcp-search-tool.ts` 9 (surfaced from
+  behind env-json-api), a missing `tools.ts` 9, a consent import 9, the bootstrap 7,
+  `shared/cli-json-kit.ts` 7, a missing `<ID>_TOOL_NAMES` 5, and a tail of one to three each. Of
+  the 20 still stopped at env-json-api, 10 import a base-URL reader (`requiredBaseUrl` 8,
+  `optionalBaseUrl` 2), the behaviour change named above. **What it does not support:** choosing a
+  Stage E feature by these counts. A first blocker hides the rest — 54 of the 99 report three or
+  more distinct blocker labels — so clearing any one bucket moves connectors to their next blocker,
+  not to deriving.
 
   **Two bootstrap forms are read as case 2**, the divergence recorded here as the rule requires: a
   block-bodied read-only callback holding only the register call, `(reg) => { registerX(reg); }`,
