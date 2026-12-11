@@ -427,7 +427,7 @@ still carries it and this stage does not.
 
 **Scoped, and only its preconditions have moved.** Its preconditions are recorded and checked
 rather than guessed at, and one of them turned out to be materially smaller than this document
-used to claim. Precondition 1 is met for the standalone target and 4 is built but unreleased (both
+used to claim. Preconditions 1 (for the standalone target) and 4 are met (both
 below); the stage itself — retiring the other scaffolder — has not started, so the marker stays
 `[ ]`. It is not `[~]`: by the test [Stage F](#stage-f--authoring-experience-x) states, `[~]` is
 for work genuinely half-done, and preconditions are not half of the stage. Nor is it
@@ -445,18 +445,15 @@ has both checks and what they mean for the emitter.
 **Precondition 1 is met for the standalone target.** A spec may declare `contractVersions`, and a
 declaring `--standalone` package handshakes before it serves MCP; `standalone-acceptance` plays the
 gateway's side against the `zzhandshake` fixture. The servers target does not emit the handshake
-(see [Known limitations](#known-limitations)). **Precondition 4 is built, not met:** RFC-0024 closes
-it on the SDK side, but is not yet merged or released, so the manifest check it enables is a named
-`SKIP` under `--registry` until it ships. The marker stays `[ ]`: preconditions 2 and 3 are
-unchanged, 4 waits on that release, and the stage is the retirement of the other scaffolder, which
-none of this does.
+(see [Known limitations](#known-limitations)). **Precondition 4 is met (2026-12-11):** RFC-0024
+closes it on the SDK side and shipped in `@nimbus-dev/sdk` 3.1.0, so `standalone-acceptance
+--registry`, which installs 3.1.0 or later, runs every generated manifest through the published
+`validateManifest` (an installed SDK older than 3.1.0 would report that check as a named `SKIP`). The marker
+stays `[ ]`: preconditions 2 and 3 are unchanged, and the stage is the retirement of the other
+scaffolder, which none of this does.
 
-- [ ] **Point `--registry` at the first SDK release carrying RFC-0024.** Once it is published, set
-  `RFC0024_FIRST_RELEASE` in `scripts/_lib/handshake-peer.ts` and update the test in
-  `test/scripts/handshake-peer.test.ts` that pins it `undefined`. Until then
-  `standalone-acceptance --registry` reports `validateManifest` as `SKIP`, so the daily cron run is
-  never fully verified — precondition 4 is met only when that check runs against the published
-  artifact.
+- [x] **Point `--registry` at the first SDK release carrying RFC-0024.** `RFC0024_FIRST_RELEASE`
+  in `scripts/_lib/handshake-peer.ts` is `3.1.0`, pinned by `test/scripts/handshake-peer.test.ts`.
 
 **[CONSOLIDATION.md](./CONSOLIDATION.md) is the stage**: the four preconditions, what each one
 blocks, what each would cost, and — since every one of them rests on another repository's state
