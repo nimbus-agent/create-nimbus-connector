@@ -81,10 +81,11 @@ Standalone generation makes a connector that runs anywhere with no Nimbus checko
 its helpers from the published SDK. The direction of travel is that an external author's
 experience is the *default* one rather than the second target.
 
-### 5. One scaffolder for the org
+### 5. One scaffolder per job
 
-Today two tools scaffold Nimbus connectors. This one converges with and replaces the other —
-see [Consolidation](#consolidation).
+Two tools scaffold Nimbus connectors, and each has a job the other does not do: this one
+generates TypeScript connectors from a spec, the SDK's templates a blank TypeScript or Python
+project behind `npm create`. Neither replaces the other — see [Consolidation](#consolidation).
 
 ---
 
@@ -95,16 +96,22 @@ The org currently ships two connector scaffolders: this one, and
 in the SDK repository, which templates a greenfield TypeScript or Python project from fixed
 templates rather than emitting source from a spec.
 
-**The intent is that this repository becomes the single scaffolder** and
-`@nimbus-dev/create-connector` is eventually retired. Two tools with near-identical names is a
-choice users should not have to make.
+**Decided 2026-12-11: both ship, divided by job, and neither is retired.** The intent used to be
+that this repository becomes the single scaffolder and `@nimbus-dev/create-connector` is retired.
+That was gated on four preconditions, and two of them settled against it. Python (precondition 2)
+is something this generator would do worse than the SDK's template, with no corpus to verify it
+against and no formatter to hold it to. `npm create @nimbus-dev/connector` (precondition 3) is the
+SDK's published Node entry point, and this tool is Bun-only. So the endpoint is a division of
+labour rather than a retirement:
 
-That is a destination, and it has a price: **four preconditions**, only one of which is a
-checkbox on this side. One is an emitter change this repository could make, one is a thing this
-repository has decided not to do, one belongs to the SDK repository, and one is owned by
-neither. What each is, what it costs, what it blocks and — since each rests on another
-repository's state — the commit and date it was last checked against are in
-**[CONSOLIDATION.md](./CONSOLIDATION.md)**, which also carries the side-by-side comparison of
+- **This tool is the org's TypeScript connector generator** — spec-driven, for nimbus-mcp-servers
+  and for standalone packages, including the contract-version handshake.
+- **`@nimbus-dev/create-connector` keeps `npm create` and Python** — a blank project from fixed
+  templates, unchanged.
+- **Each points at the other**, so an author can tell which one they want.
+
+**[CONSOLIDATION.md](./CONSOLIDATION.md)** keeps the four preconditions as the record of how this
+was decided, with the commit and date each was checked against, and the side-by-side comparison of
 the two tools.
 
 **A third tool overlaps (noted 2026-11-12; no decision).** The gateway's CLI has its own
@@ -114,9 +121,7 @@ own `--from-openapi` does for a first-party-style connector. It is not one of th
 the consolidation above is about, and nothing here decides what happens to it. It is recorded
 so that "two scaffolders" in this section is not read as the whole count.
 
-Until they are met, both tools ship and the READMEs cross-link so an author can tell which one
-they want. **Nothing here is a deprecation announcement**; it is a stated direction with its
-conditions attached.
+**Nothing here is a deprecation.** Neither tool's published entry point changes.
 
 ---
 
@@ -423,41 +428,32 @@ still carries it and this stage does not.
       rejects. Closed with that limit stated rather than left open, because nothing on this side
       closes it — see [Known limitations](#known-limitations).
 
-### Stage G — consolidation `[ ]`
+### Stage G — consolidation `[x]`
 
-**Scoped, and only its preconditions have moved.** Its preconditions are recorded and checked
-rather than guessed at, and one of them turned out to be materially smaller than this document
-used to claim. Preconditions 1 (for the standalone target) and 4 are met (both
-below); the stage itself — retiring the other scaffolder — has not started, so the marker stays
-`[ ]`. It is not `[~]`: by the test [Stage F](#stage-f--authoring-experience-x) states, `[~]` is
-for work genuinely half-done, and preconditions are not half of the stage. Nor is it
-`[x]`-with-a-limit — that form is for a gap no further work *here* closes, and the largest of
-these four is a change to this repository's own emitter.
+**Closed 2026-12-11 by deciding its endpoint, not by retiring the other scaffolder.** The stage was
+"retire `@nimbus-dev/create-connector`", gated on four preconditions. Two are met and two settled
+the question the other way, so the endpoint is now the division of labour in
+[Consolidation](#consolidation): this tool generates TypeScript connectors, the SDK's scaffolder
+keeps `npm create` and Python, and each links to the other (both directions since nimbus-sdk #134).
 
-**No longer blocked on the gateway (2026-12-09).** On 2026-12-08 the handshake precondition could
-not be built safely, because the gateway did not perform the handshake and a connector waiting for
-one would hang under it. Since Nimbus `ed77e875f` (#2351) the gateway handshakes with an extension
-whose manifest declares `contractVersions`, and with no other. So the prologue is buildable, but
-only behind that manifest field, and only for gateways from that commit on.
-[CONSOLIDATION.md § 1](./CONSOLIDATION.md#1-the-handshake--smaller-than-this-repository-used-to-say)
-has both checks and what they mean for the emitter.
+- **Precondition 1, the handshake — met.** A spec may declare `contractVersions`, and a declaring
+  `--standalone` package handshakes before it serves MCP; `standalone-acceptance` plays the
+  gateway's side against the `zzhandshake` fixture. The servers target needs no handshake, because
+  the gateway never performs one with a bundled connector (see
+  [Known limitations](#known-limitations)). It became buildable when the gateway began handshaking
+  with a declaring extension, Nimbus `ed77e875f` (#2351); before that a waiting connector would
+  have hung.
+- **Precondition 4, the `permissions` shape — met.** RFC-0024 shipped in `@nimbus-dev/sdk` 3.1.0,
+  and `standalone-acceptance --registry` runs every generated manifest through the published
+  `validateManifest`. `RFC0024_FIRST_RELEASE` in `scripts/_lib/handshake-peer.ts` is `3.1.0`.
+- **Precondition 2, Python — settled: stays with the SDK.** This generator would emit Python with
+  no corpus to check it against and no formatter to hold it to; the SDK's template does it better.
+- **Precondition 3, `npm create` — settled: stays with the SDK.** The entry point is the SDK's
+  published Node package; this tool is Bun-only, and a shim would make `npm create` require Bun.
 
-**Precondition 1 is met.** A spec may declare `contractVersions`, and a declaring `--standalone`
-package handshakes before it serves MCP; `standalone-acceptance` plays the gateway's side against
-the `zzhandshake` fixture. The servers target needs no handshake, because the gateway never
-performs one with a bundled connector (see [Known limitations](#known-limitations)). **Precondition 4 is met (2026-12-11):** RFC-0024
-closes it on the SDK side and shipped in `@nimbus-dev/sdk` 3.1.0, so `standalone-acceptance
---registry`, which installs 3.1.0 or later, runs every generated manifest through the published
-`validateManifest` (an installed SDK older than 3.1.0 would report that check as a named `SKIP`). The marker
-stays `[ ]`: preconditions 2 and 3 are unchanged, and the stage is the retirement of the other
-scaffolder, which none of this does.
-
-- [x] **Point `--registry` at the first SDK release carrying RFC-0024.** `RFC0024_FIRST_RELEASE`
-  in `scripts/_lib/handshake-peer.ts` is `3.1.0`, pinned by `test/scripts/handshake-peer.test.ts`.
-
-**[CONSOLIDATION.md](./CONSOLIDATION.md) is the stage**: the four preconditions, what each one
-blocks, what each would cost, and — since every one of them rests on another repository's state
-— the commit and date each was checked against.
+`[x]` rather than `[x]`-with-a-limit: nothing is left open here. Retiring the SDK's scaffolder is
+no longer a goal, so its absence is not a gap. [CONSOLIDATION.md](./CONSOLIDATION.md) has each
+precondition in full, with the commit and date it was checked against.
 
 ### Stage H — re-target nimbus-mcp-servers `[x]`
 

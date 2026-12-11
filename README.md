@@ -37,7 +37,7 @@ The org ships two, and they do different jobs:
 - **`create-nimbus-connector` (this one)** — you describe a connector as a JSON spec and get a package in the shape the hand-written Nimbus connectors share, formatted by the same Biome. Reach for it when you are wrapping a REST API and want output in the shape nimbus-mcp-servers uses. It is held to the target's own checks, not to byte-identity with any real connector.
 - **[`@nimbus-dev/create-connector`](https://github.com/nimbus-agent/nimbus-sdk/tree/main/tools/create-connector)** — templates a greenfield TypeScript **or Python** project that performs the SDK's contract-version handshake on stdio before serving MCP through the same `McpServer` and `StdioServerTransport` this generator emits. Reach for it when you want a blank project to write by hand, or when you need Python.
 
-The intent is to converge these into one tool. [CONSOLIDATION.md](./docs/CONSOLIDATION.md) is what has to be true first — four preconditions, only one of which is a checkbox on this side — and because each of them describes another repository's state, each carries the commit and the date it was checked against.
+Both ship, each for its own job; neither is being retired. [CONSOLIDATION.md](./docs/CONSOLIDATION.md) records how that was decided — the four preconditions converging them was gated on, each with the commit and the date it was checked against.
 
 ## The two targets
 
