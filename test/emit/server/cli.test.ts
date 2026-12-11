@@ -67,8 +67,11 @@ function envWiringOf(tools: string): { runnerEnv: string | undefined; writeEnvs:
   const calls = [...nodesOf(ast.program)].filter((n) => n.type === "CallExpression");
   const src = (n: Node): string => tools.slice(n.start, n.end);
   const runners = calls.filter((c) => calleeName(c) === "createCliJsonRunner");
-  if (runners.length !== 1) throw new Error(`expected one runner, found ${runners.length}`);
-  const options = (runners[0]?.["arguments"] as unknown[])[0];
+  const [runner, ...extra] = runners;
+  if (runner === undefined || extra.length > 0) {
+    throw new Error(`expected one runner, found ${runners.length}`);
+  }
+  const options = (runner["arguments"] as unknown[])[0];
   if (!isNode(options) || options.type !== "ObjectExpression") throw new Error("runner options");
   const envProp = (options["properties"] as unknown[]).find(
     (p): p is Node => isNode(p) && isNode(p["key"]) && p["key"]["name"] === "env",
