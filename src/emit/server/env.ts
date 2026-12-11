@@ -120,7 +120,7 @@ export function tsString(value: string | undefined): string {
   // `JSON.stringify(undefined)` is `undefined`, which a template prints as `undefined`; kept as is.
   return (JSON.stringify(value) ?? "undefined").replaceAll(
     UNSAFE_IN_SOURCE,
-    (c) => `\\u${(c.codePointAt(0) ?? 0).toString(16).padStart(4, "0")}`,
+    (c) => String.raw`\u${(c.codePointAt(0) ?? 0).toString(16).padStart(4, "0")}`,
   );
 }
 

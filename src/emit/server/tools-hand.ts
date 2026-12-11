@@ -124,6 +124,25 @@ function readsUnhoistedArg(
   );
 }
 
+/**
+ * A guard's own query run: the shared client's search run, or the hand-written `new URL` const,
+ * its searchParams lines and the `path` binding the fallthrough's query branch writes.
+ */
+function renderGuardRun(
+  entries: readonly QueryParam[],
+  guardPath: string,
+  ctx: Parameters<typeof renderQueryLines>[1],
+  jsonApi: boolean,
+): string[] {
+  return jsonApi
+    ? renderSearchRun(entries, ctx, guardPath)
+    : [
+        `const u = new URL(${guardPath});`,
+        ...renderQueryLines(entries, ctx),
+        "const path = `${u}`;",
+      ];
+}
+
 function renderTool(
   spec: ConnectorSpec,
   tool: ConnectorSpec["tools"][number],
@@ -223,16 +242,9 @@ function renderTool(
   // writes the fallthrough query branch's own run — URL const, searchParams lines, the `path`
   // binding, or the shared client's search run — inside its block, so one reader serves both.
   // Unindented: each caller indents.
-  const guardRun = (entries: readonly QueryParam[], guardPath: string): string[] => {
-    const ctx = { param: PARAM, hoisted, args: tool.args };
-    return jsonApi
-      ? renderSearchRun(entries, ctx, guardPath)
-      : [
-          `const u = new URL(${guardPath});`,
-          ...renderQueryLines(entries, ctx),
-          "const path = `${u}`;",
-        ];
-  };
+  const guardCtx = { param: PARAM, hoisted, args: tool.args };
+  const guardRun = (entries: readonly QueryParam[], guardPath: string): string[] =>
+    renderGuardRun(entries, guardPath, guardCtx, jsonApi);
   const guardLines = guards.flatMap((g) => [
     `if (${PARAM}.${g.absent} === undefined) {`,
     ...(g.query === undefined
