@@ -176,3 +176,13 @@ export function changelogVerdict(markdown: string): { lines: string[]; exitCode:
     exitCode: 1,
   };
 }
+
+/**
+ * Prints the verdict a line at a time through `log` and returns the exit code the driver must exit
+ * with — the part of scripts/check-changelog.ts that is not reading the file or calling exit.
+ */
+export function printChangelogVerdict(markdown: string, log: (line: string) => void): 0 | 1 {
+  const { lines, exitCode } = changelogVerdict(markdown);
+  for (const line of lines) log(line);
+  return exitCode;
+}

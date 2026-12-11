@@ -22,8 +22,11 @@ import { formatAll } from "../../src/format.ts";
 import {
   compareSnapshot,
   emptySnapshotDirectoryMessage,
+  listSnapshotFixtures,
+  listWriteFixtures,
   loadSnapshot,
   noSnapshotDirectoryMessage,
+  SNAPSHOT_TARGETS,
   type SnapshotDiff,
 } from "../../src/golden/snapshots.ts";
 import { parseSpec } from "../../src/spec.ts";
@@ -118,4 +121,57 @@ export function snapshotSummary(diffs: readonly SnapshotDiff[]): string {
     removed += d.missing.length;
   }
   return `${diffs.length} snapshot tree(s): ${added} added, ${changed} changed, ${removed} removed.`;
+}
+
+/** The three formatter facts the run asks, injectable so a test can say "unavailable". */
+export type SnapshotFormatter = {
+  readonly init: () => Promise<void>;
+  readonly available: () => boolean;
+  readonly unavailableReason: () => string | undefined;
+};
+
+/**
+ * The whole of `bun run snapshot:update`, minus the real formatter and the real fixtures
+ * directory, which the driver passes in.
+ *
+ * Fixture by fixture, never Promise.all: each fixture's plan is on screen before that fixture is
+ * written, and a failed write stops the run before the next fixture's plan is printed or its tree
+ * touched. Refuses to run without the formatter, because snapshots are checked in byte-exact and
+ * unformatted output would get pinned as if it were the intended shape.
+ */
+export async function runSnapshotUpdate(
+  fixturesDir: string,
+  formatter: SnapshotFormatter,
+  log: (line: string) => void,
+): Promise<void> {
+  await formatter.init();
+  if (!formatter.available()) {
+    throw new Error(
+      "@biomejs/biome is required here — snapshots are checked in byte-exact, and " +
+        "unformatted output would get pinned as if it were the intended shape. " +
+        formatter.unavailableReason(),
+    );
+  }
+
+  const names = listWriteFixtures(fixturesDir);
+  if (names.length === 0) {
+    log(
+      "No write fixtures found (a write fixture is a spec with at least one non-read-effect " +
+        "tool). Nothing to update.",
+    );
+    return;
+  }
+
+  const diffs: SnapshotDiff[] = [];
+  for (const { target, dir } of SNAPSHOT_TARGETS) {
+    log(`fixtures/${dir}/ (${target} target):`);
+    for (const name of listSnapshotFixtures(fixturesDir, target)) {
+      const plan = planSnapshotUpdate(name, fixturesDir, join(fixturesDir, dir), target);
+      for (const line of plan.lines) log(line);
+      await applySnapshotUpdate(plan); // NOSONAR S9382: fail-fast — a failed write stops the run before the next fixture is touched
+      diffs.push(plan.diff);
+    }
+  }
+
+  log(`\n${snapshotSummary(diffs)}`);
 }
