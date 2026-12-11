@@ -442,10 +442,10 @@ only behind that manifest field, and only for gateways from that commit on.
 [CONSOLIDATION.md § 1](./CONSOLIDATION.md#1-the-handshake--smaller-than-this-repository-used-to-say)
 has both checks and what they mean for the emitter.
 
-**Precondition 1 is met for the standalone target.** A spec may declare `contractVersions`, and a
-declaring `--standalone` package handshakes before it serves MCP; `standalone-acceptance` plays the
-gateway's side against the `zzhandshake` fixture. The servers target does not emit the handshake
-(see [Known limitations](#known-limitations)). **Precondition 4 is met (2026-12-11):** RFC-0024
+**Precondition 1 is met.** A spec may declare `contractVersions`, and a declaring `--standalone`
+package handshakes before it serves MCP; `standalone-acceptance` plays the gateway's side against
+the `zzhandshake` fixture. The servers target needs no handshake, because the gateway never
+performs one with a bundled connector (see [Known limitations](#known-limitations)). **Precondition 4 is met (2026-12-11):** RFC-0024
 closes it on the SDK side and shipped in `@nimbus-dev/sdk` 3.1.0, so `standalone-acceptance
 --registry`, which installs 3.1.0 or later, runs every generated manifest through the published
 `validateManifest` (an installed SDK older than 3.1.0 would report that check as a named `SKIP`). The marker
@@ -581,12 +581,17 @@ say so.
 ### The contract-version handshake, and the servers target
 
 - **The servers target does not emit the handshake, and a spec that declares `contractVersions`
-  is refused there by name.** The servers bootstrap is `createConnectorServer` (or
-  `runReadOnlyMcpConnector`) in nimbus-mcp-servers' AGPL `shared/`. It constructs and connects the
-  transport itself, so a prologue cannot be placed in front of it from this MIT repository, and
-  copying it to do so is the vendoring `CLAUDE.md` forbids. Silently dropping the field would emit a
-  manifest that promises a handshake the connector never performs, so `generate()` throws and names
-  `--standalone`. Closing it is a change to `shared/`, not to this generator.
+  is refused there by name — permanently, not pending a change elsewhere.** Re-read 2026-12-11 at
+  Nimbus `e9f031d88`: the gateway handshakes only with what it spawns from a manifest — an installed
+  extension (`extensions/extension-runtime.ts`) or an eval package (`eval-spawn-spec.ts`). A
+  nimbus-mcp-servers connector is not one of those. It ships in `@nimbus-dev/connectors` and runs
+  in-process under the gateway's `__nimbus-connector` role from the fixed `BUNDLED_CONNECTORS`
+  registry (`connectors/run-bundled-connector.ts`), which performs no handshake. A servers connector
+  that waited for a hello would wait forever under the gateway, and there is nothing to negotiate:
+  it is built into the same gateway it would negotiate with. So a declaring spec is refused,
+  naming `--standalone`, rather than emitting a manifest that promises a handshake. Adding one to
+  `shared/` would not change this; only a gateway that spawned bundled connectors as extensions
+  would.
 - **A declaring connector's MCP input passes through the SDK's `NdjsonLineReader`**, so it inherits
   that reader's per-line size cap (`IPC_MAX_LINE_BYTES`), and it normalises CRLF to LF and drops
   blank lines. MCP's own stdio reader treats those the same way, so the difference is not observable
