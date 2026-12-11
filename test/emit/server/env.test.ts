@@ -1,5 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { objectKey, renderEnvAccessor, renderEnvAccessors } from "../../../src/emit/server/env.ts";
+import {
+  objectKey,
+  renderEnvAccessor,
+  renderEnvAccessors,
+  tsString,
+} from "../../../src/emit/server/env.ts";
 import { EnvSchema, parseSpec } from "../../../src/spec.ts";
 
 const env = (raw: unknown) => EnvSchema.parse(raw);
@@ -766,5 +771,21 @@ describe("objectKey", () => {
     expect(objectKey("Intercom-Version")).toBe('"Intercom-Version"');
     expect(objectKey("2fa")).toBe('"2fa"');
     expect(objectKey("display name")).toBe('"display name"');
+  });
+});
+
+describe("tsString", () => {
+  it("is JSON.stringify for an ordinary value", () => {
+    for (const v of ["https://api.example.com/v1", 'a "quoted" \\ value', "x-api-key", ""]) {
+      expect(tsString(v)).toBe(JSON.stringify(v));
+    }
+  });
+
+  it("escapes the characters that could close a surrounding context, to the same string", () => {
+    const v = "</script>\u2028\u2029<b>";
+    const out = tsString(v);
+    expect(out).not.toMatch(/[<>\u2028\u2029]/);
+    expect(out).toBe(String.raw`"\u003c/script\u003e\u2028\u2029\u003cb\u003e"`);
+    expect(JSON.parse(out)).toBe(v);
   });
 });

@@ -7,7 +7,7 @@ import {
   isEnvRefHeaderValue,
   usesJsonApiKit,
 } from "../../spec.ts";
-import { envKitImportNames, objectKey, renderAuthHeadersCall } from "./env.ts";
+import { envKitImportNames, objectKey, renderAuthHeadersCall, tsString } from "./env.ts";
 
 /** Replace ${env.X} with X() inside a base or header template. */
 function resolveEnvRefs(tpl: string): string {
@@ -36,7 +36,7 @@ export function renderBaseConst(spec: ConnectorSpec, consent = false): string | 
   if (baseConst === undefined) return undefined;
   const emitsHelper =
     renderReadHelper(spec, consent) !== undefined || renderWriteHelper(spec) !== undefined;
-  return emitsHelper ? `const ${baseConst} = ${JSON.stringify(base)};` : undefined;
+  return emitsHelper ? `const ${baseConst} = ${tsString(base)};` : undefined;
 }
 
 /**
@@ -74,7 +74,7 @@ function inlineHeadersObject(inlineHeaders: Readonly<Record<string, string>>): s
       // isEnvRefHeaderValue lives in src/spec.ts and is what FetchHelperSchema refuses a
       // MIXED value with — the same call, not a second copy of the pattern, so the branch
       // taken here and the value the schema admits cannot come apart.
-      const inner = isEnvRefHeaderValue(v) ? resolveEnvRefs(v).slice(2, -1) : JSON.stringify(v);
+      const inner = isEnvRefHeaderValue(v) ? resolveEnvRefs(v).slice(2, -1) : tsString(v);
       return `${key}: ${inner}`;
     })
     .join(", ");
@@ -109,7 +109,7 @@ function renderRestKitFetchHelper(spec: ConnectorSpec): string {
     fh.inlineHeaders === undefined
       ? ""
       : Object.entries(fh.inlineHeaders)
-          .map(([k, v]) => `      ${objectKey(k)}: ${JSON.stringify(v)},`)
+          .map(([k, v]) => `      ${objectKey(k)}: ${tsString(v)},`)
           .join("\n");
 
   return [
@@ -216,7 +216,7 @@ function jsonApiBase(spec: ConnectorSpec): string {
   if (baseConst !== undefined) return baseConst;
   const sole = /^\$\{env\.(\w+)\}$/.exec(base);
   if (sole?.[1] !== undefined) return sole[1];
-  if (!base.includes("${env.")) return JSON.stringify(base);
+  if (!base.includes("${env.")) return tsString(base);
   return `() => \`${resolveEnvRefs(base)}\``;
 }
 
@@ -228,16 +228,14 @@ function jsonApiConfig(spec: ConnectorSpec): string {
   // Or, for the one entry shape the shared module builds itself, `envAuthHeaders(...)` in place of
   // the accessor (`authHeadersEntry`).
   const inline = authHeadersEntry(spec, true);
-  const headers =
-    inline !== undefined
-      ? renderAuthHeadersCall(inline)
-      : fh.inlineHeaders === undefined
-        ? (fh.headers as string)
-        : `() => (${inlineHeadersObject(fh.inlineHeaders)})`;
+  let headers: string;
+  if (inline !== undefined) headers = renderAuthHeadersCall(inline);
+  else if (fh.inlineHeaders === undefined) headers = fh.headers as string;
+  else headers = `() => (${inlineHeadersObject(fh.inlineHeaders)})`;
   return [
     "{",
     `${property("base", jsonApiBase(spec))},`,
-    `label: ${JSON.stringify(spec.serviceLabel)},`,
+    `label: ${tsString(spec.serviceLabel)},`,
     `${property("headers", headers)},`,
     "}",
   ].join("\n");
@@ -262,7 +260,8 @@ export function renderJsonApiHelpers(spec: ConnectorSpec, consent: boolean): str
     ].join("\n");
   }
   const factory = read ? "createJsonGetter" : "createJsonSender";
-  return `const ${read ? local : `${local}Send`} = ${factory}(${jsonApiConfig(spec)});`;
+  const name = read ? local : `${local}Send`;
+  return `const ${name} = ${factory}(${jsonApiConfig(spec)});`;
 }
 
 /**

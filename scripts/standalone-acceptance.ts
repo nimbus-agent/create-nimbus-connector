@@ -92,6 +92,76 @@ const FIXTURES = [
 ] as const;
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 
+/**
+ * The install step. With a local SDK it rewrites the package's dependency and installs with
+ * `--force`; in `--registry` mode it installs exactly what the generator emitted, so a failure
+ * is a real consumer's failure. The one exception, and only one: the fixture declares a floor
+ * that is not published yet. Every later check needs node_modules, so without this a single
+ * unresolvable dependency reports as nine further failures that say nothing — which is exactly
+ * what Stage D's two search fixtures did while @nimbus-dev/sdk ^1.15.0 sat on an unmerged
+ * branch. One SKIP naming the version is the honest report, and main() below refuses to call
+ * the run green when it happens.
+ */
+function installChecks(
+  name: string,
+  outDir: string,
+  sdkPkg: string | undefined,
+  declaredSdkDep: string,
+): Check[] {
+  const pkgPath = join(outDir, "package.json");
+  if (sdkPkg !== undefined) {
+    writeFileSync(pkgPath, withLocalSdk(readFileSync(pkgPath, "utf8"), sdkPkg));
+
+    // --force so a rebuilt SDK at the same path and version is not served from bun's cache.
+    // The temp dir is fresh so node_modules is empty, but the cached *file:* package is not.
+    return [{ name: "bun install", ...run(["bun", "install", "--force"], outDir) }];
+  }
+  console.log(`  ${name}: installing @nimbus-dev/sdk ${declaredSdkDep} as emitted`);
+  const install = run(["bun", "install"], outDir);
+  if (!install.ok && isUnpublishedFloorFailure(install.output, declaredSdkDep)) {
+    return [
+      {
+        name: `bun install (@nimbus-dev/sdk ${declaredSdkDep})`,
+        ok: true,
+        skipped: true,
+        output:
+          `@nimbus-dev/sdk ${declaredSdkDep} is not on the registry yet, so this fixture's ` +
+          "checks cannot run in --registry mode. Nothing is verified about it here. " +
+          "Run the harness against a local SDK checkout to cover it before the release, " +
+          "and re-run this mode after the release lands — it needs no edit to re-enable.",
+      },
+    ];
+  }
+  return [{ name: "bun install", ...install }];
+}
+
+/**
+ * The manifest validator check, guarded: an unreadable installed version makes
+ * validatorCheckMode throw (deliberately, rather than skip), and that is this fixture's FAIL row,
+ * not main()'s crash. The later checks still run, since they do not depend on the manifest.
+ */
+function manifestCheck(
+  outDir: string,
+  sdkPkg: string | undefined,
+  validate: Parameters<typeof manifestValidatorCheck>[0]["validate"],
+): Check {
+  try {
+    return manifestValidatorCheck({
+      registry: sdkPkg === undefined,
+      installedVersion: installedSdkVersion(outDir),
+      firstRelease: RFC0024_FIRST_RELEASE,
+      validate,
+      manifestText: readFileSync(join(outDir, "nimbus.extension.json"), "utf8"),
+    });
+  } catch (error) {
+    return {
+      name: "validateManifest(nimbus.extension.json) returns []",
+      ok: false,
+      output: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
 /** Generate, install, build and drive one fixture. Its temp tree is removed either way. */
 async function runFixture(NAME: string, sdkPkg: string | undefined): Promise<Check[]> {
   // realpathSync normalises a Windows short (8.3) path such as C:\Users\ASAFG~1\... to its
@@ -117,40 +187,10 @@ async function runFixture(NAME: string, sdkPkg: string | undefined): Promise<Che
       "@nimbus-dev/sdk"
     ];
 
-    if (sdkPkg === undefined) {
-      // --registry: install exactly what the generator emitted. No rewrite, so a failure
-      // here is a real consumer's failure.
-      console.log(`  ${NAME}: installing @nimbus-dev/sdk ${declaredSdkDep} as emitted`);
-      const install = run(["bun", "install"], outDir);
-
-      // ...with one exception, and only one: the fixture declares a floor that is not
-      // published yet. Every later check in this function needs node_modules, so without
-      // this a single unresolvable dependency reports as nine further failures that say
-      // nothing — which is exactly what Stage D's two search fixtures did while
-      // @nimbus-dev/sdk ^1.15.0 sat on an unmerged branch. One SKIP naming the version is
-      // the honest report, and main() below refuses to call the run green when it happens.
-      if (!install.ok && isUnpublishedFloorFailure(install.output, declaredSdkDep)) {
-        return [
-          {
-            name: `bun install (@nimbus-dev/sdk ${declaredSdkDep})`,
-            ok: true,
-            skipped: true,
-            output:
-              `@nimbus-dev/sdk ${declaredSdkDep} is not on the registry yet, so this fixture's ` +
-              "checks cannot run in --registry mode. Nothing is verified about it here. " +
-              "Run the harness against a local SDK checkout to cover it before the release, " +
-              "and re-run this mode after the release lands — it needs no edit to re-enable.",
-          },
-        ];
-      }
-      checks.push({ name: "bun install", ...install });
-    } else {
-      writeFileSync(pkgPath, withLocalSdk(readFileSync(pkgPath, "utf8"), sdkPkg));
-
-      // --force so a rebuilt SDK at the same path and version is not served from bun's cache.
-      // The temp dir is fresh so node_modules is empty, but the cached *file:* package is not.
-      checks.push({ name: "bun install", ...run(["bun", "install", "--force"], outDir) });
-    }
+    const installed = installChecks(NAME, outDir, sdkPkg, declaredSdkDep);
+    checks.push(...installed);
+    // An unpublished floor ends this fixture's run with its one SKIP; see installChecks.
+    if (installed.some((c) => c.skipped === true)) return checks;
 
     // Prove the built kit actually landed. In local mode this catches a stale --force; in
     // registry mode it is the check that catches `dist` missing from the published tarball's
@@ -212,26 +252,7 @@ async function runFixture(NAME: string, sdkPkg: string | undefined): Promise<Che
       });
       return checks;
     }
-    // Guarded the same way: an unreadable installed version makes validatorCheckMode throw
-    // (deliberately, rather than skip), and that is this fixture's FAIL row, not main()'s crash.
-    // The later checks still run, since they do not depend on the manifest.
-    try {
-      checks.push(
-        manifestValidatorCheck({
-          registry: sdkPkg === undefined,
-          installedVersion: installedSdkVersion(outDir),
-          firstRelease: RFC0024_FIRST_RELEASE,
-          validate: sdk.validateManifest,
-          manifestText: readFileSync(join(outDir, "nimbus.extension.json"), "utf8"),
-        }),
-      );
-    } catch (error) {
-      checks.push({
-        name: "validateManifest(nimbus.extension.json) returns []",
-        ok: false,
-        output: error instanceof Error ? error.message : String(error),
-      });
-    }
+    checks.push(manifestCheck(outDir, sdkPkg, sdk.validateManifest));
 
     // A connector that declares contractVersions refuses a first line that is not a hello, so
     // the plain toolsListCheck conversation would be refused: it is held through the handshake.

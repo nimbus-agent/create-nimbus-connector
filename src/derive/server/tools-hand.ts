@@ -402,6 +402,36 @@ type FetchCall = {
 };
 
 /**
+ * The write helper's argument order. The shared sender takes the method first. A leading method
+ * name says which order the call is in — unless the path is one too (`path: "POST"` is a valid
+ * spec), when only the module's own helper form (`form`) can say. Inferring rather than imposing
+ * it otherwise is what lets the assembly name a call in the other helper's order
+ * (`fetch-helper:send-form-mismatch`).
+ */
+function inferSendForm(args: readonly AstNode[], form: SendForm | undefined): SendForm {
+  const isMethod = (node: AstNode | undefined) =>
+    node !== undefined && WRITE_METHODS.has(stringLit(node) ?? "");
+  if (isMethod(args[0]) && isMethod(args[1]) && form !== undefined) return form;
+  return isMethod(args[0]) ? "json-api" : "legacy";
+}
+
+/** The write helper call `<local>Send(...)`; `undefined` unless it has three arguments and a write method. */
+function sendCall(args: readonly AstNode[], form: SendForm | undefined): FetchCall | undefined {
+  if (args.length !== 3 || args[0] === undefined || args[1] === undefined) return undefined;
+  if (args[2] === undefined) return undefined;
+  const sendForm = inferSendForm(args, form);
+  const [pathNode, methodNode] = sendForm === "json-api" ? [args[1], args[0]] : [args[0], args[1]];
+  const method = stringLit(methodNode);
+  if (method === undefined || !WRITE_METHODS.has(method)) return undefined;
+  return {
+    path: pathNode,
+    method: method as "POST" | "PUT" | "PATCH" | "DELETE",
+    bodyNode: args[2],
+    sendForm,
+  };
+}
+
+/**
  * The read helper `<local>(path)` or the write helper `<local>Send(path, "METHOD", body)`, and
  * NOTHING else. Reading args[0] without checking the callee derived a POST tool as a GET read
  * tool — losing method, effect and therefore the manifest's hitlRequired — which is a wrong
@@ -416,31 +446,7 @@ function fetchCall(call: AstNode, helperLocal: string, form?: SendForm): FetchCa
   if (isIdent(callee, helperLocal)) {
     return args.length === 1 && args[0] !== undefined ? { path: args[0] } : undefined;
   }
-  if (isIdent(callee, `${helperLocal}Send`)) {
-    if (args.length !== 3 || args[0] === undefined || args[1] === undefined) return undefined;
-    if (args[2] === undefined) return undefined;
-    // The shared sender takes the method first. A leading method name says which order the call is
-    // in — unless the path is one too (`path: "POST"` is a valid spec), when only the module's own
-    // helper form (`form`) can say. Inferring rather than imposing it otherwise is what lets the
-    // assembly name a call in the other helper's order (`fetch-helper:send-form-mismatch`).
-    const isMethod = (node: AstNode) => WRITE_METHODS.has(stringLit(node) ?? "");
-    const sendForm: SendForm =
-      isMethod(args[0]) && isMethod(args[1]) && form !== undefined
-        ? form
-        : isMethod(args[0])
-          ? "json-api"
-          : "legacy";
-    const [pathNode, methodNode] =
-      sendForm === "json-api" ? [args[1], args[0]] : [args[0], args[1]];
-    const method = stringLit(methodNode);
-    if (method === undefined || !WRITE_METHODS.has(method)) return undefined;
-    return {
-      path: pathNode,
-      method: method as "POST" | "PUT" | "PATCH" | "DELETE",
-      bodyNode: args[2],
-      sendForm,
-    };
-  }
+  if (isIdent(callee, `${helperLocal}Send`)) return sendCall(args, form);
   return undefined;
 }
 

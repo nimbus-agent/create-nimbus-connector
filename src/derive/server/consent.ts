@@ -565,18 +565,29 @@ export function recognizeWriteConfig(
   };
   if (preStateProp === undefined) return { fields, args: scope.args };
 
+  return withPreState(fields, preStateProp, reader, scope.args, reads);
+}
+
+/** A non-recoverable write's `capturePreState` entry, read through the connector's reader kind. */
+function withPreState(
+  fields: WriteFields,
+  preStateProp: { key: string; value: AstNode },
+  reader: PreStateReader,
+  scopeArgs: Record<string, ArgFields>,
+  reads: ReturnType<typeof handlerReads>,
+): RecognizedWriteConfig | undefined {
   if (preStateProp.key !== "capturePreState") return undefined;
   if (reader.kind === "cli") {
     // No runner means the module declares none, and a before-state read cannot have been written.
     if (reader.runner === undefined) return undefined;
-    const read = cliPreState(preStateProp.value, reader.runner, scope.args, reads);
+    const read = cliPreState(preStateProp.value, reader.runner, scopeArgs, reads);
     if (read === undefined) return undefined;
     return { fields: { ...fields, preState: { command: read.command } }, args: read.args };
   }
   const path =
     reader.kind === "helper"
-      ? helperPreState(preStateProp.value, reader.local, scope.args, reads)
-      : restPreState(preStateProp.value, reader, scope.args, reads);
+      ? helperPreState(preStateProp.value, reader.local, scopeArgs, reads)
+      : restPreState(preStateProp.value, reader, scopeArgs, reads);
   if (!path?.path.startsWith("/")) return undefined;
   return {
     fields: { ...fields, preState: { path: path.path } },

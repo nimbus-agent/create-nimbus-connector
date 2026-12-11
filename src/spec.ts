@@ -1236,32 +1236,35 @@ const NON_CLI_TOOL_FIELDS = ["path", "query", "pathWhen", "body", "rows", "filte
  * The rules a `cli` tool is held to that a REST tool is not, and the converse: `command` and
  * `flags` belong to `cli` alone.
  */
-function checkCliTool(
-  t: {
-    name: string;
-    impl: string;
-    method: string;
-    command?: string[];
-    flags?: QueryParam[];
-    preState?: { path?: string; command?: string[] };
-    scopeTarget?: { kind: string; arg: string };
-    args: Readonly<Record<string, z.infer<typeof ArgSchema>>>;
-  } & Partial<Record<(typeof NON_CLI_TOOL_FIELDS)[number], unknown>>,
-  add: AddQueryIssue,
-): void {
+type CliCheckedTool = {
+  name: string;
+  impl: string;
+  method: string;
+  command?: string[];
+  flags?: QueryParam[];
+  preState?: { path?: string; command?: string[] };
+  scopeTarget?: { kind: string; arg: string };
+  args: Readonly<Record<string, z.infer<typeof ArgSchema>>>;
+} & Partial<Record<(typeof NON_CLI_TOOL_FIELDS)[number], unknown>>;
+
+/** What a tool that is NOT `cli` may not carry: the fields that belong to `cli` alone. */
+function checkNonCliTool(t: CliCheckedTool, add: AddQueryIssue): void {
+  for (const field of ["command", "flags"] as const) {
+    if (t[field] !== undefined) {
+      add({ path: [field], message: `"${field}" is only valid on a tool with "impl": "cli"` });
+    }
+  }
+  if (t.preState?.command !== undefined) {
+    add({
+      path: ["preState", "command"],
+      message: '"preState.command" is only valid on a "cli" tool — this tool reads through "path"',
+    });
+  }
+}
+
+function checkCliTool(t: CliCheckedTool, add: AddQueryIssue): void {
   if (t.impl !== "cli") {
-    for (const field of ["command", "flags"] as const) {
-      if (t[field] !== undefined) {
-        add({ path: [field], message: `"${field}" is only valid on a tool with "impl": "cli"` });
-      }
-    }
-    if (t.preState?.command !== undefined) {
-      add({
-        path: ["preState", "command"],
-        message:
-          '"preState.command" is only valid on a "cli" tool — this tool reads through "path"',
-      });
-    }
+    checkNonCliTool(t, add);
     return;
   }
   for (const field of NON_CLI_TOOL_FIELDS) {
@@ -1284,19 +1287,20 @@ function checkCliTool(
   } else {
     checkCommand(t.command, t.args, ["command"], add);
   }
-  if (t.preState?.path !== undefined) {
-    add({
-      path: ["preState", "path"],
-      message: 'a "cli" tool reads its before-state with "preState.command", not "path"',
-    });
-  } else if (t.preState?.command !== undefined) {
-    checkCommand(t.preState.command, t.args, ["preState", "command"], add);
-  }
+  checkCliPreState(t, add);
   for (const [name, arg] of Object.entries(t.args)) checkCliArg(name, arg, add);
   if (t.scopeTarget !== undefined) checkCliScope(t, t.scopeTarget.arg, add);
-  if (t.flags === undefined) return;
-  checkQueryEntries(t.flags, t.args, ["flags"], add, undefined, "flags");
-  for (const [i, f] of t.flags.entries()) {
+  if (t.flags !== undefined) checkCliFlags(t.flags, t.args, add);
+}
+
+/** Every flag must be an option, and no mapped value may read as one either. */
+function checkCliFlags(
+  flags: QueryParam[],
+  args: CliCheckedTool["args"],
+  add: AddQueryIssue,
+): void {
+  checkQueryEntries(flags, args, ["flags"], add, undefined, "flags");
+  for (const [i, f] of flags.entries()) {
     if (!f.name.startsWith("-")) {
       add({
         path: ["flags", i, "name"],
@@ -1314,6 +1318,18 @@ function checkCliTool(
         });
       }
     }
+  }
+}
+
+/** A `cli` tool's before-state is a command, never a path. */
+function checkCliPreState(t: CliCheckedTool, add: AddQueryIssue): void {
+  if (t.preState?.path !== undefined) {
+    add({
+      path: ["preState", "path"],
+      message: 'a "cli" tool reads its before-state with "preState.command", not "path"',
+    });
+  } else if (t.preState?.command !== undefined) {
+    checkCommand(t.preState.command, t.args, ["preState", "command"], add);
   }
 }
 
@@ -1372,39 +1388,47 @@ function checkCommand(
   at: readonly (string | number)[],
   add: AddQueryIssue,
 ): void {
-  for (const [i, element] of command.entries()) {
-    const ref = cliArgRef(element);
-    if (ref === undefined) {
-      if (element.includes("${")) {
-        add({
-          path: [...at, i],
-          message:
-            `command element ${JSON.stringify(element)} opens an interpolation that is not a ` +
-            "whole element — an arg is passed as its own argv word, `${arg.X}` and nothing else",
-        });
-      }
-      continue;
-    }
-    const arg = Object.hasOwn(args, ref) ? args[ref] : undefined;
-    if (arg === undefined) {
+  for (const [i, element] of command.entries()) checkCommandElement(element, [...at, i], args, add);
+}
+
+/** One command element: a literal word, or a `${arg.X}` reference held to the rules above. */
+function checkCommandElement(
+  element: string,
+  path: (string | number)[],
+  args: Readonly<Record<string, z.infer<typeof ArgSchema>>>,
+  add: AddQueryIssue,
+): void {
+  const ref = cliArgRef(element);
+  if (ref === undefined) {
+    if (element.includes("${")) {
       add({
-        path: [...at, i],
-        message: `command element ${JSON.stringify(element)} names an arg the tool does not declare`,
-      });
-    } else if (canOmitQueryValue(arg)) {
-      add({
-        path: [...at, i],
+        path,
         message:
-          `command element ${JSON.stringify(element)} names an arg that can be undefined — a ` +
-          'positional word cannot be left out; make it required, give it a "default", or pass ' +
-          'it through "flags" with an "omitWhen"',
-      });
-    } else if (arg.type === "boolean") {
-      add({
-        path: [...at, i],
-        message: `command element ${JSON.stringify(element)} names a "boolean" arg, which has no argv word`,
+          `command element ${JSON.stringify(element)} opens an interpolation that is not a ` +
+          "whole element — an arg is passed as its own argv word, `${arg.X}` and nothing else",
       });
     }
+    return;
+  }
+  const arg = Object.hasOwn(args, ref) ? args[ref] : undefined;
+  if (arg === undefined) {
+    add({
+      path,
+      message: `command element ${JSON.stringify(element)} names an arg the tool does not declare`,
+    });
+  } else if (canOmitQueryValue(arg)) {
+    add({
+      path,
+      message:
+        `command element ${JSON.stringify(element)} names an arg that can be undefined — a ` +
+        'positional word cannot be left out; make it required, give it a "default", or pass ' +
+        'it through "flags" with an "omitWhen"',
+    });
+  } else if (arg.type === "boolean") {
+    add({
+      path,
+      message: `command element ${JSON.stringify(element)} names a "boolean" arg, which has no argv word`,
+    });
   }
 }
 
@@ -2300,7 +2324,7 @@ export const ConnectorSpecSchema = z
      */
     contractVersions: z
       .array(
-        z.string().regex(/^[1-9][0-9]*$/, 'a contract version is a positive integer, such as "1"'),
+        z.string().regex(/^[1-9]\d*$/, 'a contract version is a positive integer, such as "1"'),
       )
       .nonempty()
       .refine((v) => new Set(v).size === v.length, "contractVersions must not repeat a version")

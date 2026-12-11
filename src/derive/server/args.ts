@@ -92,6 +92,37 @@ export function schemaShapeOf(result: ArgsResult): SchemaShape {
   };
 }
 
+/** Every property's recognized fields, and the set of guards they spell their string args with. */
+function recognizeProps(
+  props: readonly { key: string; value: AstNode }[],
+): { out: Record<string, ArgFields>; guards: Set<ArgGuard | "z.string"> } | undefined {
+  const out: Record<string, ArgFields> = {};
+  const guards = new Set<ArgGuard | "z.string">();
+  for (const property of props) {
+    const parsed = recognizeOne(property.value);
+    if (parsed === undefined) return undefined;
+    const { guard: argGuard, ...fields } = parsed;
+    out[property.key] = fields;
+    if (argGuard !== undefined) guards.add(argGuard);
+    else if (fields.type === "string" && fields.values === undefined) guards.add("z.string");
+  }
+  return { out, guards };
+}
+
+/**
+ * An empty object has no first property to compare against — "inline" and "expanded" both
+ * spell it `z.object({})` (renderZodSchema's own empty-object special case), so it carries no
+ * evidence either way and schemaStyle stays unset.
+ */
+function schemaStyleOf(
+  objectNode: AstNode | undefined,
+  props: readonly { key: string; value: AstNode }[],
+): "inline" | "expanded" | undefined {
+  const first = props[0];
+  if (first === undefined || objectNode === undefined) return undefined;
+  return startLine(objectNode) === startLine(first.value) ? "inline" : "expanded";
+}
+
 /**
  * Unwind `z.number().int().min(1).optional()` from the outside in.
  *
@@ -126,16 +157,9 @@ export function recognizeArgs(node: AstNode, cli = false): ArgsResult | undefine
   const props = bareKeyedProps(objectNode);
   if (props === undefined) return undefined;
 
-  const out: Record<string, ArgFields> = {};
-  const guards = new Set<ArgGuard | "z.string">();
-  for (const property of props) {
-    const parsed = recognizeOne(property.value);
-    if (parsed === undefined) return undefined;
-    const { guard: argGuard, ...fields } = parsed;
-    out[property.key] = fields;
-    if (argGuard !== undefined) guards.add(argGuard);
-    else if (fields.type === "string" && fields.values === undefined) guards.add("z.string");
-  }
+  const recognized = recognizeProps(props);
+  if (recognized === undefined) return undefined;
+  const { out, guards } = recognized;
   // One guard for every plain string arg — `renderZodSchema` is handed one `stringBase` per tool —
   // and a guard exactly on a `cli` tool: `renderCliTool` passes one, and no other renderer does.
   // A guard elsewhere, or a bare `z.string()` on a `cli` tool, re-emits as the other spelling.
@@ -144,14 +168,7 @@ export function recognizeArgs(node: AstNode, cli = false): ArgsResult | undefine
   const [only] = guards;
   const guard = only === undefined || only === "z.string" ? undefined : only;
 
-  // An empty object has no first property to compare against — "inline" and "expanded" both
-  // spell it `z.object({})` (renderZodSchema's own empty-object special case), so it carries no
-  // evidence either way and schemaStyle stays unset.
-  const first = props[0];
-  let schemaStyle: "inline" | "expanded" | undefined;
-  if (first !== undefined) {
-    schemaStyle = startLine(objectNode) === startLine(first.value) ? "inline" : "expanded";
-  }
+  const schemaStyle = schemaStyleOf(objectNode, props);
 
   return {
     args: out,

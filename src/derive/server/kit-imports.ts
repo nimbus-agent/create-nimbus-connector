@@ -27,6 +27,13 @@ type RawSpec = {
   }[];
 };
 
+/** The arg-guard helper a spec's `cli.argGuard` selects; `cliArg` when it names no provider. */
+function guardNameFor(argGuard: unknown): string {
+  if (argGuard === "aws") return "awsCliArg";
+  if (argGuard === "az") return "azCliArg";
+  return "cliArg";
+}
+
 /** One expected specifier: the exported name and, when aliased, the local binding. */
 type Name = { readonly imported: string; readonly local: string };
 
@@ -122,7 +129,7 @@ function cliKitImports(
     Object.values(t.args ?? {}).some((a) => a.type === "string" && a.values === undefined),
   );
   const argGuard = spec.cli?.argGuard;
-  const guardName = argGuard === "aws" ? "awsCliArg" : argGuard === "az" ? "azCliArg" : "cliArg";
+  const guardName = guardNameFor(argGuard);
   const kit = [
     ...(runner ? ["createCliJsonRunner"] : []),
     ...(guard ? [guardName] : []),

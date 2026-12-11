@@ -1629,20 +1629,37 @@ function authHeadersCall(node: AstNode): AuthHeadersEntry | undefined {
   let extraHeaders: Record<string, string> | undefined;
   const extraNode = properties[i];
   if (extraNode !== undefined) {
-    if (isComputedProperty(extraNode) || isShorthandProperty(extraNode)) return undefined;
-    const parts = objectProperty(extraNode);
-    if (parts === undefined || !isIdent(parts.key, "extra")) return undefined;
-    const entries = quoteMinimalProps(parts.value);
-    if (entries === undefined || entries.length === 0) return undefined;
-    extraHeaders = {};
-    for (const entry of entries) {
-      const value = stringLit(entry.value);
-      if (value === undefined) return undefined;
-      extraHeaders[entry.key] = value;
-    }
+    extraHeaders = extraHeadersProp(extraNode);
+    if (extraHeaders === undefined) return undefined;
     i++;
   }
   if (i !== properties.length) return undefined;
+  return authHeadersEntryOf(env, scheme, header, extraHeaders);
+}
+
+/** The `extra: { "Name": "value", … }` property of an `envAuthHeaders` call, or undefined to refuse. */
+function extraHeadersProp(extraNode: AstNode): Record<string, string> | undefined {
+  if (isComputedProperty(extraNode) || isShorthandProperty(extraNode)) return undefined;
+  const parts = objectProperty(extraNode);
+  if (parts === undefined || !isIdent(parts.key, "extra")) return undefined;
+  const entries = quoteMinimalProps(parts.value);
+  if (entries === undefined || entries.length === 0) return undefined;
+  const extraHeaders: Record<string, string> = {};
+  for (const entry of entries) {
+    const value = stringLit(entry.value);
+    if (value === undefined) return undefined;
+    extraHeaders[entry.key] = value;
+  }
+  return extraHeaders;
+}
+
+/** The entry an `envAuthHeaders` call's optional keys stand for: bearer, or a bare-token header. */
+function authHeadersEntryOf(
+  env: string,
+  scheme: string | undefined,
+  header: string | undefined,
+  extraHeaders: Record<string, string> | undefined,
+): AuthHeadersEntry | undefined {
   const extra = extraHeaders === undefined ? {} : { extraHeaders };
   const vars = [env] as const;
   if (scheme === "") {
@@ -1690,6 +1707,11 @@ function jsonApiBase(
       : { base: resolved.text, baseConst: name, constStatement: resolved.statement };
   }
 
+  return arrowBase(node);
+}
+
+/** A base written as an arrow returning a template: every interpolation a zero-argument accessor call. */
+function arrowBase(node: AstNode): { base: string } | undefined {
   const arrow = arrowFn(node);
   if (arrow === undefined || arrow.isAsync || arrow.isBlock || arrow.params.length !== 0) {
     return undefined;
@@ -1823,6 +1845,34 @@ function jsonApiImport(
   return readersOk ? { statement: only, envReaders: order } : undefined;
 }
 
+/** Every `const <name> = <factory>(<arg>)` of one shared-client factory, with its statement. */
+function factoryConsts(statements: readonly AstNode[], factory: string) {
+  return statements.flatMap((s) => {
+    const f = factoryConst(s, factory);
+    return f === undefined ? [] : [{ statement: s, ...f }];
+  });
+}
+
+/**
+ * The config literal a client is built from, and the statements read to find it. A lone client
+ * carries it inline; a getter and a sender both pass the one config const by name.
+ */
+function configSource(
+  getter: { arg: AstNode | undefined } | undefined,
+  sender: { arg: AstNode | undefined } | undefined,
+  statements: readonly AstNode[],
+): { node: AstNode | undefined; claimed: AstNode[] } | undefined {
+  if (getter === undefined || sender === undefined) {
+    return { node: (getter ?? sender)?.arg, claimed: [] };
+  }
+  if (!isIdent(getter.arg, JSON_API_CONFIG) || !isIdent(sender.arg, JSON_API_CONFIG)) {
+    return undefined;
+  }
+  const config = statements.find((s) => constDecl(s)?.name === JSON_API_CONFIG);
+  if (config === undefined || constDeclTypeName(config) !== "JsonApiConfig") return undefined;
+  return { node: constDecl(config)?.init, claimed: [config] };
+}
+
 /**
  * The shared JSON client, in whichever of the three forms above the module writes, with its import.
  * Claims every statement it reads; claims nothing when any part refuses, so the totality rule
@@ -1832,14 +1882,8 @@ export function recognizeJsonApiHelpers(
   statements: readonly AstNode[],
   claims: ClaimSet,
 ): RecognizedJsonApiHelpers | undefined {
-  const getters = statements.flatMap((s) => {
-    const f = factoryConst(s, "createJsonGetter");
-    return f === undefined ? [] : [{ statement: s, ...f }];
-  });
-  const senders = statements.flatMap((s) => {
-    const f = factoryConst(s, "createJsonSender");
-    return f === undefined ? [] : [{ statement: s, ...f }];
-  });
+  const getters = factoryConsts(statements, "createJsonGetter");
+  const senders = factoryConsts(statements, "createJsonSender");
   if (getters.length > 1 || senders.length > 1) return undefined;
   const getter = getters[0];
   const sender = senders[0];
@@ -1851,20 +1895,10 @@ export function recognizeJsonApiHelpers(
 
   const read = getter !== undefined;
   const write = sender !== undefined;
-  const claimed: AstNode[] = [];
-  let configNode: AstNode | undefined;
-  if (read && write) {
-    // Both share the one config const, passed by name.
-    if (!isIdent(getter.arg, JSON_API_CONFIG) || !isIdent(sender.arg, JSON_API_CONFIG)) {
-      return undefined;
-    }
-    const config = statements.find((s) => constDecl(s)?.name === JSON_API_CONFIG);
-    if (config === undefined || constDeclTypeName(config) !== "JsonApiConfig") return undefined;
-    configNode = constDecl(config)?.init;
-    claimed.push(config);
-  } else {
-    configNode = (getter ?? sender)?.arg;
-  }
+  const source = configSource(getter, sender, statements);
+  if (source === undefined) return undefined;
+  const claimed: AstNode[] = [...source.claimed];
+  const configNode = source.node;
 
   const config = jsonApiConfigFields(configNode, statements);
   if (config === undefined) return undefined;

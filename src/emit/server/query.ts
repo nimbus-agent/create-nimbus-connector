@@ -49,9 +49,15 @@ function mappedExpr(
   value: string,
 ): string {
   const keys = arg.values ?? Object.keys(map);
-  const literal = `{ ${keys.map((k) => `${objectKey(k)}: ${JSON.stringify(map[k])}`).join(", ")} }`;
+  const members = keys.map((k) => `${objectKey(k)}: ${JSON.stringify(map[k])}`);
+  const literal = `{ ${members.join(", ")} }`;
   const lookup = `${literal}[${value}]`;
   return Object.values(map).some((v) => typeof v === "number") ? `String(${lookup})` : lookup;
+}
+
+/** An unmapped entry's value: wrapped in `String(...)` when the arg is not already a string. */
+function plainExpr(arg: ArgSpec, value: string): string {
+  return wrapsInString(arg.type) ? `String(${value})` : value;
 }
 
 /**
@@ -80,12 +86,7 @@ export function renderQueryLines(
     // entry naming an arg t.args does not declare as its own key (see the Object.hasOwn
     // check there), before this ever runs.
     const arg = ctx.args[q.arg]!;
-    const rendered =
-      q.map !== undefined
-        ? mappedExpr(q.map, arg, value)
-        : wrapsInString(arg.type)
-          ? `String(${value})`
-          : value;
+    const rendered = q.map === undefined ? plainExpr(arg, value) : mappedExpr(q.map, arg, value);
     if (q.omitWhen === undefined) {
       lines.push(write(key, rendered));
       continue;

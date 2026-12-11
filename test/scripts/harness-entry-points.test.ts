@@ -22,7 +22,11 @@ const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 
 /** A script that needs a Nimbus or nimbus-mcp-servers checkout, and therefore cannot run in CI. */
 function needsCheckout(name: string): boolean {
-  const src = readFileSync(join(repoRoot, "scripts", name), "utf8");
+  // Code only: a header that NAMES `--nimbus-root` to say where the run now lives is not a script
+  // that takes one.
+  const src = readFileSync(join(repoRoot, "scripts", name), "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^\s*\/\/.*$/gm, "");
   return (
     src.includes("resolveNimbusRoot") ||
     src.includes("--nimbus-root") ||
@@ -53,9 +57,10 @@ function declaredExclusions(): string[] {
 describe("the Sonar coverage exclusion list", () => {
   it("finds harness entry points at all, so the comparison is not vacuous", () => {
     // Both sides of the assertion below are read off disk, so a broken read would compare
-    // [] against [] and pass. Three qualify today; three more (diff-golden and the reach pair)
-    // were retired with the byte gates.
-    expect(harnessEntryPoints().length).toBeGreaterThanOrEqual(3);
+    // [] against [] and pass. One qualifies today: `preflight` and `wiring:conformance` moved
+    // their runs into scripts/_lib/ (driven by tests against a miniature checkout and a recording
+    // runner), and the byte gates (diff-golden, the reach pair) were retired earlier.
+    expect(harnessEntryPoints().length).toBeGreaterThanOrEqual(1);
   });
 
   it("names exactly the scripts that cannot run without a checkout", () => {

@@ -194,6 +194,20 @@ export type BodyForm = "string" | "value";
 /** One observed body field: the API name it fills, and the spec arg it reads. */
 type BodyPair = { readonly field: string; readonly arg: string };
 
+/** The object literal's properties: the body itself, or the one argument of `JSON.stringify(...)`. */
+function bodyProperties(
+  node: AstNode,
+  form: BodyForm,
+): ReturnType<typeof objectExpressionProperties> {
+  let object: AstNode | undefined = node;
+  if (form === "string") {
+    const args = methodCallTo(node, "JSON", "stringify", 1);
+    if (args?.length !== 1) return undefined;
+    object = args[0];
+  }
+  return objectExpressionProperties(object);
+}
+
 /**
  * `JSON.stringify({ <fields> })` -> its fields, in source order, or undefined to refuse the tool.
  *
@@ -207,13 +221,7 @@ function bodyPairs(
   hoistsInScope: boolean,
   form: BodyForm,
 ): BodyPair[] | undefined {
-  let object: AstNode | undefined = node;
-  if (form === "string") {
-    const args = methodCallTo(node, "JSON", "stringify", 1);
-    if (args?.length !== 1) return undefined;
-    object = args[0];
-  }
-  const properties = objectExpressionProperties(object);
+  const properties = bodyProperties(node, form);
   if (properties === undefined || properties.length === 0) return undefined;
 
   const out: BodyPair[] = [];

@@ -540,7 +540,7 @@ function mapFor(
   arg: ArgFields,
 ): Record<string, string | number> | undefined {
   const values = arg.values;
-  if (values === undefined || values.length !== table.length) return undefined;
+  if (values?.length !== table.length) return undefined;
   if (!table.every(([key], i) => key === values[i])) return undefined;
   if (wrapped !== table.some(([, v]) => typeof v === "number")) return undefined;
   return Object.fromEntries(table);
@@ -566,6 +566,18 @@ export function recognizeQueryBlock(
   const section = splitHoists(statements);
   const run = recognizeQueryRun(section.rest, args, tail, section.locals, param);
   return run === undefined ? undefined : { ...run, hoistMeta: section.hoistMeta };
+}
+
+/** The run's tail: `return \`${u}\`;`, or the `path` const and the call's returned expression. */
+function readRunTail(
+  tail: QueryTail,
+  tailStatements: readonly AstNode[],
+): { returned?: AstNode } | undefined {
+  if (tail === "returns-url") {
+    return isUrlReturn(tailStatements[0]!, URL_LOCAL) ? {} : undefined;
+  }
+  const returned = readPathConstTail(tailStatements, URL_LOCAL);
+  return returned === undefined ? undefined : { returned };
 }
 
 /**
@@ -597,14 +609,9 @@ export function recognizeQueryRun(
   const prefixed = prefixedPath(urlArgs[0]!, locals);
   if (prefixed === undefined) return undefined;
 
-  const tailStatements = rest.slice(-tailLength);
-  let returned: AstNode | undefined;
-  if (tail === "returns-url") {
-    if (!isUrlReturn(tailStatements[0]!, URL_LOCAL)) return undefined;
-  } else {
-    returned = readPathConstTail(tailStatements, URL_LOCAL);
-    if (returned === undefined) return undefined;
-  }
+  const tailRead = readRunTail(tail, rest.slice(-tailLength));
+  if (tailRead === undefined) return undefined;
+  const { returned } = tailRead;
 
   const lines = recognizeQueryLines(rest.slice(1, -tailLength), URL_LOCAL, locals);
   if (lines === undefined) return undefined;
@@ -662,7 +669,7 @@ function searchPath(
   locals: ReadonlyMap<string, PathLocal>,
 ): string | undefined {
   const t = templateLiteral(node);
-  if (t === undefined || t.quasis.at(-1) !== "" || t.expressions.length === 0) return undefined;
+  if (t?.quasis.at(-1) !== "" || t.expressions.length === 0) return undefined;
   const suffix = t.expressions.at(-1);
   const quasis = t.quasis.slice(0, -1);
   if (mayBeEmpty) {

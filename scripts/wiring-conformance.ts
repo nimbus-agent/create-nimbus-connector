@@ -26,85 +26,22 @@
  * It reads Nimbus and writes nothing to it.
  */
 
-import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { takeValue } from "../src/cli-args.ts";
-import { emitWiring } from "../src/emit/wiring.ts";
-import { resolveNimbusRoot } from "../src/golden/resolve.ts";
-import { parseSpec } from "../src/spec.ts";
-import { checkWiring, optionalReport } from "./_lib/wiring-checks.ts";
+import { runWiringConformance } from "./_lib/wiring-driver.ts";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
-const repoRoot = join(scriptDir, "..");
-
-export function parseArgs(argv: readonly string[]): { nimbusRoot?: string } {
-  let nimbusRoot: string | undefined;
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--nimbus-root") {
-      nimbusRoot = takeValue(argv, ++i, "--nimbus-root");
-    } else {
-      throw new Error(`Unknown flag: ${argv[i]}`);
-    }
-  }
-  return { nimbusRoot };
-}
-
-function main(argv: readonly string[]): void {
-  const { nimbusRoot } = parseArgs(argv);
-  const root = resolveNimbusRoot({
-    flag: nimbusRoot,
-    env: process.env["NIMBUS_ROOT"],
-    scriptDir,
-  });
-  const typesPath = join(root, "packages", "gateway", "src", "sync", "types.ts");
-  const real = readFileSync(typesPath, "utf8");
-
-  const spec = parseSpec(
-    JSON.parse(readFileSync(join(repoRoot, "fixtures", "zzscratch.spec.json"), "utf8")),
-  );
-  const emitted = emitWiring(spec);
-  const syncFile = emitted.find((f) => f.path.at(-1)?.endsWith("-sync.ts"));
-  if (syncFile === undefined) throw new Error("emitWiring produced no *-sync.ts file");
-
-  // The stand-in is read from its TEMPLATE LITERAL, not the whole file. Searching the file
-  // passes vacuously: that test's own docstring discusses the real member names in prose, so
-  // `itemsUpserted` is present as English whether or not the stand-in type declares it. Caught
-  // by reverting the stand-in to its shipped `upserted`/`deleted` and watching it stay green.
-  const standinFile = readFileSync(
-    join(repoRoot, "test", "emit", "emitted-typecheck.test.ts"),
-    "utf8",
-  );
-  const open = standinFile.indexOf("SYNC_TYPES_STANDIN = `");
-  if (open === -1) throw new Error("SYNC_TYPES_STANDIN not found in emitted-typecheck.test.ts");
-  const bodyStart = standinFile.indexOf("`", open) + 1;
-  const bodyEnd = standinFile.indexOf("`", bodyStart);
-  const standin = standinFile.slice(bodyStart, bodyEnd);
-  if (standin.trim() === "") throw new Error("SYNC_TYPES_STANDIN parsed as empty");
-
-  const verdict = checkWiring({
-    realTypes: real,
-    emittedSync: syncFile.content,
-    standin,
-    typesPath,
-  });
-
-  console.log(`Syncable requires: ${verdict.required.join(", ")}`);
-  console.log(`SyncResult fields:  ${verdict.resultRequired.join(", ")}`);
-  const optional = optionalReport(verdict);
-  if (optional.length > 0) {
-    console.log(`Optional, not required of the skeleton: ${optional.join(", ")}`);
-  }
-  if (verdict.failures.length > 0) {
-    for (const f of verdict.failures) console.error(`FAIL  ${f}`);
-    throw new Error(`${verdict.failures.length} wiring conformance failure(s).`);
-  }
-  console.log(`\nPASS  emitted wiring conforms to ${typesPath}`);
-}
 
 // Guarded exactly as src/cli.ts is: importing this module used to demand a Nimbus checkout
-// and throw without one, so neither helper above could be reached from a test.
-// `bun scripts/wiring-conformance.ts` is unchanged.
+// and throw without one, so no helper could be reached from a test. The run itself is in
+// scripts/_lib/wiring-driver.ts. `bun scripts/wiring-conformance.ts` is unchanged.
 if (import.meta.main) {
-  main(process.argv.slice(2));
+  runWiringConformance({
+    argv: process.argv.slice(2),
+    nimbusRootEnv: process.env.NIMBUS_ROOT,
+    scriptDir,
+    repoRoot: join(scriptDir, ".."),
+    log: console.log,
+    error: console.error,
+  });
 }

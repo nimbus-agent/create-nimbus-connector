@@ -139,15 +139,23 @@ function envCall(cli: CliSpec): string {
   return "{}";
 }
 
+/** The `env:` expression a runner is built with, `undefined` when it adds nothing. */
+function runnerEnvExpr(cli: CliSpec): string | undefined {
+  if (cli.env === "aws") return AWS_CLI_ENV;
+  if (cli.env === "gcloud") return "gcloudEnv";
+  return undefined;
+}
+
 /** `const <local> = createCliJsonRunner({ … }, nimbusSpawn);` — undefined when nothing calls it. */
 export function renderCliRunner(spec: ConnectorSpec): string | undefined {
   const cli = spec.cli;
   if (cli === undefined || !emitsCliRunner(spec)) return undefined;
-  const env = cli.env === "aws" ? AWS_CLI_ENV : cli.env === "gcloud" ? "gcloudEnv" : undefined;
+  const env = runnerEnvExpr(cli);
+  const argvSpread = argvAround(cli, `...${ARGV}`);
   return [
     `const ${cli.local} = createCliJsonRunner(`,
     "  {",
-    `    argv: (${ARGV}) => [${argvAround(cli, `...${ARGV}`)}],`,
+    `    argv: (${ARGV}) => [${argvSpread}],`,
     // The prefix of a failed command's error: the connector's serviceLabel, as a REST
     // connector's fetch helper prefixes its own.
     `    label: ${JSON.stringify(spec.serviceLabel)},`,
@@ -235,9 +243,10 @@ export function renderCliTool(spec: ConnectorSpec, tool: ToolSpec, consent: bool
     { param: PARAM, hoisted, args: tool.args },
     (key, value) => `${ARGV}.push(${key}, ${value});`,
   );
+  const argvSpread = argvAround(cli, `...${ARGV}`);
   const run = write
     ? [
-        `await runCliOkThrowing([${argvAround(cli, `...${ARGV}`)}], ${envCall(cli)});`,
+        `await runCliOkThrowing([${argvSpread}], ${envCall(cli)});`,
         "return jsonResult({ ok: true });",
       ]
     : [`return jsonResult(await ${cli.local}(${ARGV}));`];
@@ -249,11 +258,8 @@ export function renderCliTool(spec: ConnectorSpec, tool: ToolSpec, consent: bool
     ...flagLines,
     ...run,
   ];
-  return [
-    ...head,
-    `  async ${needsParam ? `(${PARAM})` : "()"} => {`,
-    ...body.map((l) => `    ${l}`),
-    "  },",
-    ");",
-  ].join("\n");
+  const params = needsParam ? `(${PARAM})` : "()";
+  return [...head, `  async ${params} => {`, ...body.map((l) => `    ${l}`), "  },", ");"].join(
+    "\n",
+  );
 }

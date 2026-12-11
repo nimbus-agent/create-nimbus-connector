@@ -422,12 +422,16 @@ export function voteArgsSchemaStyle(
  * fixed, so the refusal above is not read as covering more than it does.
  */
 /** `base`, or `base2`, `base3`… — the first no accessor in `env` is already named. */
-function freeLocal(base: string, env: readonly EnvEntry[]): string {
+export function freeLocal(base: string, env: readonly EnvEntry[]): string {
   const taken = new Set(
     env.flatMap((e) => [e.local, ...(e.tokenLocal === undefined ? [] : [e.tokenLocal])]),
   );
   let name = base;
-  for (let n = 2; taken.has(name); n++) name = `${base}${n}`;
+  let n = 2;
+  while (taken.has(name)) {
+    name = `${base}${n}`;
+    n++;
+  }
   return name;
 }
 
@@ -1012,12 +1016,74 @@ function deriveSharedStyleSpec(
   filterSource: string | undefined,
   servers: boolean,
 ): Derivation {
-  // The servers target's shared JSON client first (`usesJsonApiKit`); the hand-written helpers
-  // otherwise. A json-api module is handed to the checks below as a read and a write helper with
-  // no passthrough and no awaited headers — which is what the shared client is — so the presence
-  // check holds its getter and sender to the tools exactly as it holds the hand-written pair.
-  // Servers only: the SDK has no shared JSON client, so standalone output never imports it, and a
-  // standalone module that does is left unclaimed to block by name.
+  // Phases, in the order the checks must run: the first blocker found names the module.
+  const client = recognizeClientAndEnv(frame, claims, servers);
+  if ("ok" in client) return client;
+
+  const found = recognizeHelpersAndTools(frame, claims, module, client);
+
+  // The totality rule walks frame.verifyStatements, NOT the module's own statement list. For
+  // read-only-kit those differ by exactly one statement, whichever of the style's two entry
+  // shapes the module writes: the inline wrapper, replaced by its callback body, or the exported
+  // `register<X>Tools` declaration, replaced by its own body (server/index.ts's
+  // `namedRegistrarBody`). Either way the container is spliced out rather than claimed, which is
+  // what stops the registrations inside it from inheriting coverage from a claim on it.
+  const unclaimed = claims.unclaimed(frame.verifyStatements);
+  if (unclaimed.length > 0) {
+    return { ok: false, blockers: unclaimed.map((n) => moduleBlocker(n, module)) };
+  }
+
+  const present = requireHelperAndTools(found);
+  if ("ok" in present) return present;
+  const { toolsResult } = present;
+
+  const cliPart = assembleCliPart(found, toolsResult);
+  if ("ok" in cliPart) return cliPart;
+  const { cliRunner, fetchHelper } = found;
+  if (fetchHelper === undefined) {
+    return finishCliOnly(frame, manifest, toolsResult, cliRunner, cliPart.cli ?? {});
+  }
+
+  const reconciled = reconcileRecognizers(found, client, toolsResult, fetchHelper);
+  if ("ok" in reconciled) return reconciled;
+  const { rebasedTools } = reconciled;
+
+  let tools: (ToolFields | SearchToolFields)[] = rebasedTools;
+  let title: string | undefined;
+  if (found.searchTools.length > 0) {
+    const resolved = resolveSearchFilter(found.searchTools, rebasedTools, filterSource, frame.name);
+    if ("ok" in resolved) return resolved;
+    tools = resolved.tools;
+    title = resolved.title;
+  }
+
+  const finalized = finalizeTools(toolsResult, tools, manifest.hitlRequired);
+  if ("ok" in finalized) return finalized;
+  return buildSharedSpec({
+    frame,
+    manifest,
+    toolsResult,
+    fetchHelper,
+    env: client.env,
+    cli: cliPart.cli,
+    title,
+    finalized,
+    jsonApiRecognized: client.jsonApi !== undefined,
+    servers,
+  });
+}
+
+/**
+ * The servers target's shared JSON client and the env it reads through.
+ *
+ * The client first (`usesJsonApiKit`); the hand-written helpers otherwise. A json-api module is
+ * handed to the checks below as a read and a write helper with no passthrough and no awaited
+ * headers — which is what the shared client is — so the presence check holds its getter and
+ * sender to the tools exactly as it holds the hand-written pair. Servers only: the SDK has no
+ * shared JSON client, so standalone output never imports it, and a standalone module that does is
+ * left unclaimed to block by name.
+ */
+function recognizeClientAndEnv(frame: Frame, claims: ClaimSet, servers: boolean) {
   const jsonApi = servers ? recognizeJsonApiHelpers(frame.verifyStatements, claims) : undefined;
   // After the client, because it decides how the accessors read: through the shared module's own
   // `requiredEnv` / `optionalEnv` on that client, inline otherwise (src/emit/server/env.ts's
@@ -1052,6 +1118,17 @@ function deriveSharedStyleSpec(
         "regenerate as an envAuthHeaders(...) call",
     );
   }
+  return { jsonApi, accessorEnv, tokenServiceLabels, authLocal, env };
+}
+
+/** The fetch helpers, the `cli` runner and every tool, recognized and claimed in that order. */
+function recognizeHelpersAndTools(
+  frame: Frame,
+  claims: ClaimSet,
+  module: ModuleSource,
+  client: Exclude<ReturnType<typeof recognizeClientAndEnv>, { ok: boolean }>,
+) {
+  const { jsonApi, authLocal } = client;
   const asHelper = (present: boolean) =>
     present && jsonApi !== undefined
       ? { fields: jsonApi.fields, passthrough: false, awaitedHeaders: false }
@@ -1086,7 +1163,7 @@ function deriveSharedStyleSpec(
   const cliImports = frame.verifyStatements.filter((s) => CLI_IMPORTS.has(importSource(s) ?? ""));
   // fetchHelper?.local, not a non-null assertion: recognizeTools must be able to run
   // (and refuse) even when neither helper was recognized. Checked below, AFTER the
-  // totality rule — see this function's own comment on that ordering — rather than
+  // totality rule — see deriveSharedStyleSpec's own comment on that ordering — rather than
   // short-circuited here, so an unrecognized fetch helper still surfaces as a named,
   // per-statement blocker instead of the coarse "no-fetch-helper" case.
   const toolsResult = recognizeTools(
@@ -1108,25 +1185,33 @@ function deriveSharedStyleSpec(
   // Claim the two search-specific imports only once a search tool is positively recognized —
   // the same scoping recognizeReadOnlyFrame uses for its own frame imports (server/index.ts).
   // Unconditional claiming would let a non-search module have an unrelated import claimed; an
-  // import this cannot then match stays unclaimed and is reported by the totality rule below,
-  // exactly like any other unrecognized statement.
+  // import this cannot then match stays unclaimed and is reported by the totality rule, exactly
+  // like any other unrecognized statement.
   const searchTools = (toolsResult?.tools ?? []).filter(isSearchTool);
   if (searchTools.length > 0) {
     claimSearchImports(frame.verifyStatements, claims, searchTools);
   }
+  return {
+    recognizedHelper,
+    writeHelper,
+    fetchHelper,
+    cliRunner,
+    awsEnv,
+    cliImports,
+    toolsResult,
+    cliTools,
+    searchTools,
+  };
+}
 
-  // The totality rule walks frame.verifyStatements, NOT the module's own statement list. For
-  // read-only-kit those differ by exactly one statement, whichever of the style's two entry
-  // shapes the module writes: the inline wrapper, replaced by its callback body, or the exported
-  // `register<X>Tools` declaration, replaced by its own body (server/index.ts's
-  // `namedRegistrarBody`). Either way the container is spliced out rather than claimed, which is
-  // what stops the registrations inside it from inheriting coverage from a claim on it.
-  const unclaimed = claims.unclaimed(frame.verifyStatements);
-  if (unclaimed.length > 0) {
-    return { ok: false, blockers: unclaimed.map((n) => moduleBlocker(n, module)) };
-  }
-  // A connector of `cli` tools (and stubs) issues no request, and may have no fetch helper; one
-  // that imports no CLI kit cannot be one.
+type Found = ReturnType<typeof recognizeHelpersAndTools>;
+
+/**
+ * The presence checks that follow the totality rule. A connector of `cli` tools (and stubs) issues
+ * no request, and may have no fetch helper; one that imports no CLI kit cannot be one.
+ */
+function requireHelperAndTools(found: Found) {
+  const { fetchHelper, cliImports, toolsResult, cliTools } = found;
   const noHelper = (): Derivation =>
     blocked("no-fetch-helper", "neither a read nor a write helper was recognized");
   if (fetchHelper === undefined && cliImports.length === 0) return noHelper();
@@ -1135,7 +1220,12 @@ function deriveSharedStyleSpec(
   }
   const needsHelper = toolsResult.tools.some((t) => t.impl !== "cli" && t.impl !== "stub");
   if (fetchHelper === undefined && (needsHelper || cliTools.length === 0)) return noHelper();
+  return { toolsResult };
+}
 
+/** The connector's `cli` block, held against the runner and the fetch helper's service label. */
+function assembleCliPart(found: Found, toolsResult: NonNullable<Found["toolsResult"]>) {
+  const { cliRunner, awsEnv, cliTools, fetchHelper } = found;
   let cli: Record<string, unknown> | undefined;
   if (cliTools.length > 0) {
     const block = assembleCliBlock({
@@ -1158,10 +1248,20 @@ function deriveSharedStyleSpec(
       );
     }
   }
-  if (fetchHelper === undefined) {
-    return finishCliOnly(frame, manifest, toolsResult, cliRunner, cli ?? {});
-  }
+  return { cli };
+}
 
+/**
+ * The cross-recognizer checks, in order: the send form every write call used, the recognizers
+ * agreeing with one another, the shared client's env readers, and the query tools' base prefix.
+ */
+function reconcileRecognizers(
+  found: Found,
+  client: Exclude<ReturnType<typeof recognizeClientAndEnv>, { ok: boolean }>,
+  toolsResult: NonNullable<Found["toolsResult"]>,
+  fetchHelper: NonNullable<Found["fetchHelper"]>,
+) {
+  const { jsonApi } = client;
   // Every write call in the argument order its helper takes — see `SendForm`.
   const sendForm = jsonApi === undefined ? "legacy" : "json-api";
   if ((toolsResult.sendForms ?? []).some((f) => f !== sendForm)) {
@@ -1172,11 +1272,11 @@ function deriveSharedStyleSpec(
   }
 
   const disagreement = crossCheckRecognizers({
-    env,
+    env: client.env,
     fetchHelper,
-    readHelper: recognizedHelper,
-    writeHelper,
-    tokenServiceLabels,
+    readHelper: found.recognizedHelper,
+    writeHelper: found.writeHelper,
+    tokenServiceLabels: client.tokenServiceLabels,
     tools: toolsResult.tools,
     sharedClient: jsonApi !== undefined,
   });
@@ -1186,7 +1286,7 @@ function deriveSharedStyleSpec(
   // recognizer never sees: the import names one exactly when an accessor calls it, so one named and
   // unused, or used and not named, is a module no spec regenerates.
   if (jsonApi !== undefined) {
-    const wanted = envReadersFor(accessorEnv);
+    const wanted = envReadersFor(client.accessorEnv);
     if (wanted.join() !== jsonApi.envReaders.join()) {
       return blocked(
         "env:reader-import-mismatch",
@@ -1212,21 +1312,25 @@ function deriveSharedStyleSpec(
       "a query tool's new URL(...) prefix is not the base this module's fetch helper declares",
     );
   }
+  return { rebasedTools };
+}
 
-  let tools: (ToolFields | SearchToolFields)[] = rebasedTools;
-  let title: string | undefined;
-  if (searchTools.length > 0) {
-    const resolved = resolveSearchFilter(searchTools, rebasedTools, filterSource, frame.name);
-    if ("ok" in resolved) return resolved;
-    tools = resolved.tools;
-    title = resolved.title;
-  }
-
-  const finalized = finalizeTools(toolsResult, tools, manifest.hitlRequired);
-  if ("ok" in finalized) return finalized;
+/** The spec the shared-style assembly ends in, and the helper-form decision made on it. */
+function buildSharedSpec(parts: {
+  frame: Frame;
+  manifest: ManifestFields;
+  toolsResult: NonNullable<Found["toolsResult"]>;
+  fetchHelper: NonNullable<Found["fetchHelper"]>;
+  env: EnvEntry[];
+  cli: Record<string, unknown> | undefined;
+  title: string | undefined;
+  finalized: Exclude<ReturnType<typeof finalizeTools>, { ok: boolean }>;
+  jsonApiRecognized: boolean;
+  servers: boolean;
+}): Derivation {
+  const { frame, manifest, toolsResult, env, cli, title, finalized } = parts;
   const { staticPathStyle, argsSchemaStyle, attribution } = finalized;
-
-  const { serviceLabel, ...helper } = fetchHelper;
+  const { serviceLabel, ...helper } = parts.fetchHelper;
   const spec = {
     name: frame.name,
     ...optional("title", title),
@@ -1263,13 +1367,13 @@ function deriveSharedStyleSpec(
   // select the shared client is `fetchHelper.handWritten` — recorded, so it regenerates as written
   // (0.16.0 and earlier wrote every servers connector that way). Standalone has only the one form.
   const selects = usesJsonApiKit(spec as unknown as ConnectorSpec);
-  if (jsonApi !== undefined && !selects) {
+  if (parts.jsonApiRecognized && !selects) {
     return blocked(
       "fetch-helper:json-api-mismatch",
       "this module fetches through the shared JSON client, but its spec selects the hand-written helpers",
     );
   }
-  if (jsonApi === undefined && servers && selects) {
+  if (!parts.jsonApiRecognized && parts.servers && selects) {
     spec.fetchHelper = { ...spec.fetchHelper, handWritten: true as const };
   }
   return {

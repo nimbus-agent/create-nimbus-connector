@@ -128,30 +128,41 @@ export function recognizeCliRunner(
     const decl = constDecl(statement);
     const args = callTo(decl?.init, "createCliJsonRunner", 2);
     if (decl === undefined || args === undefined) continue;
-    if (!isIdent(args[1], "nimbusSpawn")) return undefined;
-    const props = bareKeyedProps(args[0]);
-    if (props === undefined || (props.length !== 3 && props.length !== 4)) return undefined;
-    const [argvProp, labelProp, emptyProp, envProp] = props;
-    if (argvProp?.key !== "argv" || labelProp?.key !== "label") return undefined;
-    if (emptyProp?.key !== "emptyResult") return undefined;
-    const arrow = arrowFn(argvProp.value);
-    if (arrow === undefined || arrow.isAsync || arrow.isBlock) return undefined;
-    if (arrow.params.length !== 1 || !isIdent(arrow.params[0], ARGV)) return undefined;
-    const argv = argvAround(arrow.body, ARGV);
-    const label = stringLit(labelProp.value);
-    const empty = emptyResult(emptyProp.value);
-    if (argv === undefined || label === undefined || empty === undefined) return undefined;
-    let env: CliEnv = "process";
-    if (envProp !== undefined) {
-      if (envProp.key !== "env") return undefined;
-      if (isIdent(envProp.value, AWS_CLI_ENV)) env = "aws";
-      else if (isIdent(envProp.value, "gcloudEnv")) env = "gcloud";
-      else return undefined;
-    }
+    const runner = readRunnerConfig(args, decl.name);
+    if (runner === undefined) return undefined;
     claims.claim([statement], "cli-runner");
-    return { ...argv, local: decl.name, label, empty, env };
+    return runner;
   }
   return undefined;
+}
+
+/** The `env:` entry of a runner config, or undefined for an expression the emitter never writes. */
+function runnerEnv(envProp: { key: string; value: AstNode } | undefined): CliEnv | undefined {
+  if (envProp === undefined) return "process";
+  if (envProp.key !== "env") return undefined;
+  if (isIdent(envProp.value, AWS_CLI_ENV)) return "aws";
+  if (isIdent(envProp.value, "gcloudEnv")) return "gcloud";
+  return undefined;
+}
+
+/** One `createCliJsonRunner(<config>, nimbusSpawn)` call read into a `CliRunner`, or refused. */
+function readRunnerConfig(args: readonly AstNode[], local: string): CliRunner | undefined {
+  if (!isIdent(args[1], "nimbusSpawn")) return undefined;
+  const props = bareKeyedProps(args[0]);
+  if (props === undefined || (props.length !== 3 && props.length !== 4)) return undefined;
+  const [argvProp, labelProp, emptyProp, envProp] = props;
+  if (argvProp?.key !== "argv" || labelProp?.key !== "label") return undefined;
+  if (emptyProp?.key !== "emptyResult") return undefined;
+  const arrow = arrowFn(argvProp.value);
+  if (arrow === undefined || arrow.isAsync || arrow.isBlock) return undefined;
+  if (arrow.params.length !== 1 || !isIdent(arrow.params[0], ARGV)) return undefined;
+  const argv = argvAround(arrow.body, ARGV);
+  const label = stringLit(labelProp.value);
+  const empty = emptyResult(emptyProp.value);
+  const env = runnerEnv(envProp);
+  if (argv === undefined || label === undefined || empty === undefined) return undefined;
+  if (env === undefined) return undefined;
+  return { ...argv, local, label, empty, env };
 }
 
 /**
@@ -184,15 +195,13 @@ export function normalizedSource(text: string): string {
   while (i < text.length) {
     const c = text[i] as string;
     if (c === '"' || c === "'" || c === "`") {
-      let j = i + 1;
-      while (j < text.length && text[j] !== c) j += text[j] === "\\" ? 2 : 1;
-      out += text.slice(i, j + 1);
-      i = j + 1;
+      const end = quotedEnd(text, i);
+      out += text.slice(i, end + 1);
+      i = end + 1;
     } else if (/\s/.test(c)) {
-      let j = i;
-      while (j < text.length && /\s/.test(text[j] as string)) j++;
-      if (word.test(out.at(-1) ?? "") && word.test(text[j] ?? "")) out += " ";
-      i = j;
+      const next = spaceEnd(text, i);
+      if (word.test(out.at(-1) ?? "") && word.test(text[next] ?? "")) out += " ";
+      i = next;
     } else if (c === "," && /^\s*[\])}]/.test(text.slice(i + 1))) {
       i++;
     } else {
@@ -201,6 +210,21 @@ export function normalizedSource(text: string): string {
     }
   }
   return out;
+}
+
+/** The index of the quote closing the literal opened at `start` (the end of `text` if unclosed). */
+function quotedEnd(text: string, start: number): number {
+  const quote = text[start];
+  let j = start + 1;
+  while (j < text.length && text[j] !== quote) j += text[j] === "\\" ? 2 : 1;
+  return j;
+}
+
+/** The index of the first non-whitespace character at or after `start`. */
+function spaceEnd(text: string, start: number): number {
+  let j = start;
+  while (j < text.length && /\s/.test(text[j] as string)) j++;
+  return j;
 }
 
 /** Claims `function awsCliEnv()` when it is exactly the emitted builder; reports whether it was. */
@@ -336,15 +360,22 @@ export function recognizeCliHandler(
 
   const fields = { command, ...(flags.length === 0 ? {} : { flags }), args: merged };
   const tail = section.rest.slice(-tailLength);
-  if (!write) {
-    const call = awaited(callTo(returnArgument(tail[0]), "jsonResult", 1)?.[0]);
-    const runnerArgs = callArgs(call);
-    const runner = identName(calleeOf(call));
-    if (runner === undefined || runnerArgs?.length !== 1 || !isIdent(runnerArgs[0], ARGV)) {
-      return undefined;
-    }
-    return { ...fields, runner };
+  return write ? readWriteTail(fields, tail) : readReadTail(fields, tail[0]);
+}
+
+/** A read's tail: `return jsonResult(await <runner>(args));`. */
+function readReadTail<F extends object>(fields: F, statement: AstNode | undefined) {
+  const call = awaited(callTo(returnArgument(statement), "jsonResult", 1)?.[0]);
+  const runnerArgs = callArgs(call);
+  const runner = identName(calleeOf(call));
+  if (runner === undefined || runnerArgs?.length !== 1 || !isIdent(runnerArgs[0], ARGV)) {
+    return undefined;
   }
+  return { ...fields, runner };
+}
+
+/** A write's tail: the `runCliOkThrowing(argv, env)` spawn and `return jsonResult({ ok: true });`. */
+function readWriteTail<F extends object>(fields: F, tail: readonly (AstNode | undefined)[]) {
   const spawn = callTo(awaited(expressionOf(tail[0])), "runCliOkThrowing", 2);
   const argv = argvAround(spawn?.[0], ARGV);
   const env = writeEnv(spawn?.[1]);

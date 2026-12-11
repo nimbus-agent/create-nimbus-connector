@@ -310,7 +310,7 @@ function cliSteps(spec: ConnectorSpec, read: ReadFile, dir: string): (FileEdit |
   const guards = read(CLI_GUARDS_TEST);
   const manual = `${CLI_GUARDS_TEST}: add "${dir}" to EXPECTED_SPAWNING in sorted position.`;
   const lines = guards?.split("\n");
-  const start = lines?.findIndex((l) => l === SPAWNING_HEADER) ?? -1;
+  const start = lines?.indexOf(SPAWNING_HEADER) ?? -1;
   if (guards === undefined || lines === undefined || !once(guards, SPAWNING_HEADER)) {
     out.push(manual);
     return out;

@@ -547,7 +547,7 @@ function renderOpenapiRefusals(docPath: string, refusals: readonly Refusal[]): s
  *
  * **The spec goes to stdout and everything else to stderr**, which is the reason this prints
  * rather than writing a file: `--from-openapi doc.yaml --op listWidgets > widgets.spec.json`
- * leaves a file that `--spec` reads directly, while the notes — each a `TODO:` recording
+ * leaves a file that `--spec` reads directly, while the notes — each a to-do note recording
  * something the document could not state, or something the spec language could not carry
  * unchanged — stay on the terminal where the author will see them. A written file would have to
  * choose between putting the notes in it (and breaking the JSON) and dropping them (and losing
@@ -569,7 +569,7 @@ function assembleDocumentSpec(loaded: LoadedDocument, docPath: string, ids: read
   // so the printed file is the list. This says the file is a draft, which the file cannot.
   //
   // "style" and "syncInterval" are named separately rather than folded into the sentence: they
-  // are placeholders too, but an enum and a positive integer cannot hold a "TODO:" marker, so a
+  // are placeholders too, but an enum and a positive integer cannot hold a to-do marker, so a
   // note claiming every placeholder is marked would be false for exactly those two.
   console.error(
     'note: every "TODO:" in the printed spec is a value the document could not state. "style" ' +
