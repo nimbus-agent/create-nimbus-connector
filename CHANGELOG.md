@@ -26,6 +26,8 @@ is written next to the step.
   byte-locked fixture is unchanged. A spec value containing one of them now regenerates with
   that character escaped.
 
+*Nothing pending.*
+
 ## [0.20.1](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.20.0...create-nimbus-connector-v0.20.1) (2026-12-11)
 
 
