@@ -2,21 +2,15 @@
  * Generates each standalone fixture into a temp tree, installs a real @nimbus-dev/sdk into
  * it, builds it, and drives the result over stdio.
  *
- * What remains here is everything that needs those subprocesses. The pieces that decide
+ * What remains here is everything that needs those subprocesses. (The install step's and the
+ * manifest check's decisions are scripts/_lib/standalone-steps.ts.) The pieces that decide
  * something from their arguments alone live in scripts/_lib/ — sdk-pkg.ts (which SDK, and
  * whether it is built), mcp-frames.ts (reading the tools/list reply), escaping-imports.ts,
  * checks.ts — where they are unit-tested. See scripts/_lib/mcp-frames.ts's header for why
  * the split has to fall exactly there.
  */
 
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,23 +24,21 @@ import {
 } from "../src/format.ts";
 import { run } from "../src/golden/run.ts";
 import { parseSpec } from "../src/spec.ts";
-import { type Check, isUnpublishedFloorFailure, standaloneReport } from "./_lib/checks.ts";
+import { type Check, standaloneReport } from "./_lib/checks.ts";
 import { findEscapingImports } from "./_lib/escaping-imports.ts";
 import {
   acceptedHandshakeCheck,
   gatewayHello,
   type HelloParser,
   initializeFrame,
-  installedSdkVersion,
   loadSdkUnderTest,
-  manifestValidatorCheck,
   noHelloCheck,
-  RFC0024_FIRST_RELEASE,
   refusedHandshakeCheck,
   splitOpening,
 } from "./_lib/handshake-peer.ts";
 import { toolsListCheck } from "./_lib/mcp-driver.ts";
-import { assertLocalSdkBuilt, modeBanner, resolveSdkPkg, withLocalSdk } from "./_lib/sdk-pkg.ts";
+import { assertLocalSdkBuilt, modeBanner, resolveSdkPkg } from "./_lib/sdk-pkg.ts";
+import { installChecks, manifestCheck } from "./_lib/standalone-steps.ts";
 
 /**
  * Both emission styles, because they import the kit differently and only one of them was
@@ -91,76 +83,6 @@ const FIXTURES = [
   "zzhandshake",
 ] as const;
 const scriptDir = dirname(fileURLToPath(import.meta.url));
-
-/**
- * The install step. With a local SDK it rewrites the package's dependency and installs with
- * `--force`; in `--registry` mode it installs exactly what the generator emitted, so a failure
- * is a real consumer's failure. The one exception, and only one: the fixture declares a floor
- * that is not published yet. Every later check needs node_modules, so without this a single
- * unresolvable dependency reports as nine further failures that say nothing — which is exactly
- * what Stage D's two search fixtures did while @nimbus-dev/sdk ^1.15.0 sat on an unmerged
- * branch. One SKIP naming the version is the honest report, and main() below refuses to call
- * the run green when it happens.
- */
-function installChecks(
-  name: string,
-  outDir: string,
-  sdkPkg: string | undefined,
-  declaredSdkDep: string,
-): Check[] {
-  const pkgPath = join(outDir, "package.json");
-  if (sdkPkg !== undefined) {
-    writeFileSync(pkgPath, withLocalSdk(readFileSync(pkgPath, "utf8"), sdkPkg));
-
-    // --force so a rebuilt SDK at the same path and version is not served from bun's cache.
-    // The temp dir is fresh so node_modules is empty, but the cached *file:* package is not.
-    return [{ name: "bun install", ...run(["bun", "install", "--force"], outDir) }];
-  }
-  console.log(`  ${name}: installing @nimbus-dev/sdk ${declaredSdkDep} as emitted`);
-  const install = run(["bun", "install"], outDir);
-  if (!install.ok && isUnpublishedFloorFailure(install.output, declaredSdkDep)) {
-    return [
-      {
-        name: `bun install (@nimbus-dev/sdk ${declaredSdkDep})`,
-        ok: true,
-        skipped: true,
-        output:
-          `@nimbus-dev/sdk ${declaredSdkDep} is not on the registry yet, so this fixture's ` +
-          "checks cannot run in --registry mode. Nothing is verified about it here. " +
-          "Run the harness against a local SDK checkout to cover it before the release, " +
-          "and re-run this mode after the release lands — it needs no edit to re-enable.",
-      },
-    ];
-  }
-  return [{ name: "bun install", ...install }];
-}
-
-/**
- * The manifest validator check, guarded: an unreadable installed version makes
- * validatorCheckMode throw (deliberately, rather than skip), and that is this fixture's FAIL row,
- * not main()'s crash. The later checks still run, since they do not depend on the manifest.
- */
-function manifestCheck(
-  outDir: string,
-  sdkPkg: string | undefined,
-  validate: Parameters<typeof manifestValidatorCheck>[0]["validate"],
-): Check {
-  try {
-    return manifestValidatorCheck({
-      registry: sdkPkg === undefined,
-      installedVersion: installedSdkVersion(outDir),
-      firstRelease: RFC0024_FIRST_RELEASE,
-      validate,
-      manifestText: readFileSync(join(outDir, "nimbus.extension.json"), "utf8"),
-    });
-  } catch (error) {
-    return {
-      name: "validateManifest(nimbus.extension.json) returns []",
-      ok: false,
-      output: error instanceof Error ? error.message : String(error),
-    };
-  }
-}
 
 /** Generate, install, build and drive one fixture. Its temp tree is removed either way. */
 async function runFixture(NAME: string, sdkPkg: string | undefined): Promise<Check[]> {

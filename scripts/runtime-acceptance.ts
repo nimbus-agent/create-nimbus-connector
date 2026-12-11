@@ -25,24 +25,23 @@
  * URL is pointed at it.
  *
  * What stays here is what a unit test cannot run: installing each generated package and driving
- * its server. The scenarios — each connector's spec, its credentials, the calls it is driven
+ * its server. The loop around them is scripts/_lib/runtime-driver.ts, which a test runs with
+ * stand-ins for those two steps. The scenarios — each connector's spec, its credentials, the calls it is driven
  * through — and the checks that judge its traffic live in scripts/_lib/runtime-scenarios.ts, where
  * test/scripts/runtime-scenarios.test.ts shows every check failing on the traffic of a connector
  * that gets it wrong.
  */
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeFiles } from "../src/cli.ts";
 import { generate } from "../src/emit/index.ts";
 import { formatAll, initFormatter } from "../src/format.ts";
 import { parseSpec } from "../src/spec.ts";
-import type { Check } from "./_lib/checks.ts";
-import { type Recorded, startApi } from "./_lib/fake-api.ts";
 import { callTools } from "./_lib/mcp-driver.ts";
-import { RUNTIME_SCENARIOS, runtimeReport } from "./_lib/runtime-scenarios.ts";
+import { runRuntimeScenarios } from "./_lib/runtime-driver.ts";
+import { RUNTIME_SCENARIOS } from "./_lib/runtime-scenarios.ts";
 import { resolveSdkPkg, withLocalSdk } from "./_lib/sdk-pkg.ts";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
@@ -65,36 +64,12 @@ async function main(argv: readonly string[]): Promise<void> {
   const sdkPkg = resolveSdkPkg(argv, process.env["NIMBUS_SDK_ROOT"], scriptDir);
 
   await initFormatter();
-  const recorded: Recorded[] = [];
-  const { server, base } = startApi(recorded);
-  const root = mkdtempSync(join(tmpdir(), "cnc-runtime-"));
-  const checks: Check[] = [];
-
-  try {
-    // One scenario at a time against the one fake API. Each judge is handed only the requests
-    // made since its own scenario started, which is what keeps "two tool calls, one exchange" a
-    // statement about one connector rather than about the whole run. That is why both awaits
-    // below stay in the loop rather than going to Promise.all: two scenarios in flight at once
-    // would land both connectors' requests in one slice — and materialize's `bun install` is a
-    // spawnSync, which Promise.all could not overlap anyway.
-    for (const scenario of RUNTIME_SCENARIOS) {
-      const dir = join(root, scenario.name);
-      await materialize(scenario.spec(base), dir, sdkPkg); // NOSONAR S9382: materialize's bun install is a spawnSync, which Promise.all could not overlap
-      const before = recorded.length;
-      const results = await callTools(dir, { ...scenario.env }, scenario.calls, scenario.gapMs); // NOSONAR S9382: the judge reads recorded.slice(before)
-      checks.push(...scenario.judge(recorded.slice(before), results));
-    }
-  } finally {
-    // `true` is what lets this await settle at once. An idle keep-alive would not hold it up
-    // either way, but the default stop() waits for a request still in flight to finish (Bun's own
-    // doc; probed 2026-10-04 with a request whose body never arrived), and `true` cuts it off.
-    await server.stop(true);
-    rmSync(root, { recursive: true, force: true });
-  }
-
-  const { lines, failure } = runtimeReport(checks);
-  for (const line of lines) console.log(line);
-  if (failure !== undefined) throw new Error(failure);
+  await runRuntimeScenarios({
+    scenarios: RUNTIME_SCENARIOS,
+    materialize: (spec, dir) => materialize(spec, dir, sdkPkg),
+    drive: (dir, scenario) => callTools(dir, { ...scenario.env }, scenario.calls, scenario.gapMs),
+    log: console.log,
+  });
 }
 
 // Guarded exactly as src/cli.ts is. argv used to be consumed at module scope, so importing

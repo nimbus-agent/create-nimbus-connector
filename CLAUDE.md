@@ -262,8 +262,12 @@ src/golden/        checkout-root resolution (Nimbus, SDK), snapshots, the subpro
 src/cli.ts         main() and its I/O: reading specs and documents, writeFiles, USAGE
                    (excluded from coverage with prompts.ts — driven through the real binary)
 src/cli-args.ts    arg parsing and the flag combinations the CLI refuses
+src/cli-plan.ts    what the CLI decides around its I/O: output location, refusals, USAGE, and every
+                   line a dry run or a real run prints (graded; cli.ts only prints and writes them)
+src/cli-openapi.ts --from-openapi's decisions: --op selection, refusal and listing text
 src/prompts.ts     the interactive spec questionnaire (excluded from coverage with cli.ts)
 src/prompt-spec.ts buildSpec — the questionnaire's answers turned into a spec
+src/questionnaire.ts the questions, validators and bounded re-asking, over an injected `ask`
 src/servers-root.ts  finding a nimbus-mcp-servers checkout, registering the export, reading its dependency ranges
 src/next-steps.ts  the target-side edits the CLI prints (count, launcher doc, write-scope table)
                    and never makes, and the parser `bun run acceptance` applies them with

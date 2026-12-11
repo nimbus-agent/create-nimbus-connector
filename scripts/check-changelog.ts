@@ -20,18 +20,24 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { changelogVerdict } from "./_lib/changelog-gate.ts";
+import { printChangelogVerdict } from "./_lib/changelog-gate.ts";
 
 const CHANGELOG_PATH = join(dirname(fileURLToPath(import.meta.url)), "..", "CHANGELOG.md");
 
-function main(): void {
-  const { lines, exitCode } = changelogVerdict(readFileSync(CHANGELOG_PATH, "utf8"));
-  for (const line of lines) console.log(line);
-  if (exitCode !== 0) process.exit(exitCode);
+/**
+ * Grades `path`, printing through `log`, and returns the exit code. Parameters with the real file
+ * and `console.log` as defaults so a test can grade a temp file; the `process.exit` stays in the
+ * guard below, where a test never reaches it.
+ */
+export function main(
+  path: string = CHANGELOG_PATH,
+  log: (line: string) => void = console.log,
+): 0 | 1 {
+  return printChangelogVerdict(readFileSync(path, "utf8"), log);
 }
 
 // Guarded as every other driver here is, so importing this file neither reads CHANGELOG.md nor
-// calls process.exit.
-if (import.meta.main) {
-  main();
-}
+// sets an exit code.
+// The exit code is set rather than passed to process.exit: nothing else is pending in this
+// process, so it ends at once with that code, and the guard stays one line.
+if (import.meta.main) process.exitCode = main();
