@@ -17,7 +17,14 @@ section carries no `###` sub-heading and no bulleted entry. The gate runs before
 `npm publish`, because npm cannot unpublish after 72 hours; the recovery path when it fires
 is written next to the step.
 
-*Nothing pending.*
+### Emitted bytes
+
+* **emit:** spec values written into generated source as string literals (header names and
+  values, env var names, auth schemes, token URLs, `fetchHelper.base`, `serviceLabel`) now
+  escape `<`, `>`, U+2028 and U+2029 as `\u` sequences. The literal denotes the same string,
+  and a value without those characters emits **byte-for-byte what it did before**: every
+  byte-locked fixture is unchanged. A spec value containing one of them now regenerates with
+  that character escaped.
 
 ## [0.20.1](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.20.0...create-nimbus-connector-v0.20.1) (2026-12-11)
 
