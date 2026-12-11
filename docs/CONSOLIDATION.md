@@ -1,15 +1,14 @@
-# Consolidation — one scaffolder for the org
+# Consolidation — two scaffolders, one job each
 
-The organisation ships two connector scaffolders, and the stated direction is that this one
-absorbs the other. That is a destination with conditions attached, **not a deprecation
-announcement**: both tools ship today, and nothing here schedules the other's retirement.
+The organisation ships two connector scaffolders. The direction used to be that this one absorbs
+the other. **Decided 2026-12-11: it does not.** This tool is the org's TypeScript connector
+generator; `@nimbus-dev/create-connector` keeps `npm create` and Python; each links to the other.
+Neither is deprecated, and neither published entry point changes.
 
-This page is the conditions. [ROADMAP § Stage G](./ROADMAP.md#stage-g--consolidation--) points
-here, and this page is the whole of what that stage means. It is a separate document rather
-than a roadmap section because most of it is not a backlog: of the four preconditions below,
-one is an emitter change this repository could make, one is a thing this repository has decided
-**not** to do, one belongs to the SDK repository, and one is owned by neither. Only the first is
-a checkbox, and a stage of four `[ ]` bullets would have said otherwise.
+This page is the four preconditions that retirement was gated on, kept as the record of how that
+was decided. [ROADMAP § Stage G](./ROADMAP.md#stage-g--consolidation-x) points here. Two of the
+four were met (1, the handshake; 4, the `permissions` shape) and two settled the question against
+retirement (2, Python; 3, `npm create`).
 
 ## How to read the cross-repo claims on this page
 
@@ -54,14 +53,14 @@ target, not any of the four preconditions' dated facts.
 | --- | --- | --- |
 | Approach | fixed templates | JSON spec → emitted source |
 | Languages | TypeScript, Python | TypeScript |
-| Output shape | the contract-version handshake, then MCP over stdio | MCP over stdio, the existing corpus shape |
+| Output shape | the contract-version handshake, then MCP over stdio | MCP over stdio, the existing corpus shape; standalone packages that declare `contractVersions` handshake first |
 | Starting point | greenfield project | a described connector |
 | Runtime | Node (`engines.node >= 22`) | Bun |
 | Verified by | CI generates, installs, builds and runs it | round trip, snapshots, and `acceptance` against a nimbus-mcp-servers checkout |
 
-Two tools with near-identical names is a choice users should not have to make, which is the
-whole motivation. Until the preconditions below are met, both ship and the READMEs cross-link
-so an author can tell which one they want.
+Two tools with near-identical names was the motivation for converging them. The answer reached is
+to make the choice easy rather than to remove it: the READMEs cross-link, and each says when to
+reach for the other.
 
 ## The four preconditions
 
@@ -182,6 +181,8 @@ every new emitter path. **Still true 2026-12-07:** none of nimbus-mcp-servers' 1
 
 ### 2. Python — unschedulable here, and not because of effort
 
+**Settled 2026-12-11: Python stays with the SDK's template.** What follows is why.
+
 This is the one precondition that is not waiting on a decision. It is stated so that nobody
 schedules it, because every quality mechanism this project has is unavailable for Python output:
 
@@ -210,6 +211,9 @@ machinery to give up for no gain. Emitting Python is therefore not a roadmap ite
 capacity; it is a thing this generator would do worse than the tool that already does it.
 
 ### 3. `npm create` — release infrastructure, not a generator feature
+
+**Settled 2026-12-11: the entry point stays with the SDK.** No takeover, no shim, no deprecation
+notice. What follows is why that was the answer.
 
 `npm create @nimbus-dev/connector` resolves to `@nimbus-dev/create-connector`, which is
 published (`latest` 0.1.0 on the npm registry, checked 2026-08-07; `latest` 0.3.1, published
@@ -297,8 +301,8 @@ home of spec-driven generation. The cross-link now runs both ways.
 
 ## What consolidation does not mean
 
-- **It is not a deprecation.** Nothing above schedules a removal, and until all four
-  preconditions are met, both tools ship.
+- **It is not a deprecation.** Nothing above schedules a removal; both tools ship, each for its
+  own job.
 - **It is not absorbing the other tool's decisions.** The scoped-name reasoning, the Python
   template's inlined kit lines and the SDK's manifest contract are the SDK's to change. This
   page records them; it does not overrule them.
