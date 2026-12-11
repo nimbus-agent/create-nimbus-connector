@@ -114,6 +114,18 @@ export async function initFormatter(
   unavailableReason = undefined;
 }
 
+/**
+ * TEST-ONLY: forget the loaded formatter so the next initFormatter() runs again, with an injected
+ * loader. Never called from production code; the load-failure tests reset in both beforeEach and
+ * afterEach so no other file sees an unformatted module.
+ */
+export function resetFormatterForTests(): void {
+  cached = undefined;
+  initialised = false;
+  available = false;
+  unavailableReason = undefined;
+}
+
 export function formatterAvailable(): boolean {
   return available;
 }

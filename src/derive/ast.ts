@@ -82,6 +82,17 @@ export async function initParser(
   }
 }
 
+/**
+ * TEST-ONLY: forget the loaded parser so the next initParser() runs again, with an injected
+ * loader. Never called from production code; the load-failure tests reset in both beforeEach and
+ * afterEach so no other file sees a parser-less module.
+ */
+export function resetParserForTests(): void {
+  parse = undefined;
+  initialised = false;
+  unavailableReason = undefined;
+}
+
 export function parserAvailable(): boolean {
   return parse !== undefined;
 }

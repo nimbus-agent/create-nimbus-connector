@@ -1,17 +1,26 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import {
+  initParser,
+  parseModule,
+  parserAvailable,
+  parserUnavailableReason,
+  resetParserForTests,
+} from "../../src/derive/ast.ts";
 
-// A fresh module instance per test (query-string import), because initParser() is idempotent and
-// the shared instance has already loaded the real parser.
-async function freshAst(tag: string): Promise<typeof import("../../src/derive/ast.ts")> {
-  return (await import(
-    `../../src/derive/ast.ts?${tag}`
-  )) as typeof import("../../src/derive/ast.ts");
-}
+// Reset on both sides: bun runs many test files in one process, and every other file expects the
+// real parser loaded.
+beforeEach(() => {
+  resetParserForTests();
+});
+
+afterEach(async () => {
+  resetParserForTests();
+  await initParser();
+});
 
 describe("initParser when the parser cannot load", () => {
   it("reports an absent parser, and parseModule throws that reason", async () => {
-    const ast = await freshAst("absent");
-    await ast.initParser(() =>
+    await initParser(() =>
       Promise.reject(
         Object.assign(new Error("not found"), {
           code: "ERR_MODULE_NOT_FOUND",
@@ -19,22 +28,20 @@ describe("initParser when the parser cannot load", () => {
         }),
       ),
     );
-    expect(ast.parserAvailable()).toBe(false);
-    const reason = ast.parserUnavailableReason();
+    expect(parserAvailable()).toBe(false);
+    const reason = parserUnavailableReason();
     expect(reason).toContain("bun add @babel/parser");
-    expect(() => ast.parseModule("const a = 1;\n")).toThrow(reason as string);
+    expect(() => parseModule("const a = 1;\n")).toThrow(reason as string);
   });
 
   it("reports a broken install with the underlying error", async () => {
-    const ast = await freshAst("broken");
-    await ast.initParser(() => Promise.reject(new Error("wasm exploded")));
-    expect(ast.parserAvailable()).toBe(false);
-    expect(ast.parserUnavailableReason()).toContain("installed but failed to load");
-    expect(ast.parserUnavailableReason()).toContain("wasm exploded");
+    await initParser(() => Promise.reject(new Error("wasm exploded")));
+    expect(parserAvailable()).toBe(false);
+    expect(parserUnavailableReason()).toContain("installed but failed to load");
+    expect(parserUnavailableReason()).toContain("wasm exploded");
   });
 
-  it("names initParser when called before init", async () => {
-    const ast = await freshAst("uninitialised");
-    expect(() => ast.parseModule("x")).toThrow(/initParser/);
+  it("names initParser when called before init", () => {
+    expect(() => parseModule("x")).toThrow(/initParser/);
   });
 });
