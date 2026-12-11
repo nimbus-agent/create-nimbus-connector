@@ -411,38 +411,20 @@ describe("acceptedHandshakeCheck", () => {
     expect(got.output).toContain("missing a_two");
   });
 
-  it("fails a banner before the hello", async () => {
-    const got = await accept("banner");
-    expect(got.ok).toBe(false);
-    expect(got.output).toContain('"banner"');
-  });
-
   it("fails a hello declaring the wrong set", async () => {
     expect((await accept("wrongset")).ok).toBe(false);
   });
 
-  it("fails a connector that mangles a character split across writes", async () => {
-    const got = await accept("lossy");
+  it.each([
+    ["a banner before the hello", "banner", '"banner"'],
+    ["a connector that mangles a character split across writes", "lossy", "byte-for-byte"],
+    ["a connector that writes nothing", "silent", "wrote no line"],
+    ["a connector that exits after the handshake", "die-after-hello", "unanswered"],
+    ["a refused request", "list-error", "request refused"],
+  ])("fails %s", async (_label, mode, expected) => {
+    const got = await accept(mode);
     expect(got.ok).toBe(false);
-    expect(got.output).toContain("byte-for-byte");
-  });
-
-  it("fails a connector that writes nothing", async () => {
-    const got = await accept("silent");
-    expect(got.ok).toBe(false);
-    expect(got.output).toContain("wrote no line");
-  });
-
-  it("fails a connector that exits after the handshake", async () => {
-    const got = await accept("die-after-hello");
-    expect(got.ok).toBe(false);
-    expect(got.output).toContain("unanswered");
-  });
-
-  it("fails a refused request", async () => {
-    const got = await accept("list-error");
-    expect(got.ok).toBe(false);
-    expect(got.output).toContain("request refused");
+    expect(got.output).toContain(expected);
   });
 
   it("fails, naming the deadline, a connector that never answers", async () => {
