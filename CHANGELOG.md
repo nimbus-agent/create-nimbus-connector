@@ -19,6 +19,13 @@ is written next to the step.
 
 *Nothing pending.*
 
+## [0.20.1](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.20.0...create-nimbus-connector-v0.20.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* say why the servers target refuses contractVersions — the gateway never handshakes a bundled connector ([#169](https://github.com/nimbus-agent/create-nimbus-connector/issues/169)) ([15fa673](https://github.com/nimbus-agent/create-nimbus-connector/commit/15fa67334dc33fc09461fdf4ce2238629bd80c40))
+
 ## [0.20.0](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.19.0...create-nimbus-connector-v0.20.0) (2026-12-10)
 
 
