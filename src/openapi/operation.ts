@@ -45,7 +45,7 @@
  * **What this deliberately does not decide.** No `effect` — an OpenAPI document carries nothing
  * that answers it, and the corpus is emphatic that deriving HITL from the HTTP method is wrong
  * for a third of connectors, so a non-GET operation carries a note asking for it instead.
- * No `description` when the operation supplies no `summary`; Task 3 owns the `TODO:` placeholder
+ * No `description` when the operation supplies no `summary`; Task 3 owns the to-do placeholder
  * for that, and `notes` is what it folds into the description it writes.
  *
  * **On `$ref` siblings.** `resolveRefs` replaces a referenced node whole, dropping any
@@ -78,7 +78,7 @@ import {
 export type MappedTool = {
   /** A tool object for `ToolSchema`. Task 3 folds it into a spec and parses the whole thing. */
   tool: Record<string, unknown>;
-  /** Human-facing TODO fragments Task 3 folds into the tool's description string. */
+  /** Human-facing to-do fragments Task 3 folds into the tool's description string. */
   notes: string[];
 };
 
@@ -966,7 +966,7 @@ function mapBodyProperties(rootSchema: unknown, c: Collected): MappedProperty[] 
  * disambiguated instead, on the same argument that justifies slugifying at all: the argument name
  * is spec-internal, the `query` entry carries the document's own spelling, and the path template
  * carries the position, so a suffixed second name would emit a byte-identical request plus a
- * `TODO:` note. It is refused today because a refusal that names both sources is easier to act on
+ * to-do note. It is refused today because a refusal that names both sources is easier to act on
  * than a renamed argument nobody asked for. Two things move with that decision if it is ever
  * revisited: `renderSpecPath`'s `slugFor` map is keyed by document name and would need the
  * `(name, in)` pair instead, and the suffixing rule would itself have to stay injective.

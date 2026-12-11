@@ -15,7 +15,8 @@
  * 2. **A placeholder that parses** — `style`, `syncInterval`, `minNimbusVersion`, `displayName`,
  *    `serviceLabel`, the connector `description`, and a tool description the document leaves out.
  *    These stand in for Nimbus conventions no document states, where any value is provisional and
- *    the author is expected to set it, so they carry a `TODO:` marker wherever the field is prose.
+ *    the author is expected to set it, so they carry a to-do marker (the prefix the
+ *    `PLACEHOLDER` strings below spell out) wherever the field is prose.
  *    They live in `PLACEHOLDER`, in one place, so the set is readable at a glance.
  * 3. **Derived by this generator's own conventions** — the fetch helper's `local`, the env
  *    accessor's `local`, and the credential variable names, all following the shapes the
@@ -33,7 +34,7 @@
  * only record that a generated tool's `min`/`max` is INCLUSIVE where the document's bound was
  * exclusive — Task 2 chose to map and note rather than refuse, and the note is the entire honesty
  * of that trade. Summarising the notes, truncating them, or replacing them with a single
- * "TODO: review" turns a knowing divergence into a silent one.
+ * generic "review this" turns a knowing divergence into a silent one.
  *
  * **The refusal kinds**, each naming a construct rather than a symptom:
  *
@@ -100,11 +101,11 @@ export type Assembled =
  * document cannot supply is readable at a glance — and so that adding a field to the spec language
  * that a document cannot fill has one obvious place to go.
  *
- * The `TODO:` marker is prose-only, and that is a constraint rather than a style choice.
+ * The to-do marker is prose-only, and that is a constraint rather than a style choice.
  * `syncInterval` is a positive integer and `style` is an enum, so neither can carry one; they are
  * given a value that PARSES and is obviously provisional instead (and `syncInterval` /
  * `minNimbusVersion` are stated explicitly rather than left to the schema's default, so the author
- * sees them in the printed spec at all). `TODO: describe ${name}.` is the exact form
+ * sees them in the printed spec at all). `PLACEHOLDER.toolDescription` is the exact form
  * `src/prompt-spec.ts` writes, because a connector authored from a document and one authored
  * interactively should leave the same thing behind for their author to finish.
  *
@@ -130,7 +131,7 @@ const PLACEHOLDER = {
  * The credential variable names, following `src/prompts.ts`'s `${NAME}_TOKEN` convention.
  *
  * These are placeholders in the sense that no document states them — but they deliberately do NOT
- * carry a `TODO:` marker, because the marker's form is prose and an environment variable name
+ * carry the to-do marker, because the marker's form is prose and an environment variable name
  * cannot hold a colon or a space. A name derived from the connector's own name is both valid and
  * the one a user would have chosen, so it is derived rather than mangled.
  */
