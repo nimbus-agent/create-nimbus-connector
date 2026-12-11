@@ -158,9 +158,13 @@ declares the field, and `standalone-acceptance` plays the gateway's side against
 an `initialize` split mid-UTF-8, refusals that must exit 20, a BOM and CRLF that must be accepted, and
 a check that a non-declaring connector writes no hello.
 
-**Status: met for the standalone target.** What remains is the servers target, which is not this
-repository's to change, and the SDK-side companion work in
-[precondition 4](#4-the-permissions-shape-fork--owned-by-neither-repository). Two companion
+**Status: met (2026-12-11).** The standalone target handshakes; the servers target needs none.
+Re-read at Nimbus `e9f031d88`: the gateway handshakes only with an installed extension or an eval
+package, and a nimbus-mcp-servers connector is neither — it runs in-process under the gateway's
+`__nimbus-connector` role from a fixed registry, with no handshake, and is built into the gateway it
+would negotiate with. The generator refuses `contractVersions` on the servers target, naming
+`--standalone` ([ROADMAP Known limitations](./ROADMAP.md#known-limitations)). The SDK-side
+companion work was [precondition 4](#4-the-permissions-shape-fork--owned-by-neither-repository). Two companion
 nimbus-sdk changes landed alongside this one: RFC-0023, which states that an absent
 `contractVersions` means no handshake (settling the disagreement with §4 above in the host's
 favour), and RFC-0024, which makes the manifest validator accept the object-form `permissions` and

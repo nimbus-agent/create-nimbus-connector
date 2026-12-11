@@ -51,15 +51,18 @@ export function generate(spec: ConnectorSpec, options: GenerateOptions = {}): Ge
         "(the default target) instead of with --standalone.",
     );
   }
-  // The contract-version handshake is emitted by the standalone bootstrap only. The servers
-  // bootstrap is nimbus-mcp-servers' AGPL `shared/` (createConnectorServer), which this generator
-  // cannot change, so a declared contractVersions would be silently dropped. Refused by name.
+  // The contract-version handshake is emitted by the standalone bootstrap only. The gateway
+  // handshakes with installed extensions and eval packages, never with a bundled
+  // nimbus-mcp-servers connector, which runs in-process under its `__nimbus-connector` role: a
+  // servers connector waiting for a hello would hang there. Dropping the field silently would
+  // emit a manifest promising a handshake, so it is refused by name (docs/ROADMAP.md, Known
+  // limitations).
   if (target === "servers" && spec.contractVersions !== undefined) {
     throw new Error(
       `${spec.name} declares "contractVersions", which the servers target cannot emit: the ` +
-        "servers bootstrap is nimbus-mcp-servers' shared/ createConnectorServer, and the " +
-        "contract-version handshake is not part of it. Generate with --standalone instead " +
-        "of the default target.",
+        "gateway runs nimbus-mcp-servers connectors in-process and never handshakes with them, " +
+        "so a declaring connector would wait for a hello that never comes. Generate with " +
+        "--standalone instead of the default target.",
     );
   }
   return [
