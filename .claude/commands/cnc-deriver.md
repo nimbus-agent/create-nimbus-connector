@@ -20,7 +20,7 @@ two agree. It ships, and `--from-connector <dir>` is the same code pointed at a 
 `tools.ts` that the servers target emits, and the write-safety fields (`writeScope`, `mutates`,
 `recoverable`, `scopeTarget`, `preState`). A live nimbus-mcp-servers connector written in forms
 the generator never emits gets a blocker report, not an approximation. Measured against
-nimbus-mcp-servers at `24ae1f0` (2026-12-08): **0 of 100** live connectors derive without a blocker;
+nimbus-mcp-servers at `24ae1f0` (2026-12-11): **1 of 100** live connectors derives without a blocker;
 `docs/ROADMAP.md`'s *Known limitations* has what stops them, and the two bootstrap forms read as
 case 2. That is the measurement, not a shortcoming of it: the byte-comparison corpus gates (`diff:golden` and the
 `reach` tier harness) that once told "how far the deriver gets on the real corpus" are retired,
