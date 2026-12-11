@@ -270,9 +270,9 @@ accepts the object form.
 
 **Status: met (2026-12-11).** RFC-0024, "manifest validator accepts object-form `permissions`",
 closes the fork from the SDK's end and shipped in `@nimbus-dev/sdk` 3.1.0. `standalone-acceptance`
-checks every generated manifest with the SDK-under-test's `validateManifest`, in local mode and
-under `--registry`; an installed SDK older than 3.1.0 reports that check as `SKIP` by name rather
-than failing it. The generator still emits
+checks every generated manifest with the SDK-under-test's `validateManifest`. A local checkout always
+runs it, whatever its version; under `--registry`, an installed SDK older than 3.1.0 reports that
+check as `SKIP` by name rather than failing it. The generator still emits
 the object form and still adds no translation layer.
 
 ## The free interim item

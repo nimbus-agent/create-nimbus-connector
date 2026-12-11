@@ -447,7 +447,8 @@ declaring `--standalone` package handshakes before it serves MCP; `standalone-ac
 gateway's side against the `zzhandshake` fixture. The servers target does not emit the handshake
 (see [Known limitations](#known-limitations)). **Precondition 4 is met (2026-12-11):** RFC-0024
 closes it on the SDK side and shipped in `@nimbus-dev/sdk` 3.1.0, so `standalone-acceptance
---registry` runs every generated manifest through the published `validateManifest`. The marker
+--registry`, which installs 3.1.0 or later, runs every generated manifest through the published
+`validateManifest` (an installed SDK older than 3.1.0 would report that check as a named `SKIP`). The marker
 stays `[ ]`: preconditions 2 and 3 are unchanged, and the stage is the retirement of the other
 scaffolder, which none of this does.
 

@@ -234,8 +234,8 @@ nothing, is [TESTING.md](./TESTING.md).
    gateway's side (`scripts/_lib/handshake-peer.ts`): the hello first, then an `initialize` split
    mid-UTF-8, refusals that must exit 20, a BOM and CRLF that must be accepted, and a check that a
    non-declaring connector writes no hello. Every generated manifest is also checked with the
-   SDK-under-test's `validateManifest`, which is a named `SKIP` when the installed SDK predates
-   RFC-0024 (3.1.0).
+   SDK-under-test's `validateManifest`. A local checkout always runs it, whatever its version;
+   under `--registry` it is a named `SKIP` when the installed SDK predates RFC-0024 (3.1.0).
 
 `runtime:acceptance` sits alongside 4, executing generated connectors against a loopback HTTP
 server and asserting on the requests they actually make — the only check that observes runtime

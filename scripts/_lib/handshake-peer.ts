@@ -24,8 +24,8 @@ import { describeToolsList } from "./mcp-frames.ts";
 /**
  * The first @nimbus-dev/sdk release whose `validateManifest` accepts the object-form
  * `permissions` (RFC-0024) the generator emits. 3.0.0 predates it and reports every emitted
- * manifest as a violation, so an installed SDK older than this skips the check by name rather than
- * failing it. The type keeps `undefined` because `validatorCheckMode` still handles "no release
+ * manifest as a violation, so under `--registry` an installed SDK older than this skips the check
+ * by name rather than failing it; a local checkout always runs it. The type keeps `undefined` because `validatorCheckMode` still handles "no release
  * yet", the state this was in until 3.1.0; test/scripts/handshake-peer.test.ts pins the value.
  */
 export const RFC0024_FIRST_RELEASE: string | undefined = "3.1.0";

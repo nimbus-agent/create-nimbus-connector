@@ -95,8 +95,8 @@ A local run needs the SDK built (`bun run build` in the checkout) or it refuses 
 For a fixture that declares `contractVersions` (`zzhandshake`), the harness plays the gateway:
 its hello and a split-mid-character `initialize` in one write, a refusal that must exit 20, and
 BOM and CRLF hellos. Every other fixture must write no hello. Every manifest goes through the
-SDK-under-test's `validateManifest`. That one check reports `SKIP` by name only when the installed
-SDK predates object-form `permissions` (`RFC0024_FIRST_RELEASE`, 3.1.0, in
+SDK-under-test's `validateManifest`. A local checkout always runs it; under `--registry` that one
+check reports `SKIP` by name only when the installed SDK predates object-form `permissions` (`RFC0024_FIRST_RELEASE`, 3.1.0, in
 `scripts/_lib/handshake-peer.ts`), and a skip withholds the fully-verified sentence. A `--registry`
 run installs `^3.0.0`, which resolves to 3.1.0 or later, so a skip there is a failure to chase.
 
