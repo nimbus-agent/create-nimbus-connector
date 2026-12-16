@@ -26,9 +26,7 @@ export type StepIo = {
 
 const DEFAULT_STEP_IO: StepIo = {
   run,
-  log: (line) => {
-    console.log(line);
-  },
+  log: console.log,
 };
 
 /**
