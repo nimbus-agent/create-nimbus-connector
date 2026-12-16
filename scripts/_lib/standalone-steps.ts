@@ -24,6 +24,11 @@ export type StepIo = {
   readonly log: (line: string) => void;
 };
 
+const DEFAULT_STEP_IO: StepIo = {
+  run,
+  log: console.log,
+};
+
 /**
  * The install step. With a local SDK it rewrites the package's dependency and installs with
  * `--force`; in `--registry` mode it installs exactly what the generator emitted, so a failure
@@ -39,7 +44,7 @@ export function installChecks(
   outDir: string,
   sdkPkg: string | undefined,
   declaredSdkDep: string,
-  io: StepIo = { run, log: console.log },
+  io: StepIo = DEFAULT_STEP_IO,
 ): Check[] {
   const pkgPath = join(outDir, "package.json");
   if (sdkPkg !== undefined) {
