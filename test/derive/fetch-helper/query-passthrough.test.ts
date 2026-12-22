@@ -14,7 +14,7 @@ describe("recognizeFetchHelper", () => {
   // --- The absolute-URL passthrough, emitted IFF the spec declares a query tool (hasQueryTool,
   // src/emit/server/fetch-helper.ts). Recovered as EVIDENCE about the tools, not as a
   // `fetchHelper` field: `deriveSharedStyleSpec` cross-checks it against the recognized tools,
-  // and test/derive/query.test.ts drives both directions of that check end to end.
+  // and test/derive/query/derive-spec.test.ts drives both directions of that check end to end.
 
   describe("the query-tool passthrough const", () => {
     /** The zzquery-shaped read helper: no normalizeLeadingSlash, so the passthrough reads `path`. */

@@ -55,7 +55,7 @@ const ZZBODY_SPEC = {
   env: [{ vars: ["ZZBODY_TOKEN"], local: "headers", auth: "bearer" }],
   // `handWritten`: this file reads `renderBodyExpr`'s string form, `JSON.stringify({...})`, which
   // only the hand-written sender takes; the shared client's value form is read back by the last
-  // test below and by test/derive/json-api.test.ts.
+  // test below and by test/derive/json-api/read-back.test.ts.
   fetchHelper: {
     local: "zzGet",
     base: "https://api.zzbody.test",

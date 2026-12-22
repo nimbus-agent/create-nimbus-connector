@@ -252,7 +252,7 @@ const PROBED_WITHOUT_A_FIXTURE: Readonly<Record<string, (marker: string) => unkn
  * that reaches a position beats a probe that patches one, and the census assertion below forces
  * the move rather than leaving both. `env[].authScheme` left when `zzauth` set it, and
  * `contractVersions[]` (the ASCII-only `^[1-9][0-9]*$` pattern) when `zzhandshake` did — that
- * pattern's refusals are test/spec.test.ts's. Kept rather than removed, like round-trip.test.ts's
+ * pattern's refusals are test/spec/raw-splice-rules.test.ts's. Kept rather than removed, like round-trip.test.ts's
  * empty `PARTIAL_ROUND_TRIP`, as the documented home for the next pattern-guarded position that
  * genuinely has no fixture; the census assertion still reads it.
  */

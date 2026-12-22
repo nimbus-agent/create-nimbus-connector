@@ -13,7 +13,7 @@ const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 /**
  * The gate names, and the two halves — derived from `GATES` and its `needsRoot` discriminant, so
  * adding, renaming or reclassifying a gate changes what every document must say without anyone
- * editing this file.
+ * editing this module.
  */
 export const EVERY_GATE = GATES.map((g) => g.name);
 export const NEEDS_ROOT = GATES.filter((g) => g.root !== undefined).map((g) => g.name);

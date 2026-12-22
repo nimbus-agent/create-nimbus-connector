@@ -159,7 +159,7 @@ describe("a generated package containing a stub filter typechecks", () => {
 
 describe("a generated package containing a bespoke fieldsOf extractor typechecks", () => {
   /**
-   * Beyond this file, the extractor branch's emitted source is proven only by `acceptance` (the
+   * Beyond this test, the extractor branch's emitted source is proven only by `acceptance` (the
    * target's own checks) and standalone-acceptance --registry — one needs an AGPL
    * nimbus-mcp-servers checkout, the other the network. Neither runs in a bare `bun test`. This
    * spec forces every one of the branch's five new primitives into both the import list and the
@@ -168,7 +168,7 @@ describe("a generated package containing a bespoke fieldsOf extractor typechecks
    * guard (asObjectish) is unconditional. A wrong import name or a signature mismatch between the
    * emitted `fieldsOf` and the shared primitives (e.g. the null return asObjectish's guard
    * produces) now fails here — but only against the stand-in above, written from this emitter's own
-   * assumptions. As with the wiring stand-in at the top of this file, a mismatch against Nimbus's
+   * assumptions. As with the wiring stand-in in ../emitted-typecheck.test.ts, a mismatch against Nimbus's
    * actual `shared/search-filter.ts` does NOT fail here: there is no `wiring-conformance`-style
    * check for these primitives, so upstream drift in the real signatures is caught only by
    * `acceptance` and `standalone-acceptance --registry`, not by this test.

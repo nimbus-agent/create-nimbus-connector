@@ -10,7 +10,7 @@ import type { OpenApiDocument } from "../../src/openapi/schema.ts";
  * connector or `shared/` source enters `src/`, `test/` or `fixtures/` regardless.
  *
  * It lives in `test/support/` rather than in either test file because both need it:
- * `test/openapi/document.test.ts` reads it through `loadDocument`, and `test/cli-main.test.ts`
+ * `test/openapi/document.test.ts` reads it through `loadDocument`, and `test/cli-main/from-openapi.test.ts`
  * writes it to disk and drives the real binary over it. Two hand-kept copies of a fifteen-line
  * YAML constant drift, and a drifted copy is a test asserting something about a document the
  * other test no longer describes.

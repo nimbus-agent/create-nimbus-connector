@@ -32,16 +32,16 @@ are not equally checked.
 
 | Shape | What **compiles** it | What only **substring-asserts** it | What **byte-compares** it | What is left to a gate outside `bun test` |
 | --- | --- | --- | --- | --- |
-| `hand-rolled` × servers | write tools only: `emitted-typecheck.test.ts`'s *servers-target write tools typecheck against the consent registrar*, against stand-ins written here; nothing else | `test/emit/server/tools-hand.test.ts`, `body.test.ts`, `fetch-helper.test.ts`, `env.test.ts`, `test/emit/generate.test.ts` | `test/golden/snapshots.test.ts` against `fixtures/snapshots-servers/zzwrite/` and `.../zzwriteonly/`; `test/derive/round-trip.test.ts` — emit → derive → re-emit, against itself | `acceptance` (every fixture, under the target's own `tsc`, `biome` and tests). **Does not run in CI.** |
+| `hand-rolled` × servers | write tools only: `emitted-typecheck/write-tools.test.ts`'s *servers-target write tools typecheck against the consent registrar*, against stand-ins written here; nothing else | `test/emit/server/tools-hand.test.ts`, `body.test.ts`, `fetch-helper.test.ts`, `env.test.ts`, `test/emit/generate.test.ts` | `test/golden/snapshots.test.ts` against `fixtures/snapshots-servers/zzwrite/` and `.../zzwriteonly/`; `test/derive/round-trip.test.ts` — emit → derive → re-emit, against itself | `acceptance` (every fixture, under the target's own `tsc`, `biome` and tests). **Does not run in CI.** |
 | `hand-rolled` × standalone | nothing in `bun test` | `test/emit/generate.test.ts`; `emitted-typecheck.test.ts`'s *read helper emission is conditional on a call site* block, which is substring-only by its own admission | `test/golden/snapshots.test.ts` against `fixtures/snapshots/zzwrite/` and `.../zzwriteonly/` | `standalone-acceptance` (`zzstandalonehand`, `zzwrite`, `zzwriteonly` — the package's own `tsc` and `lint`); `runtime:acceptance`. Both run in `acceptance.yml`, **not** the merge gate. |
 | `rest-kit` × servers | write tools only, as above (`zzwriterest` and the three rest-kit write shapes no fixture has) | `test/emit/server/tools-rest.test.ts`, `fetch-helper.test.ts`, `env.test.ts`, `test/emit/generate.test.ts`, `test/cli-main.test.ts` (the real binary on `zzstandalone`, via `Bun.spawnSync`) | `test/golden/snapshots.test.ts` against `fixtures/snapshots-servers/zzwriterest/`; `test/derive/round-trip.test.ts` — `discord`, `zzstandalone` and `zzwriterest` (the rest-kit write path) fully, `google-meet` all files but `README.md` | `acceptance`. **Does not run in CI.** |
 | `rest-kit` × standalone | nothing in `bun test` | `test/emit/generate.test.ts`, `test/cli-main.test.ts` (`--standalone`, real binary) | `test/golden/snapshots.test.ts` against `fixtures/snapshots/zzwriterest/` | `standalone-acceptance` (`zzstandalone`, `zzwriterest`); `runtime:acceptance`. `acceptance.yml`, not the merge gate. |
-| `read-only-kit` × servers | **`test/emit/emitted-typecheck.test.ts`** — real `tsc --noEmit` over the read-only-kit cases it names (search-only, stub filter, bespoke `fieldsOf` extractor, conditional query parameter, conditional-endpoint guard ladder) and the write-tool case. Each spreads `NIMBUS_COMPILER_OPTIONS` and then overrides `types` and `lib`, a local-only deviation the file names; only the wiring row below uses the constant unmodified | `test/emit/server/read-only-kit.test.ts`, `search.test.ts`, `env.test.ts`, `test/emit/search-filter.test.ts` | `test/derive/round-trip.test.ts` — `mercury`, `netlify`, `zendesk`, `dependencytrack`, `bitrise`, `codemagic`, `intercom`, `lever`, `zzreadonly`, `zzsearch`, `zzsearchstub`, `zzextract` | `acceptance`. **Does not run in CI.** |
-| `read-only-kit` × standalone | **nothing, anywhere.** `test/emit/emitted-typecheck.test.ts` runs a real `biome check src/` under the emitted `biome.json` — a **lint**, not a typecheck | `test/emit/server/read-only-kit.test.ts`, `search.test.ts`, `test/emit/search-filter.test.ts` | **nothing.** No read-only-kit fixture declares a write tool, so none has a snapshot; `round-trip` runs at the servers target | `standalone-acceptance` (`zzsearch`, `zzsearchstub`, `zzextract`). `acceptance.yml`, not the merge gate. |
+| `read-only-kit` × servers | **`test/emit/emitted-typecheck.test.ts` and `test/emit/emitted-typecheck/`** — real `tsc --noEmit` over the read-only-kit cases it names (search-only, stub filter, bespoke `fieldsOf` extractor, conditional query parameter, conditional-endpoint guard ladder) and the write-tool case. Each spreads `NIMBUS_COMPILER_OPTIONS` and then overrides `types` and `lib`, a local-only deviation the file names; only the wiring row below uses the constant unmodified | `test/emit/server/read-only-kit.test.ts`, `search.test.ts`, `env.test.ts`, `test/emit/search-filter.test.ts` | `test/derive/round-trip.test.ts` — `mercury`, `netlify`, `zendesk`, `dependencytrack`, `bitrise`, `codemagic`, `intercom`, `lever`, `zzreadonly`, `zzsearch`, `zzsearchstub`, `zzextract` | `acceptance`. **Does not run in CI.** |
+| `read-only-kit` × standalone | **nothing, anywhere.** `test/emit/emitted-typecheck/standalone-lint.test.ts` runs a real `biome check src/` under the emitted `biome.json` — a **lint**, not a typecheck | `test/emit/server/read-only-kit.test.ts`, `search.test.ts`, `test/emit/search-filter.test.ts` | **nothing.** No read-only-kit fixture declares a write tool, so none has a snapshot; `round-trip` runs at the servers target | `standalone-acceptance` (`zzsearch`, `zzsearchstub`, `zzextract`). `acceptance.yml`, not the merge gate. |
 
 **The *substring-asserts* column is target-agnostic where it names a fragment renderer.**
 `env.test.ts`, `fetch-helper.test.ts`, `body.test.ts`, `tools-hand.test.ts` and
-`tools-rest.test.ts` contain neither the string "servers" nor "standalone": each calls a
+`tools-rest.test.ts` (under `test/emit/server/`) contain neither the string "servers" nor "standalone": each calls a
 fragment renderer directly, and those fragments are spliced into both targets. They are listed
 against the servers rows for brevity, and cover the standalone row of the same style equally.
 
@@ -110,6 +110,8 @@ a printed note rather than skipping it silently.
 
 ## What `emitted-typecheck.test.ts` compiles, measured
 
+The suite is that file and the files in `test/emit/emitted-typecheck/`.
+
 The file's name promises more than it delivers, and the shortfall was measured, not assumed.
 **These two probes predate the servers re-target** (they were taken against the old single-file
 layout), and the servers write-tool cases now compile some hand-rolled and rest-kit output, so the
@@ -118,7 +120,7 @@ first probe's result may differ today; re-run it before relying on it.
 **The probe.** Emit `const zzProbeUnusedLocal: number = 1;` from the non-`read-only-kit`
 branch of `wiring()` in `src/emit/server/index.ts` — a guaranteed `TS6133` under
 `NIMBUS_COMPILER_OPTIONS`' `noUnusedLocals`, reaching `hand-rolled` and `rest-kit` at both
-targets. **Every test in `emitted-typecheck.test.ts` still passes.** The identical line
+targets. **Every emitted-typecheck test then still passed.** The identical line
 emitted from the `read-only-kit` path fails the four `tsc` cases *and* the `biome check` case
 — Biome's `noUnusedVariables` sees an unread declaration too, which is why that file's own
 header scopes its "fails four of them" to the `TS6133` diagnostic specifically.
@@ -130,7 +132,7 @@ derivable therefore passes the entire suite, and one does:
 
 **A second probe.** Emit `export const zzProbeTypeError: number = "not a number";` — a plain
 `TS2322` — into `read-only-kit` × standalone `src/server.ts` only. It passes
-`emitted-typecheck.test.ts` in full, including the real `biome check`, **and it passes the
+the emitted-typecheck tests in full, including the real `biome check`, **and it passes the
 entire `bun test` suite with zero failures.** An exported const is read by definition, so no
 unused-variable rule fires; Biome has no type information; no snapshot covers that shape; and
 `round-trip` runs at the servers target. `test/derive/frame-standalone.test.ts` parses that
@@ -350,7 +352,7 @@ exchange above the `runReadOnlyMcpConnector` call. No fixture declares that pair
 `bearer`, `basic` or plain headers.
 
 So it is a real, documented emitter path that no real-connector fixture exercises. The one place it
-is checked is the standalone KIT-import ordering case in `test/emit/emitted-typecheck.test.ts`,
+is checked is the standalone KIT-import ordering case in `test/emit/emitted-typecheck/standalone-lint.test.ts`,
 whose inline `zzfindinga` spec is `read-only-kit` + `client-credentials` with
 `credentialsIn: "basic"` — and per the matrix above, that case is a `biome check`, not a
 compile.

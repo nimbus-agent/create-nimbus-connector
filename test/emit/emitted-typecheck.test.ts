@@ -44,7 +44,8 @@ import {
  * throw, so there is nothing here for a member-name mismatch to break, and a real drift in
  * `Syncable` would have to be caught by `wiring:conformance` against a Nimbus checkout.
  *
- * WHAT THIS FILE ACTUALLY COMPILES, by style x target. Stated by name because the file's own
+ * WHAT THE EMITTED-TYPECHECK TESTS (this file and emitted-typecheck/) ACTUALLY COMPILE, by style x
+ * target. Stated by name because their own
  * coverage was previously described only as "a generated connector package is not typechecked
  * here", which stopped being true once the servers compiles below were added, and left the
  * remaining gaps unnamed:
@@ -59,13 +60,14 @@ import {
  *     biome.json. That is a LINT, not a typecheck: no `tsc` runs against a standalone
  *     `server.ts` anywhere in `bun test`.
  *
- * NOT compiled anywhere in `bun test`: hand-rolled `src/server.ts` and rest-kit
+ * NOT compiled anywhere in `bun test`, apart from the servers-target write tools in
+ * emitted-typecheck/write-tools.test.ts: hand-rolled `src/server.ts` and rest-kit
  * `src/server.ts`, at EITHER target. The "read helper emission is conditional on a call site"
  * block below is the only coverage those two styles have here, and it asserts substrings —
- * exactly the shape this file exists because a substring cannot see through. Measured, not
+ * exactly the shape these tests exist because a substring cannot see through. Measured, not
  * assumed: emitting `const zzProbeUnusedLocal: number = 1;` from the non-read-only-kit `wiring()`
  * branch in src/emit/server/index.ts — a guaranteed `TS6133` under NIMBUS_COMPILER_OPTIONS'
- * `noUnusedLocals` — leaves all 13 tests in this file passing, while the identical line emitted
+ * `noUnusedLocals` — left all 13 tests then in this suite passing, while the identical line emitted
  * into the read-only-kit path fails four of them with
  * `error TS6133: 'zzProbeUnusedLocal' is declared but its value is never read`.
  * (The full `bun test` does notice that particular probe, but through the deriver's round-trip

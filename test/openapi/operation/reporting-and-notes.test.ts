@@ -85,7 +85,7 @@ describe("the tool ToolSchema accepts", () => {
   function mustParse(paths: Record<string, unknown>): void {
     // The write-safety placeholders are removed first: a non-GET operation carries them, they are
     // refused by design, and the point here is every OTHER rule the mapped tool must satisfy.
-    // That they ARE refused is pinned in test/openapi/spec.test.ts.
+    // That they ARE refused is pinned in test/openapi/spec/placeholders.test.ts.
     const tool = Object.fromEntries(
       Object.entries(mustMap(paths).tool).filter(
         ([k]) => !(WRITE_SAFETY_TOOL_FIELDS as readonly string[]).includes(k),
@@ -435,7 +435,7 @@ describe("resolved references", () => {
 
 describe("detailOf, the shared refusal reader", () => {
   it("names the kinds it did see when the asked-for kind is absent", () => {
-    // Every `detailOf(...)` assertion in this file and in spec.test.ts depends on this message:
+    // Every `detailOf(...)` assertion on the mapper and on assembleSpec depends on this message:
     // a case whose refusal kind changed should fail saying WHICH kinds arrived, not with an
     // undefined-property error three lines later. Asserted here rather than assumed, because the
     // helper moved out of both test files into test/support/ and a shared helper's diagnostics

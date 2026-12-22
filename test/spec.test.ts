@@ -45,7 +45,7 @@ describe("parseSpec", () => {
 
   it("accepts a non-GET method on a tool now that method/effect are in scope", () => {
     // Superseded: "method" was out-of-scope in Stage A/B; Stage C makes it (and "effect") real
-    // fields. See test/spec.test.ts's "Stage C tool fields" describe block for the dedicated coverage.
+    // fields. See test/spec/tool-fields.test.ts's "Stage C tool fields" describe block for the dedicated coverage.
     const ok = {
       ...MINIMAL,
       tools: [{ ...MINIMAL.tools[0], method: "POST", effect: "read" }],

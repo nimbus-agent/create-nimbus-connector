@@ -954,7 +954,7 @@ alone.
   cover its one path argument; the emitter does not guarantee that pairing.
 
   **No gate in the merge gate catches it.** `test/emit/emitted-typecheck.test.ts`'s own header
-  (`:71`) records that hand-rolled and rest-kit `src/server.ts` are compiled nowhere in
+  (`:63`) records that hand-rolled and rest-kit `src/server.ts` are compiled nowhere in
   `bun test` at either target; the read-only-kit × servers cases that *are* compiled there do
   not include this shape. The since-retired `diff:golden` was a byte comparison against real
   connectors, and no real connector writes it. Pre-existing and unrelated to the conditional-endpoint work, which
@@ -1166,7 +1166,7 @@ per-shape matrix and the probes behind these.
   [SPEC-RULES § OAuth](./SPEC-RULES.md#oauth-client-credentials) section documents the pairing; every
   `read-only-kit` fixture uses `bearer`, `basic` or plain headers, and the one fixture declaring
   `client-credentials` is `hand-rolled`. The single check on the combination is the standalone
-  KIT-import ordering case in `test/emit/emitted-typecheck.test.ts`, and that case is a
+  KIT-import ordering case in `test/emit/emitted-typecheck/standalone-lint.test.ts`, and that case is a
   `biome check`, not a compile.
 - **`read-only-kit` × standalone is byte-compared nowhere in this repository.** Both byte
   comparisons inside `bun test` miss it by construction: `listWriteFixtures`

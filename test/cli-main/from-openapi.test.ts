@@ -13,7 +13,7 @@ afterAll(tmp.cleanup);
  * --from-openapi / --list-operations, driven through the real binary for the same reason
  * everything else in this file is: src/cli.ts is excluded from the coverage metric because Bun
  * cannot instrument a child process, and spawning the shipped entry point is the stronger test.
- * The parse-level rules live in test/cli.test.ts; these assert what reaches stdout.
+ * The parse-level rules live in test/cli/source-flags.test.ts; these assert what reaches stdout.
  *
  * The document is the shared synthetic one — see test/support/openapi-doc.ts, which explains why
  * it is not hand-duplicated here.

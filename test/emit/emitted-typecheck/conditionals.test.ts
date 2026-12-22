@@ -22,8 +22,8 @@ afterAll(tmp.cleanup);
 /**
  * A second, generically-typed stand-in for `shared/mcp-tool-kit.ts`, used by the
  * conditional-query-parameter compile below and the pathWhen guard-ladder compile that
- * follows it — NOT a replacement for MCP_TOOL_KIT_STANDIN above, which every other describe
- * block in this file keeps using unchanged.
+ * follows it — NOT a replacement for MCP_TOOL_KIT_STANDIN above, which every other
+ * emitted-typecheck case keeps using unchanged.
  *
  * MCP_TOOL_KIT_STANDIN's `ZodToolRegistrar` deliberately types its handler's argument as
  * `never` ("loosely typed on purpose... not to reproduce every real overload" — see that
@@ -189,7 +189,7 @@ describe("a generated package with a pathWhen guard ladder typechecks", () => {
    * The spec mirrors `fixtures/zzcond.spec.json`'s shape (one guard, `buildId` absent selects
    * `/apps/${arg.appId|enc}`, the fallthrough `path` reads `buildId` itself) but declares
    * `style: "read-only-kit"` where the fixture is `"hand-rolled"`, since only the former is
-   * compiled in this file.
+   * compiled here.
    */
   const spec = parseSpecSansWriteSafety({
     name: "zzcond",

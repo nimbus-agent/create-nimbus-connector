@@ -88,7 +88,7 @@
  * them), and a gate named in the right document under the wrong heading.
  *
  * For YAML only comment lines count: a workflow's `run:` steps are it doing its job rather than
- * describing the gate set, and test/coverage-gate.test.ts and test/release-workflow-guard.test.ts
+ * describing the gate set, and test/coverage-gate.test.ts, test/release-workflow-guard.test.ts and test/workflows/
  * already read those as code.
  */
 

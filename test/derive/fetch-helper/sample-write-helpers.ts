@@ -59,7 +59,7 @@ export const ZZ_BOTH_SPEC = {
   serviceLabel: "ZZ Both",
   style: "hand-rolled",
   env: [{ vars: ["ZZBOTH_TOKEN"], local: "headers", auth: "bearer" }],
-  // The hand-written helpers this file reads (`handWritten`): on the servers target a spec like this
+  // The hand-written helpers the write tests read (`handWritten`): on the servers target a spec like this
   // one otherwise fetches through the shared JSON client — see json-api.test.ts.
   fetchHelper: {
     local: "zzGet",

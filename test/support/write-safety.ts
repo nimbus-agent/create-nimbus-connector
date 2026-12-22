@@ -12,7 +12,7 @@
  * fields existed: same defaults, same args, no write-safety fields.
  *
  * **Not for a test of the write-safety fields themselves** — those call `parseSpec` and assert
- * on the refusal (`test/spec.test.ts`'s "write-safety fields"). And not a way to claim a spec is
+ * on the refusal (`test/spec/write-safety.test.ts`). And not a way to claim a spec is
  * valid: a spec that came through here may be one `parseSpec` refuses.
  */
 import { type ConnectorSpec, parseSpec, WRITE_SAFETY_TOOL_FIELDS } from "../../src/spec.ts";

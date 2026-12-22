@@ -61,7 +61,7 @@ jobs:
   # for the release bot the same way it does for a contributor who has signed.
   #
   # Renaming this job renames the required context, and a required context nothing produces
-  # blocks every pull request. test/release-workflow-guard.test.ts pins the name for that
+  # blocks every pull request. test/workflows/cla.test.ts pins the name for that
   # reason — it is the one line here that branch protection reads by hand.
   cla-assistant:
     runs-on: ubuntu-24.04
