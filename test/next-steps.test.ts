@@ -14,6 +14,7 @@ import { initFormatter } from "../src/format.ts";
 import {
   biomeFormatTs,
   bumpConnectorCount,
+  CLI_BACKED_LIST,
   CLI_GUARDS_TEST,
   countEditPatterns,
   GATES_TEST,
@@ -23,8 +24,8 @@ import {
   parseNextSteps,
   planNextSteps,
   renderNextSteps,
-  TOOL_CONTRACT_TEST,
-  WRITE_SCOPE_TEST,
+  WRITE_SCOPE_DIR,
+  WRITE_SCOPE_TABLE,
 } from "../src/next-steps.ts";
 import { type ConnectorSpec, parseSpec } from "../src/spec.ts";
 
@@ -48,14 +49,13 @@ const DOC = [
 ].join("\n");
 
 const WRITE_SCOPE = [
-  'import { join } from "node:path";',
-  'import { registerAppleTools } from "../connectors/apple/src/tools.ts";',
-  'import { registerVercelTools } from "../connectors/vercel/src/tools.ts";',
-  'import { resetConnectorModeForTests } from "../shared/connector-mode.ts";',
+  "/** Mail, calendar, documents, chat and issue connectors. */",
   "",
-  "const WRITES: Readonly<",
-  "  Record<string, { readonly register: ConnectorRegistrar; readonly cases: readonly WriteCase[] }>",
-  "> = {",
+  'import { registerAppleTools } from "../../connectors/apple/src/tools.ts";',
+  'import { registerTeamsTools } from "../../connectors/teams/src/tools.ts";',
+  'import { type ConnectorWrites, UNREACHABLE } from "./write-case.ts";',
+  "",
+  "export const WORK_WRITES: ConnectorWrites = {",
   "  apple: {",
   "    register: registerAppleTools,",
   "    cases: [],",
@@ -66,7 +66,7 @@ const WRITE_SCOPE = [
 
 /** Stand-ins for the two CLI lists: the declaration lines next-steps anchors on, and entries. */
 const TOOL_CONTRACT = [
-  "const CLI_BACKED = new Map<string, readonly string[]>([",
+  "export const CLI_BACKED = new Map<string, readonly string[]>([",
   '  ["alpha", ["alphactl"]],',
   "]);",
   "",
@@ -76,8 +76,8 @@ const CLI_GUARDS = ["const EXPECTED_SPAWNING = [", '  "alpha",', '  "zzz",', "];
 const FILES: Record<string, string> = {
   [GATES_TEST]: GATES,
   [LAUNCHER_DOC]: DOC,
-  [WRITE_SCOPE_TEST]: WRITE_SCOPE,
-  [TOOL_CONTRACT_TEST]: TOOL_CONTRACT,
+  [WRITE_SCOPE_TABLE]: WRITE_SCOPE,
+  [CLI_BACKED_LIST]: TOOL_CONTRACT,
   [CLI_GUARDS_TEST]: CLI_GUARDS,
 };
 const read = (rel: string): string | undefined => FILES[rel];
@@ -127,7 +127,7 @@ describe("planNextSteps for a read-only connector", () => {
   });
 
   it("does not touch the write-scope table", () => {
-    expect(plan.edits.map((e) => e.file)).not.toContain(WRITE_SCOPE_TEST);
+    expect(plan.edits.map((e) => e.file)).not.toContain(WRITE_SCOPE_TABLE);
   });
 });
 
@@ -141,7 +141,7 @@ describe("planNextSteps for a cli connector", () => {
     const dir = mkdtempSync(join(tmpdir(), "cnc-next-steps-"));
     try {
       const file = join(dir, "contract.ts");
-      writeFileSync(file, `${after[TOOL_CONTRACT_TEST]}\nexport { CLI_BACKED };\n`);
+      writeFileSync(file, after[CLI_BACKED_LIST] as string);
       const { CLI_BACKED } = (await import(file)) as { CLI_BACKED: Map<string, string[]> };
       expect([...CLI_BACKED]).toEqual([
         ["zzcli", ["zzctl"]],
@@ -177,17 +177,15 @@ describe("planNextSteps for a cli connector", () => {
     ]);
     const missing = planNextSteps(
       fixture("zzcli"),
-      (rel) => (rel === TOOL_CONTRACT_TEST ? undefined : FILES[rel]),
+      (rel) => (rel === CLI_BACKED_LIST ? undefined : FILES[rel]),
       identity,
     );
-    expect(missing.manual).toEqual([
-      `${TOOL_CONTRACT_TEST}: add ["zzcli", ["zzctl"]] to CLI_BACKED.`,
-    ]);
+    expect(missing.manual).toEqual([`${CLI_BACKED_LIST}: add ["zzcli", ["zzctl"]] to CLI_BACKED.`]);
   });
 
   it("prints neither edit for a connector with no cli tools", () => {
     const files = planNextSteps(fixture("zzreadonly"), read, identity).edits.map((e) => e.file);
-    expect(files).not.toContain(TOOL_CONTRACT_TEST);
+    expect(files).not.toContain(CLI_BACKED_LIST);
     expect(files).not.toContain(CLI_GUARDS_TEST);
   });
 });
@@ -204,20 +202,19 @@ describe("planNextSteps for a write connector", () => {
   });
 
   it("imports the register function in sorted position among the connector imports", () => {
-    const imports = (after[WRITE_SCOPE_TEST] as string)
+    const imports = (after[WRITE_SCOPE_TABLE] as string)
       .split("\n")
       .filter((l) => l.startsWith("import "));
     expect(imports).toEqual([
-      'import { join } from "node:path";',
-      'import { registerAppleTools } from "../connectors/apple/src/tools.ts";',
-      'import { registerVercelTools } from "../connectors/vercel/src/tools.ts";',
-      'import { registerZzwriteTools } from "../connectors/zzwrite/src/tools.ts";',
-      'import { resetConnectorModeForTests } from "../shared/connector-mode.ts";',
+      'import { registerAppleTools } from "../../connectors/apple/src/tools.ts";',
+      'import { registerTeamsTools } from "../../connectors/teams/src/tools.ts";',
+      'import { registerZzwriteTools } from "../../connectors/zzwrite/src/tools.ts";',
+      'import { type ConnectorWrites, UNREACHABLE } from "./write-case.ts";',
     ]);
   });
 
-  it("adds a WRITES entry with one case per write tool, from the spec's own fields", () => {
-    const text = after[WRITE_SCOPE_TEST] as string;
+  it("adds a WORK_WRITES entry with one case per write tool, from the spec's own fields", () => {
+    const text = after[WRITE_SCOPE_TABLE] as string;
     expect(text).toContain("  zzwrite: {\n    register: registerZzwriteTools,");
     expect(text).toContain(
       '["zzwrite_item_create", "item.create", { scope: "scope-z" }, "item:scope-z"]',
@@ -233,20 +230,21 @@ describe("planNextSteps for a write connector", () => {
   it("inserts before an import that sorts after it, not only at the end", () => {
     const early = { ...spec, name: "aaa", title: "Aaa" } as ConnectorSpec;
     const out = apply(FILES, planNextSteps(early, read, identity).edits)[
-      WRITE_SCOPE_TEST
+      WRITE_SCOPE_TABLE
     ] as string;
     const lines = out.split("\n");
     expect(
-      lines.indexOf('import { registerAaaTools } from "../connectors/aaa/src/tools.ts";'),
+      lines.indexOf('import { registerAaaTools } from "../../connectors/aaa/src/tools.ts";'),
     ).toBe(
-      lines.indexOf('import { registerAppleTools } from "../connectors/apple/src/tools.ts";') - 1,
+      lines.indexOf('import { registerAppleTools } from "../../connectors/apple/src/tools.ts";') -
+        1,
     );
   });
 
   it("quotes a hyphenated id as the table key", () => {
     const hyphen = { ...spec, name: "zz-write", title: "ZzWrite" } as ConnectorSpec;
     const out = apply(FILES, planNextSteps(hyphen, read, identity).edits)[
-      WRITE_SCOPE_TEST
+      WRITE_SCOPE_TABLE
     ] as string;
     expect(out).toContain('  "zz-write": {');
   });
@@ -268,7 +266,7 @@ describe("planNextSteps for a write connector", () => {
         : t,
     );
     const sized = { ...spec, tools } as ConnectorSpec;
-    const out = apply(FILES, planNextSteps(sized, read, identity).edits)[WRITE_SCOPE_TEST];
+    const out = apply(FILES, planNextSteps(sized, read, identity).edits)[WRITE_SCOPE_TABLE];
     expect(out).toContain('{ itemId: "itemId-zzz" }, "item:itemId-zzz"');
     const short = spec.tools.map((t) =>
       t.name === "zzwrite_item_delete"
@@ -278,7 +276,7 @@ describe("planNextSteps for a write connector", () => {
     const out2 = apply(
       FILES,
       planNextSteps({ ...spec, tools: short } as ConnectorSpec, read, identity).edits,
-    )[WRITE_SCOPE_TEST];
+    )[WRITE_SCOPE_TABLE];
     expect(out2).toContain('{ itemId: "ite" }, "item:ite"');
   });
 });
@@ -288,7 +286,7 @@ describe("a step that cannot be computed precisely is manual, never guessed", ()
     const plan = planNextSteps(fixture("zzwrite"), () => undefined, identity);
     expect(plan.edits).toEqual([]);
     const manual = plan.manual.join("\n");
-    for (const f of [GATES_TEST, LAUNCHER_DOC, WRITE_SCOPE_TEST]) expect(manual).toContain(f);
+    for (const f of [GATES_TEST, LAUNCHER_DOC, WRITE_SCOPE_TABLE]) expect(manual).toContain(f);
   });
 
   it("refuses an anchor that is not exactly once", () => {
@@ -303,29 +301,29 @@ describe("a step that cannot be computed precisely is manual, never guessed", ()
     expect(plan.manual).toHaveLength(3);
   });
 
-  it("refuses a write-scope file with no WRITES table or no connector imports", () => {
+  it("refuses a write-scope file with no WORK_WRITES table or no connector imports", () => {
     const noTable: Record<string, string> = {
       ...FILES,
-      [WRITE_SCOPE_TEST]:
-        'import { registerAppleTools } from "../connectors/apple/src/tools.ts";\n',
+      [WRITE_SCOPE_TABLE]:
+        'import { registerAppleTools } from "../../connectors/apple/src/tools.ts";\n',
     };
     expect(planNextSteps(fixture("zzwrite"), (r) => noTable[r], identity).manual.join()).toContain(
-      "WRITES",
+      "no single WORK_WRITES table",
     );
     const noImports: Record<string, string> = {
       ...FILES,
-      [WRITE_SCOPE_TEST]: WRITE_SCOPE.replace(/^import .*connectors.*\n/gm, ""),
+      [WRITE_SCOPE_TABLE]: WRITE_SCOPE.replace(/^import .*connectors.*\n/gm, ""),
     };
     expect(
       planNextSteps(fixture("zzwrite"), (r) => noImports[r], identity).manual.join(),
-    ).toContain("import");
+    ).toContain("no ../../connectors import");
   });
 
   it("refuses a write tool with no scopeTarget or mutates to derive a case from", () => {
     const spec = fixture("zzwrite");
     const tools = spec.tools.map((t) => (t.effect === "read" ? t : { ...t, mutates: undefined }));
     const plan = planNextSteps({ ...spec, tools } as ConnectorSpec, read, identity);
-    expect(plan.manual.join()).toContain(WRITE_SCOPE_TEST);
+    expect(plan.manual.join()).toContain(WRITE_SCOPE_TABLE);
   });
 });
 
@@ -375,9 +373,9 @@ describe("render and parse", () => {
 });
 
 describe("genericNextSteps, with no checkout to compute from", () => {
-  it("names every file, and the exact WRITES entry for a write connector", () => {
+  it("names every file, and the exact WORK_WRITES entry for a write connector", () => {
     const text = genericNextSteps(fixture("zzwrite"), identity).join("\n");
-    for (const f of [GATES_TEST, LAUNCHER_DOC, WRITE_SCOPE_TEST]) expect(text).toContain(f);
+    for (const f of [GATES_TEST, LAUNCHER_DOC, WRITE_SCOPE_TABLE]) expect(text).toContain(f);
     expect(text).toContain("registerZzwriteTools");
     expect(text).toContain('"item:scope-z"');
     expect(text).toContain("other <n> have had");
@@ -385,7 +383,7 @@ describe("genericNextSteps, with no checkout to compute from", () => {
 
   it("leaves out the write-scope table for a read-only connector", () => {
     const text = genericNextSteps(fixture("zzreadonly"), identity).join("\n");
-    expect(text).not.toContain(WRITE_SCOPE_TEST);
+    expect(text).not.toContain(WRITE_SCOPE_TABLE);
     expect(text).toContain("<n> declare no mutating tools");
   });
 });
@@ -393,7 +391,7 @@ describe("genericNextSteps, with no checkout to compute from", () => {
 describe("countEditPatterns, the shapes the gate checks a printed count edit against", () => {
   it("matches each count edit planNextSteps prints, old and new, whole", () => {
     const plan = planNextSteps(fixture("zzwrite"), read, identity);
-    const counts = plan.edits.filter((e) => e.file !== WRITE_SCOPE_TEST);
+    const counts = plan.edits.filter((e) => e.file !== WRITE_SCOPE_TABLE);
     expect(counts).toHaveLength(3);
     for (const e of counts) {
       const patterns = countEditPatterns().get(e.file) ?? [];
@@ -419,9 +417,9 @@ describe("biomeFormatTs", () => {
 });
 
 describe("planNextSteps for a replacement", () => {
-  // A --force regeneration of an existing connector adds none: every count edit and the WRITES
+  // A --force regeneration of an existing connector adds none: every count edit and the WORK_WRITES
   // insert assume an added connector, so following them would raise counts with no new directory
-  // and insert a duplicate WRITES key.
+  // and list the connector twice.
   for (const name of ["zzreadonly", "zzwrite"]) {
     it(`${name}: prints no edit, only the manual replacement step`, () => {
       const spec = fixture(name);
@@ -430,7 +428,8 @@ describe("planNextSteps for a replacement", () => {
       expect(plan.manual).toHaveLength(1);
       expect(plan.manual[0]).toContain(`replacement: ${name} already existed`);
       expect(plan.manual[0]).toContain("counts");
-      expect(plan.manual[0]).toContain("WRITES entry");
+      // The connector's entry may be in any of the four tables, so the step names their folder.
+      expect(plan.manual[0]).toContain(WRITE_SCOPE_DIR);
 
       // Printed and parsed back as the gate reads it: no edit to apply, one manual step.
       const rendered = renderNextSteps(plan);
@@ -443,7 +442,7 @@ describe("planNextSteps for a replacement", () => {
   // names both CLI lists either way: kept in step with this binary, or emptied of the connector.
   it("asks a cli replacement to keep both CLI lists in step with its binary", () => {
     const [step] = planNextSteps(fixture("zzcli"), read, identity, { replacing: true }).manual;
-    expect(step).toContain(`It spawns zzctl: make sure ${TOOL_CONTRACT_TEST}'s CLI_BACKED`);
+    expect(step).toContain(`It spawns zzctl: make sure ${CLI_BACKED_LIST}'s CLI_BACKED`);
     expect(step).toContain('["zzctl"] (replacing the binary there if it changed)');
     expect(step).toContain(`${CLI_GUARDS_TEST}'s EXPECTED_SPAWNING lists it`);
   });
@@ -451,23 +450,23 @@ describe("planNextSteps for a replacement", () => {
   it("asks a replacement that spawns nothing to remove any CLI entries it had", () => {
     const [step] = planNextSteps(fixture("zzreadonly"), read, identity, { replacing: true }).manual;
     expect(step).toContain(
-      `It spawns no CLI: if it did before, remove its entries from ${TOOL_CONTRACT_TEST}'s CLI_BACKED`,
+      `It spawns no CLI: if it did before, remove its entries from ${CLI_BACKED_LIST}'s CLI_BACKED`,
     );
   });
 });
 
 describe("planNextSteps for a directory not named after the spec", () => {
-  it("points the WRITES import at the directory the connector is really in", () => {
+  it("points the WORK_WRITES import at the directory the connector is really in", () => {
     const plan = planNextSteps(fixture("zzwrite"), read, identity, { dir: "elsewhere" });
-    const after = apply(FILES, plan.edits)[WRITE_SCOPE_TEST] as string;
+    const after = apply(FILES, plan.edits)[WRITE_SCOPE_TABLE] as string;
     expect(after).toContain(
-      'import { registerZzwriteTools } from "../connectors/elsewhere/src/tools.ts";',
+      'import { registerZzwriteTools } from "../../connectors/elsewhere/src/tools.ts";',
     );
   });
 
-  it("keys the WRITES entry by the directory, which the checkout holds equal to connectorDirs", () => {
+  it("keys the WORK_WRITES entry by the directory, which the checkout holds equal to connectorDirs", () => {
     const plan = planNextSteps(fixture("zzwrite"), read, identity, { dir: "elsewhere" });
-    const after = apply(FILES, plan.edits)[WRITE_SCOPE_TEST] as string;
+    const after = apply(FILES, plan.edits)[WRITE_SCOPE_TABLE] as string;
     expect(after).toMatch(/^ {2}elsewhere: \{$/m);
     expect(after).not.toMatch(/^ {2}zzwrite: \{$/m);
   });

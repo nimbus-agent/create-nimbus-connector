@@ -2,7 +2,7 @@
 
 import type { ConnectorSpec } from "../spec.ts";
 import { once } from "./counts.ts";
-import { CLI_GUARDS_TEST, type FileEdit, type ReadFile, TOOL_CONTRACT_TEST } from "./targets.ts";
+import { CLI_BACKED_LIST, CLI_GUARDS_TEST, type FileEdit, type ReadFile } from "./targets.ts";
 
 const CLI_BACKED_HEADER = "const CLI_BACKED = new Map<string, readonly string[]>([";
 const SPAWNING_HEADER = "const EXPECTED_SPAWNING = [";
@@ -24,12 +24,12 @@ export function cliSteps(spec: ConnectorSpec, read: ReadFile, dir: string): (Fil
   if (binary === undefined) return [];
   const out: (FileEdit | string)[] = [];
 
-  const contract = read(TOOL_CONTRACT_TEST);
+  const contract = read(CLI_BACKED_LIST);
   if (contract === undefined || !once(contract, CLI_BACKED_HEADER)) {
-    out.push(`${TOOL_CONTRACT_TEST}: add ["${dir}", ["${binary}"]] to CLI_BACKED.`);
+    out.push(`${CLI_BACKED_LIST}: add ["${dir}", ["${binary}"]] to CLI_BACKED.`);
   } else {
     out.push({
-      file: TOOL_CONTRACT_TEST,
+      file: CLI_BACKED_LIST,
       why: `list ${dir} in CLI_BACKED, spawning ${binary}`,
       old: CLI_BACKED_HEADER,
       new: `${CLI_BACKED_HEADER}\n  [${JSON.stringify(dir)}, [${JSON.stringify(binary)}]],`,

@@ -282,19 +282,19 @@ describe("refusedEdits", () => {
     old: "other 48 have\nhad",
     new: "other 49 have\nhad",
   };
-  const header = "const WRITES: Readonly<\n  Record<string, X>\n> = {";
+  const header = "export const WORK_WRITES: ConnectorWrites = {";
   const entry = "  zz: {\n    register: registerZzTools,\n    cases: [],\n  },";
   const insert = {
-    file: "scripts/connector-write-scope.test.ts",
+    file: "scripts/connector-write-scope/work.ts",
     old: header,
     new: `${header}\n${entry}`,
   };
   const imp = {
-    file: "scripts/connector-write-scope.test.ts",
-    old: 'import { registerVercelTools } from "../connectors/vercel/src/tools.ts";',
+    file: "scripts/connector-write-scope/work.ts",
+    old: 'import { registerVercelTools } from "../../connectors/vercel/src/tools.ts";',
     new:
-      'import { registerVercelTools } from "../connectors/vercel/src/tools.ts";\n' +
-      'import { registerZzTools } from "../connectors/zz/src/tools.ts";',
+      'import { registerVercelTools } from "../../connectors/vercel/src/tools.ts";\n' +
+      'import { registerZzTools } from "../../connectors/zz/src/tools.ts";',
   };
   /** What next-steps computes for the spec — the gate recomputes it and passes it in. */
   const expected = [count, doc, insert, imp];
@@ -351,11 +351,11 @@ describe("refusedEdits", () => {
   });
 
   const NOT_COMPUTED =
-    "scripts/connector-write-scope.test.ts: not the edit next-steps computes for the spec";
+    "scripts/connector-write-scope/work.ts: not the edit next-steps computes for the spec";
 
   it("refuses a write-scope edit that deletes text", () => {
     expect(refusedEdits([{ ...insert, new: "> = {}" }], expected)).toContain(
-      "scripts/connector-write-scope.test.ts: an edit to this file may only insert",
+      "scripts/connector-write-scope/work.ts: an edit to this file may only insert",
     );
   });
 
@@ -388,7 +388,7 @@ describe("refusedEdits", () => {
 
   it("refuses output that leaves out an edit next-steps computes", () => {
     expect(refusedEdits([count, doc, imp], expected)).toContain(
-      "scripts/connector-write-scope.test.ts: next-steps computes an edit the CLI did not print",
+      "scripts/connector-write-scope/work.ts: next-steps computes an edit the CLI did not print",
     );
   });
 });

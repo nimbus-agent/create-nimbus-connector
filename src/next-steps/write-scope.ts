@@ -2,7 +2,7 @@
 
 import { registerToolsFn } from "../emit/server/bootstrap.ts";
 import { type ConnectorSpec, consentWriteTools } from "../spec.ts";
-import { type FileEdit, type FormatTs, type ReadFile, WRITE_SCOPE_TEST } from "./targets.ts";
+import { type FileEdit, type FormatTs, type ReadFile, WRITE_SCOPE_TABLE } from "./targets.ts";
 
 /**
  * A scope value the arg's own min/max accept: `<arg>-z`, padded with `z` or cut to fit. Synthetic
@@ -19,12 +19,12 @@ const IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const key = (k: string): string => (IDENT.test(k) ? k : JSON.stringify(k));
 
 /**
- * The `WRITES` entry, from the spec alone: one case per write tool, naming its `mutates` action
+ * The `WORK_WRITES` entry, from the spec alone: one case per write tool, naming its `mutates` action
  * and a scope target built from its `scopeTarget` kind and a value sized to the arg. Undefined when
  * a write tool lacks either field, so there is nothing exact to print.
  *
  * Keyed by the connector's DIRECTORY name, not the spec's: the checkout's write-scope test holds
- * `Object.keys(WRITES)` equal to the directories `connectorDirs` lists, so an entry for a
+ * the joined tables' keys equal to the directories `connectorDirs` lists, so an entry for a
  * connector generated into a renamed directory must carry that directory's name.
  */
 export function writesEntry(
@@ -63,12 +63,12 @@ export function importLine(
   spec: ConnectorSpec,
   dir: string = spec.name,
 ): { line: string; source: string } {
-  const source = `../connectors/${dir}/src/tools.ts`;
+  const source = `../../connectors/${dir}/src/tools.ts`;
   return { line: `import { ${registerToolsFn(spec)} } from "${source}";`, source };
 }
 
-const CONNECTOR_IMPORT = /^import \{ \w+ \} from "(\.\.\/connectors\/[^"]+)";$/;
-const WRITES_HEADER = /const WRITES:[\s\S]*?= \{$/gm;
+const CONNECTOR_IMPORT = /^import \{ \w+ \} from "(\.\.\/\.\.\/connectors\/[^"]+)";$/;
+const WRITES_HEADER = /^export const WORK_WRITES: ConnectorWrites = \{$/gm;
 
 export function writeScopeSteps(
   spec: ConnectorSpec,
@@ -77,9 +77,9 @@ export function writeScopeSteps(
   dir: string,
 ): (FileEdit | string)[] {
   const manual =
-    `${WRITE_SCOPE_TEST}: add ${registerToolsFn(spec)}'s import and a WRITES entry with one ` +
+    `${WRITE_SCOPE_TABLE}: add ${registerToolsFn(spec)}'s import and a WORK_WRITES entry with one ` +
     "case per write tool.";
-  const src = read(WRITE_SCOPE_TEST);
+  const src = read(WRITE_SCOPE_TABLE);
   const entry = writesEntry(spec, format, dir);
   if (src === undefined || entry === undefined) return [manual];
 
@@ -89,8 +89,8 @@ export function writeScopeSteps(
     .map((l) => ({ l, m: CONNECTOR_IMPORT.exec(l) }))
     .filter((x): x is { l: string; m: RegExpExecArray } => x.m !== null);
   const headers = [...src.matchAll(WRITES_HEADER)];
-  if (imports.length === 0) return [`${manual} (no ../connectors import to place it beside)`];
-  if (headers.length !== 1) return [`${manual} (no single WRITES table found)`];
+  if (imports.length === 0) return [`${manual} (no ../../connectors import to place it beside)`];
+  if (headers.length !== 1) return [`${manual} (no single WORK_WRITES table found)`];
 
   // Biome's organizeImports orders by source; insert before the first that sorts after this one.
   const after = imports.find((x) => (x.m[1] as string) > source);
@@ -98,14 +98,14 @@ export function writeScopeSteps(
   const header = (headers[0] as RegExpMatchArray)[0];
   return [
     {
-      file: WRITE_SCOPE_TEST,
+      file: WRITE_SCOPE_TABLE,
       why: `import ${registerToolsFn(spec)}`,
       old: anchor.l,
       new: after === undefined ? `${anchor.l}\n${line}` : `${line}\n${anchor.l}`,
     },
     {
-      file: WRITE_SCOPE_TEST,
-      why: "list the write tools' scope targets in WRITES",
+      file: WRITE_SCOPE_TABLE,
+      why: "list the write tools' scope targets (or in the table beside it that fits the connector)",
       old: header,
       new: `${header}\n${entry}`,
     },
