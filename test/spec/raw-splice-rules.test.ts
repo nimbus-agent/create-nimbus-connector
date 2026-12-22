@@ -11,7 +11,7 @@ describe("strings the emitter splices raw into generated source", () => {
   // The payload that reproduced the hole: it closes renderFetchHelper's URL template literal,
   // runs a call, and reopens the literal so `${path}` still lands inside one. The emitted file
   // is valid TypeScript, Biome reformats it happily and `tsc --noEmit --strict` passes it —
-  // test/emit/server/fetch-helper.ts's "splices `base` raw" test holds that half.
+  // test/emit/server/fetch-helper.test.ts's "splices `base` raw" test holds that half.
   const CLOSES_TEMPLATE = "https://api.zz.test/v1` + String(Date.now()) + `";
   // A serviceLabel reaches a block comment in src/emit/wiring.ts, where these two characters
   // are the ones that end the construct rather than a backtick.
