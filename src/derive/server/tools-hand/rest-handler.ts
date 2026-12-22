@@ -203,7 +203,7 @@ export function recognizeOne(
   // `recognizeHoistedBlock` is where that refusal happens, shared with tools-rest.ts, which reads
   // the identical hoist statements behind a different registrar. Two shapes that refusal hands on
   // rather than ends at: the guard ladder above, and the query branch's `new URL(...)` trio below.
-  // A stub's throw is the third: `recognizeTools`'s loop falls on to `recognizeStubShape` once
+  // A stub's throw is the third: `registrations.ts`'s `recognizeTools` loop falls on to `recognizeStubShape` once
   // `recognizeOne` (i.e. this whole function) refuses, rather than teaching this reader a shape
   // with no hoists and no `jsonResult` at all.
   const block = recognizeHoistedBlock(arrow.body);

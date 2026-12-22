@@ -39,9 +39,9 @@ import { passthroughUrlTemplate } from "./url.ts";
 
 // ---------------------------------------------------------------------------
 // The rest-kit fetch helper — renderRestKitFetchHelper, a different shape from the read
-// helper above. `renderReadHelper` (src/emit/server/fetch-helper.ts) does NOT gate this on
+// helper in `read.ts`. `renderReadHelper` (src/emit/server/fetch-helper.ts) does NOT gate this on
 // `isHandStyle`: rest-kit is unconditional, since makeRestToolRegistrar is handed the helper
-// directly and has no seam to skip it, even for a spec with no tools at all. The above
+// directly and has no seam to skip it, even for a spec with no tools at all. `read.ts`'s
 // `recognizeFetchHelper` cannot see it — it requires exactly one parameter named `path`, and
 // this helper takes three (`token`, `path`, `init?`) — so it needs its own recognizer, kept in
 // this module rather than tools-rest.ts to preserve the one-recognizer-per-emitter-function
@@ -66,7 +66,7 @@ type MatchedRestUrlConst = {
 
 /**
  * `const url = path.startsWith("http") ? path : \`<base>${path}\`;` — statement 1 of
- * renderRestKitFetchHelper's body. The ternary shell is read by `passthroughUrlTemplate` above,
+ * renderRestKitFetchHelper's body. The ternary shell is read by `url.ts`'s `passthroughUrlTemplate`,
  * shared with the hand-style helper's own passthrough statement, which is byte-identical to this
  * one apart from the base expression it wraps; only that base is read here.
  *
@@ -74,7 +74,7 @@ type MatchedRestUrlConst = {
  * form (one expression, `path`) and, when `fetchHelper.baseConst` is set, the hoisted form
  * (`` `${baseConst}${path}` ``, two expressions) — discord's `DISCORD_API`, google-meet's
  * `MEET_BASE`. The hoisted identifier is resolved against a top-level
- * `const <name> = "<literal>";` the same way `reconstructBase` above does (see its own comment
+ * `const <name> = "<literal>";` the same way `base.ts`'s `reconstructBase` does (see its own comment
  * for why a name that does not resolve to exactly that shape is refused rather than guessed at);
  * `renderRestKitFetchHelper` can only ever produce ONE such identifier here, so anything with
  * more expressions than that is refused, not partially read.
@@ -144,7 +144,7 @@ function isInitHeadersSpread(node: AstNode): boolean {
  * literal `<key>: "<value>",`. Rest-kit's `inlineHeaders` values never carry `${env.X}`: the
  * schema's own rest-kit refine already rejects that at parse time, since rest-kit emits no
  * accessor to call — so a plain string literal is the only value shape possible here, unlike
- * `headerValue` above (the hand-style helper's equivalent), which also accepts an env-accessor
+ * `headers.ts`'s `headerValue` (the hand-style helper's equivalent), which also accepts an env-accessor
  * call.
  *
  * The key spelling is `quoteMinimalProps`' rule (src/derive/read.ts) applied per key rather than
@@ -246,7 +246,7 @@ function isJsonAssign(stmt: AstNode, matches: (right: AstNode | undefined) => bo
 /**
  * `try { json = JSON.parse(text) as unknown; } catch { json = null; }` — statement 5, matched
  * exactly: a bare `catch` (no binding), a one-statement try block, a one-statement catch
- * block, no finally. The ASSIGNING form of `isJsonFallbackTry` above, which instead RETURNS
+ * block, no finally. The ASSIGNING form of `tail.ts`'s `isJsonFallbackTry`, which instead RETURNS
  * from each arm — the one shape difference between the hand-style read helper and this one.
  */
 function isRestJsonTryCatch(node: AstNode): boolean {
@@ -315,7 +315,7 @@ type MatchedRestFetchHelper = {
 
 /**
  * One candidate statement, tested as the rest-kit helper: a fixed six-statement body, matched
- * positionally (the same reason `recognizeFetchHelper` above walks its own body positionally
+ * positionally (the same reason `read.ts`'s `recognizeFetchHelper` walks its own body positionally
  * rather than `find()`/`walk()`-ing the tree: a claim covers the function's whole byte range, so
  * an extra or reordered statement anywhere inside it must be visible here, not silently
  * swallowed by a shape check that only samples part of the body). Refuses rather than partially

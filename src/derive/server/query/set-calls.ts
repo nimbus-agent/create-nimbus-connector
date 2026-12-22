@@ -46,7 +46,7 @@ import type { PathLocal } from "../path-template.ts";
  * invent a spec field; checking it is what makes a `String(...)` around a declared `string` — a
  * shape the emitter cannot write — a refusal rather than a silently claimed statement.
  *
- * The check is split across the two exports below on purpose: `recognizeQueryLines` reads the
+ * The check is split across two modules on purpose: `recognizeQueryLines` reads the
  * statements and reports `wrapped` per entry, because it has no access to any arg's declared
  * type; `recognizeQueryBlock`, which is handed `recognizeArgs`'s result, is where `wrapped` is
  * held against that type and the entry either becomes a `QueryEntry` or the block is refused.

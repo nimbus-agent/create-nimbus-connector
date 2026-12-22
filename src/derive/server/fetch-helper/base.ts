@@ -18,7 +18,7 @@ import {
  * (a `let`, an import, a computed initializer such as `someExpression()`) is refused rather than
  * partially read: resolving loosely would invent a base, and a connector requesting the wrong
  * host is a worse outcome than a visible blocker. Shared by `reconstructBase` (hand-rolled) and
- * `matchRestUrlConst` (rest-kit) below — both read the identical const shape.
+ * `matchRestUrlConst` (`rest-kit.ts`) — both read the identical const shape.
  */
 export function resolveConstString(
   name: string,

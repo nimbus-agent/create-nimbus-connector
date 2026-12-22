@@ -61,7 +61,7 @@ export function recognizeEntryLines(
 
 /**
  * `renderTool`'s query branch, whole: the hoists, `const u = new URL(<pathExpr>)`, the query
- * lines, and the `tail` the caller names — see this module's header for the two forms and why
+ * lines, and the `tail` the caller names — see the header in `set-calls.ts` for the two forms and why
  * the caller chooses rather than this function trying both.
  *
  * The tail is verified precisely rather than accepted as "any return"; `isUrlTemplate` carries
@@ -69,7 +69,7 @@ export function recognizeEntryLines(
  * documented at the `` `${u}` `` line in each emitter.
  *
  * `args` is `recognizeArgs`'s result — the schema's declared types, before `mergeHoistedArgs` —
- * which is what the `String(...)` wrapper is held against; see this module's header.
+ * which is what the `String(...)` wrapper is held against; see the header in `set-calls.ts`.
  */
 /**
  * The recognized query lines as spec `query` entries, cross-checked against the args they name.
@@ -89,7 +89,7 @@ export function toQueryEntries(
     const map = line.table === undefined ? undefined : mapFor(line.table, line.wrapped, arg);
     if (line.table !== undefined && map === undefined) return undefined;
     // src/emit/server/query.ts's `wrapsInString`: the wrapper is written iff the declared type
-    // is not "string", regardless of guardedness. Checked rather than recorded — see the header.
+    // is not "string", regardless of guardedness. Checked rather than recorded — see the header in `set-calls.ts`.
     // A mapped entry's wrapper is `mapFor`'s to check instead.
     if (map === undefined && line.wrapped !== (arg.type !== "string")) return undefined;
     query.push({

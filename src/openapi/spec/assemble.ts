@@ -160,8 +160,8 @@ function assembleTools(
  *
  * The returned `spec` is the RAW object, before `parseSpec` applies its defaults and transforms,
  * because the caller prints it for a human to edit. It has nonetheless been through the real
- * `parseSpec` and `validateSpec` by the time it is returned: see `spec-rejected` in this file's
- * header for why that is the backstop rather than a courtesy.
+ * `parseSpec` and `validateSpec` by the time it is returned: see `spec-rejected` in the header of
+ * `../spec.ts` for why that is the backstop rather than a courtesy.
  */
 export function assembleSpec(doc: OpenApiDocument, ops: readonly Operation[]): Assembled {
   const c: Collected = { refusals: [], notes: [] };

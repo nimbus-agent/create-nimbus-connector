@@ -27,7 +27,8 @@
  * reach `docs/SPEC.md` as a blank row, and a removed one cannot leave its prose behind.
  *
  * A gloss says what a field IS. It does not restate a refinement, and that boundary is the whole
- * reason this file does not try to be complete: see `DOC_LIMITATION` below.
+ * reason this file does not try to be complete: see `DOC_LIMITATION` in
+ * `build-spec-doc/page.ts`.
  *
  * ## Nothing is dropped silently
  *

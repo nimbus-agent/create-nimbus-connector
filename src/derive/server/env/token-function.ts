@@ -58,7 +58,7 @@ type TokenExchange = {
  *
  * The name is pinned to `token` rather than recovered: `renderTokenFunction` hard-codes it (which
  * is why `token`, `cachedToken` and `tokenExpiresAt` are all in `RESERVED_IDENTIFIERS`), so no spec
- * field can vary it. Split from the body walk below because it reads the function NODE and never a
+ * field can vary it. Split from the body walk (`matchTokenFunction`) because it reads the function NODE and never a
  * statement — it holds no cursor and cannot affect one.
  */
 function matchesTokenSignature(fn: AstNode): boolean {
@@ -83,7 +83,7 @@ type TokenBodyLines = {
  * credential lines when `credentialsIn` is `"basic"`.
  *
  * Takes a SLICE and reports how many statements of it it accounted for, which is the same contract
- * `collectReadLines` already has in this file and the reason this split does not weaken the walk:
+ * `collectReadLines` (`read-lines.ts`) already has and the reason this split does not weaken the walk:
  * the cursor stays in `matchTokenFunction`, this function never sees it, and `consumed` can only be
  * raised by a line that positively matched. Under-reporting cannot smuggle a statement past the
  * walk either — the caller's next guard would meet a `body.set(...)` line where it requires the
@@ -171,7 +171,7 @@ function matchCacheEpilogue(
 }
 
 /**
- * The comment sweep — see this section's header. Checked over the WHOLE body rather than at the
+ * The comment sweep — see the header in `token-cache.ts`. Checked over the WHOLE body rather than at the
  * `ttl` statement alone: the claim covers this function's entire byte range, so a comment above ANY
  * of these statements is claimed with it and vanishes on re-emission just the same.
  *

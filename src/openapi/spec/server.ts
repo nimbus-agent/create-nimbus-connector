@@ -12,7 +12,7 @@ type Server = { readonly base: string; readonly host: string };
 /**
  * The one server's URL, as a base for the fetch helper and a host for `network`.
  *
- * Four absences, four names — see this file's header for why none of them is a placeholder. The
+ * Four absences, four names — see the header of `../spec.ts` for why none of them is a placeholder. The
  * multi-server arm returns without looking at any URL, deliberately: which server is meant is the
  * question that has not been answered, and adding "and the first one is templated too" invites
  * fixing the wrong one. Same shape as `readPathVariables` skipping the agreement check on a path

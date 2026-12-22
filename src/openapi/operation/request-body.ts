@@ -126,7 +126,7 @@ function mapBodyProperties(rootSchema: unknown, c: Collected): MappedProperty[] 
   const requiredNames = new Set(root.required ?? []);
   const out: MappedProperty[] = [];
   // Object.entries, because a request body's `properties` is an object and argument order is
-  // emitted order — see this file's header. `OpenApiSchemaNodeSchema` models it with z.record
+  // emitted order — see the header of `../operation.ts`. `OpenApiSchemaNodeSchema` models it with z.record
   // for exactly this reason.
   for (const [documentName, node] of Object.entries(root.properties)) {
     const where = `request body property "${documentName}"`;

@@ -25,7 +25,7 @@ import { matchSplitBearerPair } from "./split-bearer.ts";
  * TEXT here rather than imported — `src/derive/` never imports from `src/emit/` (see read.ts's
  * own module header on why the boundary is deliberate). The body is
  * `s.endsWith("/") ? s.slice(0, -1) : s`, NOT `.replace(/\/$/, "")` (that is
- * `stripTrailingSlash`'s inlined shape, matched by `matchTransformExpr` above) — a matcher
+ * `stripTrailingSlash`'s inlined shape, matched by `matchTransformExpr` in `plain-return.ts`) — a matcher
  * written against the regex form would match nothing this emitter actually produces for the
  * shared helper.
  */

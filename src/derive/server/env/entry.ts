@@ -14,11 +14,11 @@ export type EnvEntry = {
   suffix?: string;
   auth?: "bearer" | "basic" | "headers" | "client-credentials";
   headerNames?: string[];
-  /** The split accessor's raw-credential reader name — see matchSplitBearerReader/-Wrapper below. */
+  /** The split accessor's raw-credential reader name — see matchSplitBearerReader/-Wrapper in split-bearer.ts. */
   tokenLocal?: string;
-  /** The non-`Bearer` scheme word — see `matchSchemeTemplate` below. */
+  /** The non-`Bearer` scheme word — see `matchSchemeTemplate` in `auth-return.ts`. */
   authScheme?: string;
-  /** The three `auth: "client-credentials"` fields — see `matchClientCredentials` below. */
+  /** The three `auth: "client-credentials"` fields — see `matchClientCredentials` in `client-credentials.ts`. */
   tokenUrl?: string;
   scope?: string;
   credentialsIn?: "basic" | "body";

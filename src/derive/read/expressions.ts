@@ -49,7 +49,7 @@ export function unary(node: AstNode | undefined): UnaryParts | undefined {
  * Four callers, and the split between them is the reason both are returned. Two need only the
  * cheap `type` check: fetch-helper.ts's `isJsonParseTextAsUnknown` (`TSUnknownKeyword`) and its
  * `isInitHeadersSpread` (`TSUnionType`). Two look inside the node — server/search.ts's
- * rows-narrowing matcher, via `unionTypes` below, and server/env.ts's `isParsedDecl`, via
+ * rows-narrowing matcher, via `unionTypes` (`types.ts`), and server/env.ts's `isParsedDecl`, via
  * `typeLiteralMembers`. The second of those arrived with the client-credentials token function;
  * this docstring named search.ts as "the one caller that does" and stopped being true then.
  */

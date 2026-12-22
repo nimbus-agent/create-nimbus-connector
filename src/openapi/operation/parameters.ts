@@ -42,8 +42,8 @@ function sameParameter(a: ParameterIdentity, b: ParameterIdentity): boolean {
  * silently drop the path declaration — leaving a `{widgetId}` in the template with nothing
  * declaring it, or, worse, an argument sent to the wrong half of the URL.
  *
- * An override replaces the path-level entry IN PLACE. Order is emitted bytes (see this file's
- * header), so the alternative — dropping the inherited entry and appending the override — would
+ * An override replaces the path-level entry IN PLACE. Order is emitted bytes (see the header of
+ * `../operation.ts`), so the alternative — dropping the inherited entry and appending the override — would
  * mean that adding an override to a document reorders the generated tool's argument schema. A
  * parameter with no readable `(name, in)` can match nothing and is appended; `mapParameters`
  * refuses it by shape a moment later.

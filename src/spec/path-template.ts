@@ -3,7 +3,7 @@
 /* ------------------------------------------------------------------------------------------ *
  * The path-template DSL: `${env.X}`, `${arg.X}`, `${arg.X|enc|num|bool|raw}`
  *
- * This is the PARSER, and it lives here — beside `resolveKeyedShape` and `needsExtractor` —
+ * This is the PARSER, and it lives here — beside `search-filter.ts`'s `resolveKeyedShape` and `needsExtractor` —
  * because `tool.path` is a field of the SPEC, so what its placeholders mean is the spec
  * language's question, not the emitter's. Three layers need the answer and none of them owns
  * it: `src/validate.ts` reads the segments to check that every `${arg.X}` names a declared

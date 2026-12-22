@@ -27,7 +27,7 @@ export type ToolFields = {
   /**
    * "stub" when the handler is the throwing placeholder `renderTool`'s `impl === "stub"` branch
    * writes, in either emitter (src/emit/server/tools-hand.ts, tools-rest.ts) —
-   * `recognizeStubShape` below (and tools-rest.ts's own use of `recognizeStubHandler`) is its
+   * `recognizeStubShape` in `stub-and-search.ts` (and tools-rest.ts's own use of `recognizeStubHandler`) is its
    * only source. Omitted for every
    * other tool kind, the same omit-the-default discipline `method` already uses below, so a
    * non-stub tool's derived spec is byte-unchanged by this field's existence.
@@ -39,7 +39,7 @@ export type ToolFields = {
   /**
    * Omitted for GET, so ToolSchema's `.default("GET")` applies and a read connector's derived
    * spec is byte-unchanged by this field's existence. Two emitted shapes carry a method literal
-   * and each has its own reader: the hand-rolled write helper's call site, read by this file, and
+   * and each has its own reader: the hand-rolled write helper's call site, read by `calls.ts`, and
    * the rest-kit registrar's arity-5 init callback `{ method: "POST", … }`, read by
    * `recognizeInitFn` (server/tools-rest.ts). This docstring named only the first, which was true
    * until that callback was recognized. Always omitted for a stub — ToolSchema's refine pins one

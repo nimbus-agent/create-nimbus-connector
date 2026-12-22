@@ -20,7 +20,7 @@ import { blocked, type Derivation, isSearchTool, optional } from "./derivation.t
  * blocker, not a silent omission. `title` is folded in here too: the type alias
  * (`export type <Title>SearchMatchOptions = SearchMatchOptions;`) is the only place this style's
  * `spec.title` is recoverable at all (rest-kit recovers it from the registrar name instead, in
- * `deriveRestKitSpec` below) — so it stays unset for every connector with no search tool.
+ * `deriveRestKitSpec` in `rest-kit.ts`) — so it stays unset for every connector with no search tool.
  */
 export function resolveSearchFilter(
   searchTools: readonly SearchToolFields[],

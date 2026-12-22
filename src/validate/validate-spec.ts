@@ -31,7 +31,7 @@ import { validateSingleExtractor, validateTools } from "./tool-checks.ts";
  * alias, TS2456, while `registerTool`, `createSyncable` and `mapItemToItem` are ordinary names.
  *
  * The rule stays FLAT: `title` needs a leading letter whether or not the spec declares a search
- * tool. That is the argument `RESERVED_IDENTIFIERS` above makes explicitly for itself — a value
+ * tool. That is the argument `RESERVED_IDENTIFIERS` (`reserved-identifiers.ts`) makes explicitly for itself — a value
  * that validates or fails depending on a field elsewhere in the file is worse than a rule that is
  * slightly wide — and it carries further here, because the alternative is a `title` that becomes
  * invalid the moment a search tool is added to a connector that already shipped.

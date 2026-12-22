@@ -74,7 +74,7 @@ function sortedRelativeImportLines(blocks: readonly RelativeImportBlock[]): stri
  * (renderSchema in search.ts); a zero-arg search tool calls searchToolInputSchema(...)
  * instead and never references `z` at all. A spec whose only tool(s) are zero-arg search
  * tools is the one shape that must NOT import zod, on pain of the same noUnusedLocals /
- * noUnusedVariables failure `usesJsonResult` above was fixed for.
+ * noUnusedVariables failure `usesJsonResult` (`kit-names.ts`) was fixed for.
  *
  * — except on standalone, where that same spec DOES need zod, because it defines
  * searchToolInputSchema itself and the definition is a z.object literal. The two conditions

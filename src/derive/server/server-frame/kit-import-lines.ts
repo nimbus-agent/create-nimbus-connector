@@ -37,7 +37,7 @@ export function isStandaloneKitImport(node: AstNode): boolean {
  * The standalone read-only-kit target's inlined `async function runReadOnlyMcpConnector`
  * (src/emit/server/index.ts's `renderRunReadOnlyGlue`) — emitted at module scope because the
  * dependency-free SDK cannot re-export a helper that imports `@modelcontextprotocol/sdk`
- * directly. Matched by exact identifier, the same way `namedRegistrarBody` below matches the
+ * directly. Matched by exact identifier, the same way `read-only-frame.ts`'s `namedRegistrarBody` matches the
  * registrar it was told to look for: a differently-named local async function is a shape this
  * emitter cannot produce, so accepting it would claim code this frame cannot verify.
  */

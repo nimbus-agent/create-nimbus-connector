@@ -81,7 +81,7 @@ export const RESERVED_IDENTIFIERS: readonly string[] = [
   //                      all: `guardLines` writes `<binding> === undefined` in EVERY branch that
   //                      guards. A module-scope declaration of that name makes the comparison
   //                      TS2367 ("no overlap") in both the plain and the client-credentials
-  //                      shapes. `accessorReferences` below already refuses it as a BINDING;
+  //                      shapes. `accessorReferences` (`env-checks.ts`) already refuses it as a BINDING;
   //                      nothing refused it as a `local`.
   //
   // `Record` is free in the emitted output too and is deliberately NOT here: it is a type-space

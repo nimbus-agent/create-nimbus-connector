@@ -28,7 +28,7 @@ import type { FetchHelperFields } from "./read.ts";
 
 // ---------------------------------------------------------------------------
 // The shared JSON client — src/emit/server/fetch-helper.ts's `renderJsonApiHelpers`, which the
-// servers target writes in place of both helpers above whenever `usesJsonApiKit` holds:
+// servers target writes in place of both hand-written helpers whenever `usesJsonApiKit` holds:
 //
 //   const <local> = createJsonGetter({ base, label, headers });          (reads only)
 //   const <local>Send = createJsonSender({ base, label, headers });      (writes only)

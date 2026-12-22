@@ -43,9 +43,9 @@ function matchClientCredentialsWrapper(fn: AstNode): string | undefined {
 
   const statements = functionBody(fn);
   if (statements?.length !== 1) return undefined;
-  // renderClientCredentials writes no comment in the wrapper — see the section header.
+  // renderClientCredentials writes no comment in the wrapper — see the header in `token-cache.ts`.
   if (!commentsAre(statements[0]!, [])) return undefined;
-  // Both keys hardcoded and bare — unlike the synchronous header objects above, which read
+  // Both keys hardcoded and bare — unlike `auth-return.ts`'s synchronous header objects, which read
   // through `headerObjectProps`/`splitExtraHeaders` to admit `extraHeaders`. `auth:
   // "client-credentials"` never carries that field (EnvSchema's own refine), so this pair stays
   // pinned to exactly two bare keys with no static-header run to admit.
@@ -78,7 +78,7 @@ type ClientCredentials = { readonly entry: EnvEntry; readonly serviceLabel: stri
  * `renderClientCredentials` builds these four as ONE string, so no spec can produce a layout with
  * anything between them — the same adjacency argument `matchSplitBearerWrapper` makes.
  *
- * The four `=== undefined` checks below are redundant with the loop bound `recognizeEnv` calls
+ * The four `=== undefined` checks below are redundant with the loop bound `recognizeEnv` (`recognize.ts`) calls
  * this under (`i + 3 < statements.length`) and exist only to narrow the destructured type; they
  * are not a boundary condition any caller can reach.
  */
@@ -91,7 +91,7 @@ export function matchClientCredentials(
   if (cached === undefined || expiry === undefined) return undefined;
   if (tokenFn === undefined || wrapper === undefined) return undefined;
   if (!isCachedTokenBinding(cached) || !isTokenExpiresAtBinding(expiry)) return undefined;
-  // None of the four carries a comment of its own — see the section header. The `ttl` statement
+  // None of the four carries a comment of its own — see `token-cache.ts`'s header. The `ttl` statement
   // INSIDE the token function is the only place in this whole construct that does.
   if (!group.every((stmt) => commentsAre(stmt, []))) return undefined;
 

@@ -34,7 +34,7 @@ import { passthroughUrlTemplate } from "./url.ts";
 
 // ---------------------------------------------------------------------------
 // The write helper — renderWriteHelper (src/emit/server/fetch-helper.ts), emitted IFF some tool
-// is non-GET and the style is not rest-kit. `recognizeFetchHelper` above cannot see it: that one
+// is non-GET and the style is not rest-kit. `read.ts`'s `recognizeFetchHelper` cannot see it: that one
 // requires exactly one parameter named `path`, and this takes three.
 //
 // It carries no `fetchHelper` field of its OWN — every line is derived from `fetchHelper`,

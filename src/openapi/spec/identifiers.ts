@@ -72,7 +72,7 @@ export function derivedIdentifier(
 
 /**
  * Which of `derivedIdentifier`'s two conditions the candidate trips, in priority order — split out
- * only to keep the caller flat, as `relativeUrlDetail` below is.
+ * only to keep the caller flat, as `server.ts`'s `relativeUrlDetail` is.
  *
  * The reserved arm shares a statement with its `undefined` rather than getting an early return of
  * its own, for the reason the caller's doc comment gives: no document reaches it, and a line of its

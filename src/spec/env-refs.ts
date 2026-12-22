@@ -48,7 +48,7 @@ export function envRefNames(tpl: string): string[] {
  * resolves: a reference and nothing else.
  *
  * **Exported and CALLED by `headerOption` itself**, on the precedent `canOmitQueryValue` set —
- * not restated beside it. That is what makes `FetchHelperSchema`'s refusal below and the
+ * not restated beside it. That is what makes `FetchHelperSchema`'s refusal (`fetch-helper.ts`) and the
  * emitter's branch the same test rather than two that agree today. Restating it is how the bug
  * this closes stayed open: `headerOption` falls through to `JSON.stringify(v)` for anything this
  * returns `false` for, so `"Bearer ${env.apiKey}"` — a value that plainly means to reference the

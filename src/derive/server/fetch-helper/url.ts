@@ -28,7 +28,7 @@ function startsWithLiteral(node: AstNode | undefined, receiver: string, literal:
  * learned to reject (hoists.ts's module docstring states the rule).
  *
  * `renderWriteHelper` writes the same statement under the same gate, and `matchWriteHelperBody`
- * below is now its third caller — the one this docstring recorded as missing. It always passes
+ * (`write.ts`) is now its third caller — the one this docstring recorded as missing. It always passes
  * `"path"`: the write helper has no `pathPart` form to rename it to.
  *
  * `pathVar` is a parameter because the hand-style READ helper renames it: `renderFetchHelper`
@@ -74,7 +74,7 @@ export function passthroughUrlTemplate(
  * the spec ALSO declares a query tool — `renderFetchHelper` widens it there so an absolute URL is
  * not forced through `` `/${path}` `` into "/https://…". Which guard it carries is returned rather
  * than tolerated (`httpArm`), because the emitter writes the wide guard and the passthrough const
- * below together or neither: `matchFetchHelperBody` holds the two against each other, and a
+ * below together or neither: `read.ts`'s `matchFetchHelperBody` holds the two against each other, and a
  * helper carrying one alone is a shape `renderFetchHelper` cannot produce.
  *
  * Matched positionally against ONE statement (the candidate first statement of the body) rather

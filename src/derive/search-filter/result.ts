@@ -5,7 +5,7 @@ import type { Blocker } from "../blockers.ts";
 
 /**
  * The inverse of src/emit/search-filter.ts's `emitSearchFilter`. This is the first file this
- * deriver reads that is not src/server.ts, so `recognizeSearchFilter` below carries its OWN
+ * deriver reads that is not src/server.ts, so `recognizeSearchFilter` (`recognize.ts`) carries its OWN
  * totality rule over its own statement list — the same discipline server.ts's `deriveSpec`
  * applies, applied to the second file rather than assumed away.
  */

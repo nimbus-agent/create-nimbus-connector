@@ -109,7 +109,7 @@ export function typeOperator(node: AstNode | undefined): TypeOperator | undefine
  * exactly `Record<string, string>` and no other instantiation, the head name distinguishes them —
  * which confuses what the EMITTER writes with what the READER accepts. `Record<string, number>`
  * shares the head name, recovers identical `EnvEntry` fields, and re-emits `Record<string, string>`.
- * A caller matching a generic composes this with `typeArguments` below (server/env.ts's
+ * A caller matching a generic composes this with `typeArguments` (server/env.ts's
  * `isStringRecord`, server/fetch-helper.ts's `hasWriteHelperSignature`); a caller matching a
  * keyword or a bare reference needs nothing more.
  *

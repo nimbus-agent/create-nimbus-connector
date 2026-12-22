@@ -93,7 +93,7 @@ export function isThrowGuard(stmt: AstNode | undefined): boolean {
  * A computed key (`{ [headers]: … }`) is treated as unexpected — the safe direction — rather
  * than resolved: `identName(parts.key)` on a computed property's key names the KEY VARIABLE, not
  * a property, and `{ [headers]: … }` reading as though it declared a property literally named
- * "headers" is the exact hazard `findObjectProperty` above guards against; a mutation this
+ * "headers" is the exact hazard `headers.ts`'s `findObjectProperty` guards against; a mutation this
  * recognizer cannot name honestly should block the fetch helper, not be waved through as "not
  * headers, therefore fine".
  */
@@ -125,7 +125,7 @@ function isPlainJsonReturn(node: AstNode): boolean {
  *
  * A computed key (`{ [raw]: text }`) is rejected before `objectProperty` is even consulted: its
  * `key` node for a computed property is an Identifier naming the KEY VARIABLE, not the literal
- * "raw", the same hazard `findObjectProperty` above guards against.
+ * "raw", the same hazard `headers.ts`'s `findObjectProperty` guards against.
  */
 function isRawFallbackReturn(node: AstNode): boolean {
   const properties = objectExpressionProperties(returnArgument(node));

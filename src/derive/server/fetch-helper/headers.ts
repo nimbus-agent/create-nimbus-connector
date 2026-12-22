@@ -66,7 +66,7 @@ function findObjectProperty(properties: readonly AstNode[], name: string): AstNo
  * Shared by both helpers, which differ only in where the object arrives from: the read helper's
  * `headers:` option value (`inlineHeadersObject` below) and the write helper's
  * `{ ...<headerExpr>, "Content-Type": … }` spread argument (`matchWriteHelperHeaders`). The same
- * share-the-shell rule `isJsonTryCatch` and `passthroughUrlTemplate` follow in this file — a copy
+ * share-the-shell rule `isJsonTryCatch` and `passthroughUrlTemplate` follow — a copy
  * is a place for one side to be tightened while the other keeps accepting what its twin just
  * learned to reject.
  */

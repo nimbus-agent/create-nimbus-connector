@@ -29,7 +29,7 @@ function emitsThrow(e: EnvSpec): boolean {
  *
  * `readLines` (src/emit/server/env.ts) emits `const <binding> = …` INSIDE an accessor whose body
  * also names module-scope declarations and globals, and nothing checked the two against each
- * other. The same complaint `checkRowsIdentifier` below answers, one field over.
+ * other. The same complaint `checkRowsIdentifier` (`tool-checks.ts`) answers, one field over.
  *
  * **Entry-scoped, and that is the whole design.** The obvious fix — checking `bindings` against
  * the `seen` map the way `rows` is checked — was measured and rejected: it refuses `grafana`,

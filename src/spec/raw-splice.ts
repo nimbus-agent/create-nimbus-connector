@@ -28,7 +28,7 @@ import { z } from "zod";
  * is the literal text `https://api.zz.test/v1${path}`, the path is never interpolated, and the
  * connector requests that URL verbatim. Valid TypeScript, clean under Biome and under the
  * generated package's own tsc, and silent until the connector is pointed at a real API: exactly
- * the failure class `FOREIGN_PLACEHOLDER` above exists for.
+ * the failure class `FOREIGN_PLACEHOLDER` (`path-template.ts`) exists for.
  */
 const RAW_SPLICE_TERMINATORS = [
   { seq: "`", named: "a backtick", effect: "ends a template literal" },

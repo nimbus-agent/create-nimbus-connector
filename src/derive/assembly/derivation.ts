@@ -78,7 +78,7 @@ export function blocked(kind: string, detail: string): Derivation {
  * The derived spec OMITS every field sitting at its schema default, so a connector whose author
  * never set one stays byte-comparable with the hand-written fixtures — writing the default back
  * explicitly would re-emit a spec that regenerates different bytes. That rule was spelled
- * `...(x === undefined ? {} : { x })` thirteen times in this file; naming it says what the spread
+ * `...(x === undefined ? {} : { x })` thirteen times across the assembly; naming it says what the spread
  * is FOR, which the punctuation never did.
  *
  * `undefined` is the only omission signal, so a field whose default is a VALUE rather than absence
