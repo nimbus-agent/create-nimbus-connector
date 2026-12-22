@@ -29,6 +29,13 @@ is written next to the step.
 
 *Nothing pending.*
 
+## [0.20.2](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.20.1...create-nimbus-connector-v0.20.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* print the write-scope and CLI entries where nimbus-mcp-servers keeps them now ([#179](https://github.com/nimbus-agent/create-nimbus-connector/issues/179)) ([1786ed0](https://github.com/nimbus-agent/create-nimbus-connector/commit/1786ed0c4f785edecb99cbc416ca1f07b9dfcb6b))
+
 ## [0.20.1](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.20.0...create-nimbus-connector-v0.20.1) (2026-12-11)
 
 
