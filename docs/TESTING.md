@@ -174,7 +174,8 @@ line `main()` executes reads as uncovered. Spawning the real binary is the bette
 proves the shipped entry point works, which an in-process call does not — so the two files are
 excluded from the **metric**, not from testing. Each keeps only its subprocess half: the argument
 parser lives in `src/cli-args.ts` and `buildSpec` in `src/prompt-spec.ts`, which
-`test/cli.test.ts` calls directly and the floor grades like any other file. `bunfig.toml` is
+`test/cli.test.ts` and `test/prompt-spec.test.ts` call directly and the floor grades like any other
+file. `bunfig.toml` is
 explicit that the fix for what remains is *not* to add in-process tests duplicating the
 subprocess ones: that moves the number without
 adding assurance, which is the false-green pattern this repo keeps removing. Raise the floor
