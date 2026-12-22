@@ -23,9 +23,8 @@ import {
   initFormatter,
 } from "../src/format.ts";
 import { run } from "../src/golden/run.ts";
-import { parseSpec } from "../src/spec.ts";
+import { type ConnectorSpec, parseSpec } from "../src/spec.ts";
 import { type Check, standaloneReport } from "./_lib/checks.ts";
-import { findEscapingImports } from "./_lib/escaping-imports.ts";
 import {
   acceptedHandshakeCheck,
   gatewayHello,
@@ -38,7 +37,7 @@ import {
 } from "./_lib/handshake-peer.ts";
 import { toolsListCheck } from "./_lib/mcp-driver.ts";
 import { assertLocalSdkBuilt, modeBanner, resolveSdkPkg } from "./_lib/sdk-pkg.ts";
-import { installChecks, manifestCheck } from "./_lib/standalone-steps.ts";
+import { installChecks, manifestCheck, packageChecks } from "./_lib/standalone-steps.ts";
 
 /**
  * Both emission styles, because they import the kit differently and only one of them was
@@ -114,131 +113,102 @@ async function runFixture(NAME: string, sdkPkg: string | undefined): Promise<Che
     // An unpublished floor ends this fixture's run with its one SKIP; see installChecks.
     if (installed.some((c) => c.skipped === true)) return checks;
 
-    // Prove the built kit actually landed. In local mode this catches a stale --force; in
-    // registry mode it is the check that catches `dist` missing from the published tarball's
-    // `files` array, which nothing else in this project can see.
-    const installedKit = join(
-      outDir,
-      "node_modules",
-      "@nimbus-dev",
-      "sdk",
-      "dist",
-      "connector-kit",
-      "index.js",
-    );
-    // One push, several checks: arguments evaluate left to right, so each `run(...)` still
-    // executes in exactly the order written — install-time existence, then tsc, then the
-    // package's own scripts.
-    checks.push(
+    checks.push(...packageChecks(outDir));
+
+    checks.push(...(await serverChecks(outDir, sdkPkg, spec)));
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
+  }
+
+  return checks;
+}
+
+/**
+ * The checks that talk to the built package over stdio: the manifest against the installed SDK,
+ * then the server from source and as the bundled `dist/server.js`.
+ */
+async function serverChecks(
+  outDir: string,
+  sdkPkg: string | undefined,
+  spec: ConnectorSpec,
+): Promise<Check[]> {
+  const expectedTools = spec.tools.map((t) => t.name);
+
+  // The SDK installed in this package, in both modes: what the connector itself imports.
+  // A broken install throws here; it is reported as this fixture's failure rather than thrown
+  // out of main(), which would abandon every later fixture's report.
+  let sdk: Awaited<ReturnType<typeof loadSdkUnderTest>>;
+  try {
+    sdk = await loadSdkUnderTest(outDir);
+  } catch (error) {
+    return [
       {
-        name: "connector-kit present in node_modules",
-        ok: existsSync(installedKit),
-        output: existsSync(installedKit)
-          ? installedKit
-          : `${installedKit} is missing — the SDK installed without the connector-kit build output`,
-      },
-      { name: "tsc --noEmit", ...run(["bunx", "tsc", "--noEmit"], outDir) },
-      // Run the generated package's OWN scripts, not equivalents. Both were unrunnable in a
-      // standalone package until the emitted devDependencies and biome.json landed, and this
-      // harness did not notice: it resolves them through node_modules, exactly as a consumer
-      // does. `bun run lint` additionally re-checks the emitted formatting and import order
-      // against the emitted biome.json, so a drift between the two fails here.
-      { name: "bun run typecheck", ...run(["bun", "run", "typecheck"], outDir) },
-      { name: "bun run lint", ...run(["bun", "run", "lint"], outDir) },
-    );
-
-    // Scoped to src/ specifically, not the whole package: the generated test/sandbox.test.ts
-    // legitimately contains "../../" (it resolves from test/ up to the package root), so
-    // scanning outDir as a whole would flag correct code. src/ is where an escaping relative
-    // import would actually matter.
-    const escaping = findEscapingImports(join(outDir, "src"));
-    checks.push({
-      name: "no relative import escapes the package",
-      ok: escaping.trim() === "",
-      output: escaping,
-    });
-
-    const expectedTools = spec.tools.map((t) => t.name);
-
-    // The SDK installed in this package, in both modes: what the connector itself imports.
-    // A broken install throws here; it is reported as this fixture's failure rather than thrown
-    // out of main(), which would abandon every later fixture's report.
-    let sdk: Awaited<ReturnType<typeof loadSdkUnderTest>>;
-    try {
-      sdk = await loadSdkUnderTest(outDir);
-    } catch (error) {
-      checks.push({
         name: "load @nimbus-dev/sdk under test",
         ok: false,
         output: error instanceof Error ? error.message : String(error),
-      });
-      return checks;
-    }
-    checks.push(manifestCheck(outDir, sdkPkg, sdk.validateManifest));
-
-    // A connector that declares contractVersions refuses a first line that is not a hello, so
-    // the plain toolsListCheck conversation would be refused: it is held through the handshake.
-    const declared = spec.contractVersions;
-    const listOverStdio = (entry: string) =>
-      declared === undefined
-        ? toolsListCheck(outDir, entry, expectedTools)
-        : acceptedHandshakeCheck({
-            cwd: outDir,
-            entry,
-            declared,
-            parseHello: sdk.parseHello,
-            opening: splitOpening(declared),
-            expectedTools,
-          });
-
-    checks.push(
-      // src/server.ts is what `bun run dev` runs — worth proving on its own, independent of
-      // the bundler.
-      {
-        name: "tools/list over stdio (src)",
-        ...(await listOverStdio("src/server.ts")),
       },
-      // nimbus.extension.json declares entrypoint: "dist/server.js", which is what the Nimbus
-      // Gateway actually launches. Nothing else in this project builds or runs that artifact,
-      // so prove `bun run build` produces it before trusting the source-level checks above.
-      // Evaluated after the await above, since arguments evaluate left to right.
-      { name: "bun run build", ...run(["bun", "run", "build"], outDir) },
-    );
+    ];
+  }
+  const checks: Check[] = [manifestCheck(outDir, sdkPkg, sdk.validateManifest)];
 
-    const builtServer = join(outDir, "dist", "server.js");
-    checks.push(
-      {
-        name: "dist/server.js exists after build",
-        ok: existsSync(builtServer),
-        output: existsSync(builtServer)
-          ? builtServer
-          : `${builtServer} is missing — \`bun run build\` did not produce the entrypoint the Gateway launches`,
-      },
-      // The build check above only proves the artifact exists, not that it runs. A bundler
-      // can externalize or strip an import in a way that leaves every source-level check
-      // green while dist/server.js is broken — so drive the actual Gateway-launched file
-      // over stdio too, not just the unbundled source.
-      {
-        name: "tools/list over stdio (dist/server.js)",
-        ...(await listOverStdio("dist/server.js")),
-      },
-    );
-    if (declared === undefined) {
-      checks.push({
-        name: "no hello before MCP (dist/server.js)",
-        ...(await noHelloCheck({
+  // A connector that declares contractVersions refuses a first line that is not a hello, so
+  // the plain toolsListCheck conversation would be refused: it is held through the handshake.
+  const declared = spec.contractVersions;
+  const listOverStdio = (entry: string) =>
+    declared === undefined
+      ? toolsListCheck(outDir, entry, expectedTools)
+      : acceptedHandshakeCheck({
           cwd: outDir,
-          entry: "dist/server.js",
+          entry,
+          declared,
           parseHello: sdk.parseHello,
-        })),
-      });
-    } else {
-      checks.push(
-        ...(await handshakeRefusalChecks(outDir, declared, sdk.parseHello, expectedTools)),
-      );
-    }
-  } finally {
-    rmSync(outDir, { recursive: true, force: true });
+          opening: splitOpening(declared),
+          expectedTools,
+        });
+
+  checks.push(
+    // src/server.ts is what `bun run dev` runs — worth proving on its own, independent of
+    // the bundler.
+    {
+      name: "tools/list over stdio (src)",
+      ...(await listOverStdio("src/server.ts")),
+    },
+    // nimbus.extension.json declares entrypoint: "dist/server.js", which is what the Nimbus
+    // Gateway actually launches. Nothing else in this project builds or runs that artifact,
+    // so prove `bun run build` produces it before trusting the source-level checks above.
+    // Evaluated after the await above, since arguments evaluate left to right.
+    { name: "bun run build", ...run(["bun", "run", "build"], outDir) },
+  );
+
+  const builtServer = join(outDir, "dist", "server.js");
+  checks.push(
+    {
+      name: "dist/server.js exists after build",
+      ok: existsSync(builtServer),
+      output: existsSync(builtServer)
+        ? builtServer
+        : `${builtServer} is missing — \`bun run build\` did not produce the entrypoint the Gateway launches`,
+    },
+    // The build check above only proves the artifact exists, not that it runs. A bundler
+    // can externalize or strip an import in a way that leaves every source-level check
+    // green while dist/server.js is broken — so drive the actual Gateway-launched file
+    // over stdio too, not just the unbundled source.
+    {
+      name: "tools/list over stdio (dist/server.js)",
+      ...(await listOverStdio("dist/server.js")),
+    },
+  );
+  if (declared === undefined) {
+    checks.push({
+      name: "no hello before MCP (dist/server.js)",
+      ...(await noHelloCheck({
+        cwd: outDir,
+        entry: "dist/server.js",
+        parseHello: sdk.parseHello,
+      })),
+    });
+  } else {
+    checks.push(...(await handshakeRefusalChecks(outDir, declared, sdk.parseHello, expectedTools)));
   }
 
   return checks;

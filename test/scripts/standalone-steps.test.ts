@@ -1,7 +1,11 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { installChecks, manifestCheck } from "../../scripts/_lib/standalone-steps.ts";
+import {
+  installChecks,
+  manifestCheck,
+  packageChecks,
+} from "../../scripts/_lib/standalone-steps.ts";
 import { tempDirs } from "../support/tmp.ts";
 
 const tmp = tempDirs();
@@ -71,6 +75,48 @@ describe("installChecks", () => {
     expect(installChecks("zz", "/out", undefined, "^1.2.0", r.io)).toEqual([
       { name: "bun install", ok: false, output: "error: network unreachable" },
     ]);
+  });
+});
+
+describe("packageChecks", () => {
+  const KIT = ["node_modules", "@nimbus-dev", "sdk", "dist", "connector-kit"];
+
+  function builtPackage(source: string, withKit: boolean): string {
+    const dir = pkgDir();
+    mkdirSync(join(dir, "src"), { recursive: true });
+    writeFileSync(join(dir, "src", "server.ts"), source);
+    if (withKit) {
+      mkdirSync(join(dir, ...KIT), { recursive: true });
+      writeFileSync(join(dir, ...KIT, "index.js"), "");
+    }
+    return dir;
+  }
+
+  it("runs tsc, then the package's own scripts, and passes a self-contained package", () => {
+    const dir = builtPackage('import "./other.ts";\n', true);
+    const r = runner({ ok: true, output: "" });
+    const checks = packageChecks(dir, r.io);
+    expect(r.calls.map((c) => c.cmd)).toEqual([
+      ["bunx", "tsc", "--noEmit"],
+      ["bun", "run", "typecheck"],
+      ["bun", "run", "lint"],
+    ]);
+    expect(r.calls.every((c) => c.cwd === dir)).toBe(true);
+    expect(checks.map((c) => [c.name, c.ok])).toEqual([
+      ["connector-kit present in node_modules", true],
+      ["tsc --noEmit", true],
+      ["bun run typecheck", true],
+      ["bun run lint", true],
+      ["no relative import escapes the package", true],
+    ]);
+  });
+
+  it("fails a missing kit build and an import that climbs out of src/", () => {
+    const dir = builtPackage('import "../../shared/kit.ts";\n', false);
+    const checks = packageChecks(dir, runner({ ok: false, output: "boom" }).io);
+    expect(checks.map((c) => c.ok)).toEqual([false, false, false, false, false]);
+    expect(checks[0]?.output).toContain("is missing");
+    expect(checks.at(-1)?.output).toContain("server.ts:1:");
   });
 });
 
