@@ -4,28 +4,12 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import { initParser } from "../../../src/derive/ast.ts";
 import { renderEnvAccessor } from "../../../src/emit/server/env.ts";
 import { EnvSchema } from "../../../src/spec.ts";
+import { SPLIT_BEARER_READER, SPLIT_BEARER_WRAPPER } from "./emitted-accessors.ts";
 import { REQUIRED, run } from "./run-recognize-env.ts";
 
 beforeAll(async () => {
   await initParser();
 });
-
-// --- Task 4: the split-bearer pair, exact bytes from mercury's own emitted output.
-export const SPLIT_BEARER_READER = [
-  "function apiToken(): string {",
-  '  const t = process.env["MERCURY_TOKEN"]?.trim();',
-  '  if (t === undefined || t === "") {',
-  '    throw new Error("MERCURY_TOKEN is not set");',
-  "  }",
-  "  return t;",
-  "}",
-].join("\n");
-
-export const SPLIT_BEARER_WRAPPER = [
-  "function authHeader(): Record<string, string> {",
-  '  return { Authorization: `Bearer ${apiToken()}`, Accept: "application/json" };',
-  "}",
-].join("\n");
 
 describe("recognizeEnv: split-bearer pair (tokenLocal)", () => {
   it("recovers exactly ONE entry carrying tokenLocal from the reader+wrapper pair", () => {

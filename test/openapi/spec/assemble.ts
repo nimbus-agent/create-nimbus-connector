@@ -90,3 +90,7 @@ export function fillWriteSafety(spec: Raw, tool: Raw = {}): Raw {
   });
   return { ...spec, writeScope: { kinds: ["widget"] }, tools };
 }
+
+export function schemesExtra(schemes: Record<string, unknown>): Record<string, unknown> {
+  return { components: { securitySchemes: schemes } };
+}

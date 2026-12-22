@@ -2,24 +2,7 @@
 
 import { describe, expect, it } from "bun:test";
 import { ArgSchema, parseSpec, ToolSchema } from "../../src/spec.ts";
-
-export const stageCBase = {
-  name: "zz",
-  title: "Zz",
-  displayName: "Zz",
-  description: "d.",
-  serviceLabel: "Zz",
-  style: "hand-rolled",
-  network: ["api.zz.test"],
-  syncInterval: 300,
-  minNimbusVersion: "0.2.0",
-  env: [{ vars: ["ZZ_TOKEN"], local: "headers", bindings: ["t"], auth: "bearer" }],
-  fetchHelper: { local: "zzGet", base: "https://api.zz.test", headers: "headers" },
-};
-export const stageCTool = (o: Record<string, unknown>) => ({
-  ...stageCBase,
-  tools: [{ name: "zz_a", description: "A.", ...o }],
-});
+import { stageCTool } from "./minimal-spec.ts";
 
 describe("Stage C tool fields", () => {
   it("defaults method to GET and effect to read", () => {

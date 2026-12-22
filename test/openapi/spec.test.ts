@@ -2,8 +2,13 @@ import { describe, expect, it } from "bun:test";
 import { generate } from "../../src/emit/index.ts";
 import { parseSpec } from "../../src/spec.ts";
 import { detailOf, kindsOf } from "../support/openapi-doc.ts";
-import { HTTP_BEARER, LIST_WIDGETS, mustAssemble, mustRefuse } from "./spec/assemble.ts";
-import { schemesExtra } from "./spec/assembly.test.ts";
+import {
+  HTTP_BEARER,
+  LIST_WIDGETS,
+  mustAssemble,
+  mustRefuse,
+  schemesExtra,
+} from "./spec/assemble.ts";
 
 /**
  * Every document here is SYNTHETIC — invented in this repository, not transcribed from any

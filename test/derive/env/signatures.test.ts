@@ -2,8 +2,13 @@
 
 import { beforeAll, describe, expect, it } from "bun:test";
 import { initParser } from "../../../src/derive/ast.ts";
+import {
+  BASIC_AUTH,
+  BEARER_AUTH,
+  SPLIT_BEARER_READER,
+  SPLIT_BEARER_WRAPPER,
+} from "./emitted-accessors.ts";
 import { run } from "./run-recognize-env.ts";
-import { SPLIT_BEARER_READER, SPLIT_BEARER_WRAPPER } from "./split-bearer.test.ts";
 
 beforeAll(async () => {
   await initParser();
@@ -126,33 +131,6 @@ describe("recognizeEnv: return-type and async pinning (Finding B)", () => {
  * asymmetry answer to.
  */
 describe("recognizeEnv: Record's type arguments, not just its head name", () => {
-  const BEARER_ACCESSOR = [
-    "function authHeaders(): Record<string, string> {",
-    '  const tok = process.env["GRAFANA_API_TOKEN"]?.trim();',
-    '  if (tok === undefined || tok === "") {',
-    '    throw new Error("GRAFANA_API_TOKEN is not set");',
-    "  }",
-    '  return { Authorization: `Bearer ${tok}`, Accept: "application/json" };',
-    "}",
-  ].join("\n");
-
-  const BASIC_ACCESSOR = [
-    "function authHeader(): Record<string, string> {",
-    '  const user = process.env["AIRFLOW_USER"]?.trim();',
-    '  if (user === undefined || user === "") {',
-    '    throw new Error("AIRFLOW_USER is not set");',
-    "  }",
-    '  const pass = process.env["AIRFLOW_PASSWORD"]?.trim();',
-    '  if (pass === undefined || pass === "") {',
-    '    throw new Error("AIRFLOW_PASSWORD is not set");',
-    "  }",
-    "  return {",
-    "    Authorization: encodeBasicAuthHeader(user, pass),",
-    '    Accept: "application/json",',
-    "  };",
-    "}",
-  ].join("\n");
-
   /**
    * Three instantiations, each typechecking and each bytes no spec produces: a wrong VALUE type,
    * a wrong KEY type (which the head-name check missed on the left of the pair as readily as on
@@ -168,8 +146,8 @@ describe("recognizeEnv: Record's type arguments, not just its head name", () => 
   it.each(WRONG_RECORDS)(
     "refuses a plain auth accessor returning %s — renderEnvAccessor writes Record<string, string>",
     (wrong) => {
-      const corrupted = BEARER_ACCESSOR.replace("Record<string, string>", wrong);
-      expect(corrupted).not.toBe(BEARER_ACCESSOR);
+      const corrupted = BEARER_AUTH.replace("Record<string, string>", wrong);
+      expect(corrupted).not.toBe(BEARER_AUTH);
       const { entries, unclaimed } = run(corrupted);
       expect(entries).toEqual([]);
       expect(unclaimed).toHaveLength(1);
@@ -179,8 +157,8 @@ describe("recognizeEnv: Record's type arguments, not just its head name", () => 
   it.each(WRONG_RECORDS)(
     "refuses a basic accessor returning %s — renderBasic writes Record<string, string>",
     (wrong) => {
-      const corrupted = BASIC_ACCESSOR.replace("Record<string, string>", wrong);
-      expect(corrupted).not.toBe(BASIC_ACCESSOR);
+      const corrupted = BASIC_AUTH.replace("Record<string, string>", wrong);
+      expect(corrupted).not.toBe(BASIC_AUTH);
       const { entries, unclaimed } = run(corrupted);
       expect(entries).toEqual([]);
       expect(unclaimed).toHaveLength(1);

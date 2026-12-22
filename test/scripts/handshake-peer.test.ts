@@ -9,7 +9,7 @@
  * shape of one way a connector can get the handshake wrong, and each must turn its check red.
  */
 
-import { afterAll, describe, expect, it } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import {
   concatBytes,
   firstRawLine,
@@ -24,10 +24,7 @@ import {
   splitOpening,
   validatorCheckMode,
 } from "../../scripts/_lib/handshake-peer.ts";
-import { tmp } from "./handshake-peer/checks.test.ts";
 import { enc, HELLO_1 } from "./handshake-peer/hello.ts";
-
-afterAll(tmp.cleanup);
 
 describe("firstRawLine", () => {
   it("returns the bytes before the first LF, and everything after it untouched", () => {

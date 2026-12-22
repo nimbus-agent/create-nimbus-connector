@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "bun:test";
 import { parseSpec } from "../../src/spec.ts";
-import { stageCBase } from "./tool-fields.test.ts";
+import { stageCBase } from "./minimal-spec.ts";
 
 /**
  * Final fix wave, IMPORTANT 4. These five refines had zero coverage: replacing any of them

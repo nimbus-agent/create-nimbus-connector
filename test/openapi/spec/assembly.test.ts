@@ -13,12 +13,9 @@ import {
   LOOSENED,
   mustAssemble,
   mustRefuse,
+  schemesExtra,
   toolsOf,
 } from "./assemble.ts";
-
-export function schemesExtra(schemes: Record<string, unknown>): Record<string, unknown> {
-  return { components: { securitySchemes: schemes } };
-}
 
 /* ------------------------------------------------------------------------------------------ *
  * The contract

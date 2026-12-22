@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseSpec } from "../../src/spec.ts";
 import { validateSpec } from "../../src/validate.ts";
-import { stageCBase } from "./tool-fields.test.ts";
+import { stageCBase } from "./minimal-spec.ts";
 
 /**
  * The write-safety fields: `writeScope` on the connector, and `mutates`, `recoverable`,

@@ -20,7 +20,7 @@ import {
 import { tempDirs } from "../../support/tmp.ts";
 import { enc, HELLO_1 } from "./hello.ts";
 
-export const tmp = tempDirs();
+const tmp = tempDirs();
 afterAll(tmp.cleanup);
 
 /** A stand-in for the SDK's parseHello, enough to drive helloVerdict. */

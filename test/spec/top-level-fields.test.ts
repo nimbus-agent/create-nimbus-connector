@@ -2,8 +2,7 @@
 
 import { describe, expect, it } from "bun:test";
 import { parseSpec } from "../../src/spec.ts";
-import { MINIMAL } from "./minimal-spec.ts";
-import { stageCBase, stageCTool } from "./tool-fields.test.ts";
+import { MINIMAL, stageCBase, stageCTool } from "./minimal-spec.ts";
 
 describe("contractVersions", () => {
   it("accepts a declared list", () => {

@@ -5,7 +5,7 @@ import { initParser } from "../../../src/derive/ast.ts";
 import { deriveSpec } from "../../../src/derive/index.ts";
 import { initFormatter } from "../../../src/format.ts";
 import { emitted, NEWRELIC, run } from "./sample-helpers.ts";
-import { runWrite, ZZ_BOTH_READ, ZZ_BOTH_SPEC, ZZ_BOTH_WRITE } from "./write-helper.test.ts";
+import { runWrite, ZZ_BOTH_READ, ZZ_BOTH_SPEC, ZZ_BOTH_WRITE } from "./sample-write-helpers.ts";
 
 beforeAll(async () => {
   await initParser();
