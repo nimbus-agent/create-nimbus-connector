@@ -244,6 +244,7 @@ src/spec.ts        zod schema + parseSpec, and the spec language's own parsers
                    (parsePathTemplate, resolveKeyedShape) that emit/ and derive/ share
 src/spec/          what src/spec.ts re-exports, one module per part of the language
 src/validate.ts    identifier collision rules, RESERVED_IDENTIFIERS
+src/validate/      what src/validate.ts re-exports, the reserved list among it
 src/types.ts       GeneratedFile — the { path: segments[], content } every emitter returns —
                    and displayPath, the one place those segments become a "/" string
 src/license.ts     SERVERS_LICENSE / DEFAULT_STANDALONE_LICENSE and validateLicense, the
