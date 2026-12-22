@@ -35,7 +35,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -47,7 +46,15 @@ import { registerToolsFn, toolNamesConst } from "../src/emit/server/bootstrap.ts
 import { initFormatter } from "../src/format.ts";
 import { biomeFormatTs, parseNextSteps, planNextSteps } from "../src/next-steps.ts";
 import { findServersRoot, samePath } from "../src/servers-root.ts";
-import { type ConnectorSpec, parseSpec } from "../src/spec.ts";
+import type { ConnectorSpec } from "../src/spec.ts";
+import {
+  byCodeUnit,
+  existingConnectors,
+  type Fixture,
+  readFixtures,
+  readOrUndefined,
+  snapshot,
+} from "./_lib/acceptance-checkout.ts";
 import {
   applyEdits,
   auditSkipReasons,
@@ -109,62 +116,6 @@ function fail(step: string, output: string): never {
 function gitStatus(dir: string): string | undefined {
   if (!existsSync(join(dir, ".git"))) return undefined;
   return run(["git", "status", "--porcelain"], dir).output;
-}
-
-function readOrUndefined(path: string): string | undefined {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    return undefined;
-  }
-}
-
-const SKIPPED = new Set(["node_modules", ".git"]);
-
-/**
- * Every file under `dir` (relative, `/`-separated → content), skipping node_modules and .git at any
- * depth, as the copy does. Content is the UTF-8 text, or `base64:` + the bytes for a file that does
- * not round-trip, so a byte change in a binary file is never hidden by lossy decoding.
- */
-function snapshot(dir: string, rel = "", out = new Map<string, string>()): Map<string, string> {
-  for (const e of readdirSync(join(dir, rel), { withFileTypes: true })) {
-    if (SKIPPED.has(e.name)) continue;
-    const child = rel === "" ? e.name : `${rel}/${e.name}`;
-    if (e.isDirectory()) snapshot(dir, child, out);
-    else {
-      const bytes = readFileSync(join(dir, child));
-      const text = bytes.toString("utf8");
-      out.set(
-        child,
-        Buffer.from(text, "utf8").equals(bytes) ? text : `base64:${bytes.toString("base64")}`,
-      );
-    }
-  }
-  return out;
-}
-
-/**
- * UTF-16 code-unit order, the order a bare `.sort()` gives, spelled out. `localeCompare` would
- * reorder names that differ by case or punctuation (`zz-a` against `zz_a`, `Z` against `a`), and
- * both lists this sorts are order-sensitive: the fixture order is the generation order, which
- * decides which fixture gets the `<id>-gen` fallback and the order the printed count edits build
- * on each other, and the edited-file list is printed in a PASS line.
- */
-function byCodeUnit(a: string, b: string): number {
-  if (a < b) return -1;
-  return a > b ? 1 : 0;
-}
-
-/** Every fixture spec, raw (to be written back with only name/title changed) and parsed. */
-function readFixtures(): Fixture[] {
-  const dir = join(repoRoot, "fixtures");
-  return readdirSync(dir)
-    .filter((f) => f.endsWith(".spec.json"))
-    .sort(byCodeUnit)
-    .map((f) => {
-      const raw = JSON.parse(readFileSync(join(dir, f), "utf8")) as Record<string, unknown>;
-      return { raw, spec: parseSpec(raw) };
-    });
 }
 
 /**
@@ -256,7 +207,6 @@ function sourceRoot(argv: readonly string[]): string {
   return source;
 }
 
-type Fixture = { raw: Record<string, unknown>; spec: ConnectorSpec };
 type Planned = { spec: ConnectorSpec; id: string };
 
 /**
@@ -274,15 +224,6 @@ function copyCheckout(source: string, copy: string): void {
   });
   const init = run(["git", "init", "-q"], copy);
   if (!init.ok) fail("git init (the copy)", init.output);
-}
-
-/** The connector directories the copy already holds, which the plan must not reuse. */
-function existingConnectors(copy: string): Set<string> {
-  return new Set(
-    readdirSync(join(copy, "connectors"), { withFileTypes: true })
-      .filter((e) => e.isDirectory())
-      .map((e) => e.name),
-  );
 }
 
 /**
@@ -394,7 +335,7 @@ async function gate(
   before: ReadonlyMap<string, string>,
 ): Promise<{ passed: string[]; steps: string[] }> {
   // Partitioned before planFixtures, which `planned[i]`/`fixtures[i]` below zip by index.
-  const { eligible: fixtures, notes } = serversEligible(readFixtures());
+  const { eligible: fixtures, notes } = serversEligible(readFixtures(join(repoRoot, "fixtures")));
   for (const note of notes) console.log(note);
   // The expected WRITES entry is Biome-formatted, as the CLI formats it.
   await initFormatter();
