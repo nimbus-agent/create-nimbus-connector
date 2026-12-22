@@ -43,7 +43,9 @@ describe("acceptance workflow", () => {
   it("runs them against the published SDK, not a local checkout", () => {
     // --registry is what makes these answer "does the artifact on npm satisfy the
     // contract?". Without it they resolve a local SDK root, which no runner has.
-    for (const r of runs.filter((x) => x.includes("acceptance"))) {
+    const harnesses = runs.filter((x) => x.includes("acceptance"));
+    expect(harnesses.length).toBeGreaterThan(0);
+    for (const r of harnesses) {
       expect(r).toContain("--registry");
     }
   });
@@ -51,7 +53,9 @@ describe("acceptance workflow", () => {
   it("invokes scripts that exist", () => {
     // A renamed package script would turn every run into a loud failure rather than a
     // silent skip, but the failure would land on a schedule nobody is watching.
-    for (const r of runs.filter((x) => x.startsWith("bun run "))) {
+    const scripted = runs.filter((x) => x.startsWith("bun run "));
+    expect(scripted.length).toBeGreaterThan(0);
+    for (const r of scripted) {
       const name = r.replace("bun run ", "").split(" ")[0]!;
       expect(Object.keys(pkg.scripts)).toContain(name);
     }

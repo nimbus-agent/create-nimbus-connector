@@ -3,7 +3,7 @@
  *
  * Split out of src/prompts.ts for the reason src/cli-args.ts was split out of src/cli.ts. The
  * questionnaire is driven through the real binary in a subprocess, so src/prompts.ts is excluded
- * from the coverage metric — but this half reads no stdin: test/cli.test.ts calls `buildSpec`
+ * from the coverage metric — but this half reads no stdin: test/prompt-spec.test.ts calls `buildSpec`
  * directly, and while it lived in the excluded file the per-file floor never graded those tests.
  */
 

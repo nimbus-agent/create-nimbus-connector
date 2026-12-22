@@ -1,10 +1,20 @@
 import { describe, expect, it } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { generate } from "../src/emit/index.ts";
-import { emitWiring } from "../src/emit/wiring.ts";
-import { type ConnectorSpec, parseSpec } from "../src/spec.ts";
+import { parseSpec } from "../src/spec.ts";
 import type { GeneratedFile } from "../src/types.ts";
+import {
+  CENSUS,
+  everyEmittedFile,
+  fieldOf,
+  fileKind,
+  HAZARDS,
+  type Leaf,
+  RAW_MARKER,
+  specDocuments,
+  stringLeaves,
+  withValueAt,
+} from "./raw-splice/census.ts";
+import { positionsReached, SCHEMA, stringPositions } from "./raw-splice/schema-positions.ts";
 
 /**
  * The raw-splice census: which spec strings reach generated TypeScript UNQUOTED, derived from
@@ -28,155 +38,6 @@ import type { GeneratedFile } from "../src/types.ts";
  * (`parseSpec` refuses it), so it is correctly absent from the census. That is not a blind spot:
  * such a field cannot carry arbitrary characters, which is the hazard being counted.
  */
-const RAW_MARKER = 'Zq"Zq';
-
-/**
- * The sequences a raw-spliced string must not be able to deliver, and what each one does when it
- * arrives. Mirrors `RAW_SPLICE_TERMINATORS` in src/spec.ts by INTENT, transcribed independently
- * — the same discipline `test/source-hygiene.test.ts`'s `MUST_BE_CAUGHT` applies, and for the
- * same reason: a loop over the schema's own list would confirm only that the schema agrees with
- * itself.
- */
-const HAZARDS: readonly (readonly [string, string])[] = [
-  ["a backtick, which ends a template literal", "Zq`Zq"],
-  ["a block-comment terminator, which ends a docstring", "Zq*/Zq"],
-  ["an interpolation opener, whose expression is evaluated", "Zq${Zq"],
-  ["a backslash, which escapes the character after it", "Zq\\Zq"],
-];
-
-const FIXTURES = join(import.meta.dir, "..", "fixtures");
-
-type Leaf = { readonly path: readonly (string | number)[]; readonly value: string };
-
-/** Every string leaf of a parsed spec document, by its JSON path. */
-function stringLeaves(node: unknown, path: (string | number)[], out: Leaf[]): void {
-  if (typeof node === "string") {
-    out.push({ path: [...path], value: node });
-    return;
-  }
-  if (Array.isArray(node)) {
-    for (const [i, v] of node.entries()) stringLeaves(v, [...path, i], out);
-    return;
-  }
-  if (typeof node === "object" && node !== null) {
-    for (const [k, v] of Object.entries(node)) stringLeaves(v, [...path, k], out);
-  }
-}
-
-function withValueAt(doc: unknown, path: readonly (string | number)[], value: string): unknown {
-  const copy = JSON.parse(JSON.stringify(doc)) as Record<string | number, unknown>;
-  let cur = copy;
-  for (const seg of path.slice(0, -1)) cur = cur[seg] as Record<string | number, unknown>;
-  cur[path.at(-1)!] = value;
-  return copy;
-}
-
-/**
- * A concrete JSON path as the FIELD it names — array indices collapse to `[]`, so the three
- * `env` entries of one fixture and the twenty-two fixtures' worth of them all report as
- * `env[].prefix`. The census is about fields; positions are what the sweep enumerates.
- */
-function fieldOf(path: readonly (string | number)[]): string {
-  return path
-    .map((s) => (typeof s === "number" ? "[]" : s))
-    .join(".")
-    .replaceAll(".[]", "[]");
-}
-
-/**
- * An emitted file as the census names it. Gateway wiring files are named after the connector
- * (`bitrise-mapping.ts`), which would make the evidence below a list of twenty-two near-identical
- * strings instead of a construct.
- */
-function fileKind(path: readonly string[]): string {
-  const joined = path.join("/");
-  return joined.replace(/^[a-z0-9-]+-(sync|mapping)\.ts$/, "*-$1.ts");
-}
-
-const specDocuments = readdirSync(FIXTURES)
-  .filter((f) => f.endsWith(".spec.json"))
-  .map((f) => ({ file: f, doc: JSON.parse(readFileSync(join(FIXTURES, f), "utf8")) as unknown }));
-
-/**
- * Every emitted file a spec produces, for both targets, plus the Gateway wiring when it has one.
- *
- * Each emission is caught SEPARATELY, and never rethrown. The call sites used to wrap the whole
- * function in one `try { … } catch { continue }`, so a spec the standalone target refused threw
- * away the servers target's files too — the census would then have reported "this field is not a
- * carrier" on evidence it had discarded. It changes no answer today (a per-target run finds the
- * same carrier set), which is the point: it is the failure mode, not a failure.
- *
- * A probe every branch refuses returns an empty list rather than throwing, so the caller has no
- * catch left to write and nothing to skip.
- */
-function everyEmittedFile(spec: ConnectorSpec): GeneratedFile[] {
-  const out: GeneratedFile[] = [];
-  for (const target of ["servers", "standalone"] as const) {
-    try {
-      out.push(...generate(spec, { target }));
-    } catch {
-      // validateSpec refused it, or this target has no emitter path for this shape. The other
-      // target's files stand on their own.
-    }
-  }
-  try {
-    out.push(...emitWiring(spec));
-  } catch {
-    // No tool name ends in "_list"; --gateway-wiring is not offered for this spec.
-  }
-  return out;
-}
-
-type Census = {
-  /** field -> the emitted .ts files it reaches verbatim. */
-  readonly carriers: Map<string, Set<string>>;
-  /** How many (leaf, placement) probes the sweep actually ran. */
-  readonly probes: number;
-  /** How many emitted files the sweep actually inspected. */
-  readonly inspected: number;
-};
-
-/**
- * Splice `RAW_MARKER` into every string leaf of every fixture, twice — once at each end.
- *
- * Both placements, because one of them is load-bearing: `emitWiring` selects the tool whose name
- * ends in `_list`, so a marker APPENDED to that name takes the spec out of the branch it is
- * meant to probe. Prepending keeps the suffix intact.
- */
-function census(): Census {
-  const carriers = new Map<string, Set<string>>();
-  let probes = 0;
-  let inspected = 0;
-
-  for (const { doc } of specDocuments) {
-    const leaves: Leaf[] = [];
-    stringLeaves(doc, [], leaves);
-
-    for (const leaf of leaves) {
-      for (const probe of [`${RAW_MARKER}${leaf.value}`, `${leaf.value}${RAW_MARKER}`]) {
-        probes += 1;
-        let spec: ConnectorSpec;
-        try {
-          spec = parseSpec(withValueAt(doc, leaf.path, probe));
-        } catch {
-          continue; // refused at the schema: the field cannot carry arbitrary characters
-        }
-        for (const file of everyEmittedFile(spec)) {
-          inspected += 1;
-          if (!file.path.at(-1)!.endsWith(".ts")) continue;
-          if (!file.content.includes(RAW_MARKER)) continue;
-          const field = fieldOf(leaf.path);
-          const seen = carriers.get(field) ?? new Set<string>();
-          seen.add(fileKind(file.path));
-          carriers.set(field, seen);
-        }
-      }
-    }
-  }
-  return { carriers, probes, inspected };
-}
-
-const CENSUS = census();
 
 /**
  * The census's expected answer: every field the emitters splice into generated TypeScript
@@ -360,92 +221,6 @@ describe("what the 30 fixtures put in a guarded field", () => {
   });
 });
 
-/* ------------------------------------------------------------------------------------------ *
- * What bounds the census: the fields the fixtures happen to set.
- *
- * The sweep above splices its marker into every string leaf of every fixture DOCUMENT, so a
- * string-valued spec field no fixture writes is never probed at all — and "finds exactly the
- * fields the emitters are known to splice unquoted" reads exactly the same whether that field is
- * safe or is a carrier nobody looked at. Three such fields exist today (`id`,
- * `filesystem.read[]`, `filesystem.write[]`), and nothing said so.
- *
- * Closed in two halves rather than written down: the schema's own string positions are enumerated
- * and compared against what the fixtures reach, and every position that comes up short has to
- * carry its own probe below. A new string field added to the spec language therefore fails here
- * until someone either gives it a fixture or proves it is not a carrier.
- * ------------------------------------------------------------------------------------------ */
-
-const SCHEMA = JSON.parse(
-  readFileSync(join(import.meta.dir, "..", "schema", "connector-spec.schema.json"), "utf8"),
-) as JsonSchema;
-
-type JsonSchema = {
-  type?: string;
-  enum?: unknown[];
-  properties?: Record<string, JsonSchema>;
-  additionalProperties?: JsonSchema | boolean;
-  items?: JsonSchema;
-  anyOf?: JsonSchema[];
-};
-
-/**
- * Every position the published schema allows a FREE string in, as a dotted path with `[]` for an
- * array index and `*` for a record key — the same shape `fieldOf` produces, so the two sets can be
- * compared directly.
- *
- * An `enum` is excluded: its value set is fixed, so it cannot carry a terminator or an
- * interpolation whatever an emitter does with it. Only the keywords the generated schema actually
- * uses are handled (`properties`, `items`, `additionalProperties`, `anyOf`, `enum`), which
- * test/schema.test.ts's drift check pins.
- */
-function stringPositions(node: JsonSchema, path: string, out: Set<string>): void {
-  if (node.anyOf !== undefined) {
-    for (const b of node.anyOf) stringPositions(b, path, out);
-    return;
-  }
-  if (node.type === "string") {
-    if (node.enum === undefined) out.add(path);
-    return;
-  }
-  if (node.items !== undefined) {
-    stringPositions(node.items, `${path}[]`, out);
-    return;
-  }
-  for (const [k, v] of Object.entries(node.properties ?? {})) {
-    stringPositions(v, path === "" ? k : `${path}.${k}`, out);
-  }
-  if (typeof node.additionalProperties === "object") {
-    stringPositions(node.additionalProperties, path === "" ? "*" : `${path}.*`, out);
-  }
-}
-
-/** The same, for a fixture document: which schema positions its own string leaves land on. */
-function positionsReached(node: JsonSchema, doc: unknown, path: string, out: Set<string>): void {
-  if (node.anyOf !== undefined) {
-    for (const b of node.anyOf) positionsReached(b, doc, path, out);
-    return;
-  }
-  if (node.type === "string") {
-    if (node.enum === undefined && typeof doc === "string") out.add(path);
-    return;
-  }
-  if (node.items !== undefined) {
-    if (Array.isArray(doc)) for (const v of doc) positionsReached(node.items, v, `${path}[]`, out);
-    return;
-  }
-  if (typeof doc !== "object" || doc === null) return;
-  const obj = doc as Record<string, unknown>;
-  for (const [k, v] of Object.entries(node.properties ?? {})) {
-    if (Object.hasOwn(obj, k)) positionsReached(v, obj[k], path === "" ? k : `${path}.${k}`, out);
-  }
-  if (typeof node.additionalProperties === "object") {
-    for (const k of Object.keys(obj)) {
-      if (Object.hasOwn(node.properties ?? {}, k)) continue;
-      positionsReached(node.additionalProperties, obj[k], path === "" ? "*" : `${path}.*`, out);
-    }
-  }
-}
-
 /**
  * String positions no fixture writes, each paired with the probe that stands in for the fixture.
  *
@@ -477,7 +252,7 @@ const PROBED_WITHOUT_A_FIXTURE: Readonly<Record<string, (marker: string) => unkn
  * that reaches a position beats a probe that patches one, and the census assertion below forces
  * the move rather than leaving both. `env[].authScheme` left when `zzauth` set it, and
  * `contractVersions[]` (the ASCII-only `^[1-9][0-9]*$` pattern) when `zzhandshake` did — that
- * pattern's refusals are test/spec.test.ts's. Kept rather than removed, like round-trip.test.ts's
+ * pattern's refusals are test/spec/raw-splice-rules.test.ts's. Kept rather than removed, like round-trip.test.ts's
  * empty `PARTIAL_ROUND_TRIP`, as the documented home for the next pattern-guarded position that
  * genuinely has no fixture; the census assertion still reads it.
  */

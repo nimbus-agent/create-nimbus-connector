@@ -109,7 +109,8 @@ function claimTrimTrailingSlashHelper(
  * today is task 1's pin: `recognizeOne` and `recognizeBasicAuth` both refuse an `async` function
  * outright, and both halves of this group are async. The ordering is defence in depth, and a
  * reader must not take it for the only thing standing there — nor the pin, which is why
- * test/derive/env.test.ts asserts all four statements stay unclaimed for every refusal.
+ * test/derive/env/client-credentials.test.ts asserts all four statements stay unclaimed for every
+ * refusal.
  *
  * A and A′ cannot compete for a statement: A's two halves are non-async `(): string` /
  * `(): Record<string, string>` functions, A′'s are two `let`s and two `async` functions. Nothing

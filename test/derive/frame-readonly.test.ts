@@ -1,48 +1,16 @@
 import { beforeAll, describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { initParser, parseModule } from "../../src/derive/ast.ts";
 import { createClaimSet } from "../../src/derive/claims.ts";
 import { deriveSpec } from "../../src/derive/index.ts";
-import { frameFailureKind, recognizeFrame } from "../../src/derive/server/index.ts";
-import { generate } from "../../src/emit/index.ts";
-import { formatAll, initFormatter } from "../../src/format.ts";
-import { parseSpec } from "../../src/spec.ts";
-import { displayPath } from "../../src/types.ts";
+import { recognizeFrame } from "../../src/derive/server/index.ts";
+import { initFormatter } from "../../src/format.ts";
+import { emitted, rewrite } from "../support/standalone-server.ts";
+import { expectRejected, READ_ONLY } from "./frame-readonly/read-only-module.ts";
 
 beforeAll(async () => {
   await initFormatter();
   await initParser();
 });
-
-/**
- * A read-only-kit module: no McpServer, no transport, tools inside the wrapper callback. The
- * frame's discriminator is the standalone target's inlined `runReadOnlyMcpConnector` helper (the
- * servers target's read-only bootstrap is `recognizeBootstrap`'s, in server/bootstrap.ts); its
- * body is irrelevant here, so it is left empty.
- */
-const READ_ONLY = [
-  'import { z } from "zod";',
-  "async function runReadOnlyMcpConnector(serverName: string, register: (reg: unknown) => void): Promise<void> {}",
-  'const BASE = "https://example.test";',
-  'await runReadOnlyMcpConnector("nimbus-zzreadonly", (reg) => {',
-  '  reg("a", "d", z.object({}), async () => jsonResult(await zzGet("/a")));',
-  "});",
-].join("\n");
-
-/**
- * A refused module must claim NOTHING — see recognizeReadOnlyFrame's docstring in
- * src/derive/server/index.ts. A recognizer that partially claims a module it ultimately
- * refuses would leave the totality rule reporting blockers for statements a DIFFERENT recognizer
- * would have claimed, which reads as a spec-language gap when it is a wrong-recognizer gap. Every
- * rejection case below is routed through this so that property is checked on each pin, not just
- * asserted once in the abstract.
- */
-function expectRejected(source: string): void {
-  const claims = createClaimSet();
-  expect(recognizeFrame(parseModule(source), claims)).toBeUndefined();
-  expect(claims.claims()).toEqual([]);
-}
 
 describe("recognizeFrame, read-only-kit", () => {
   it("recovers the name and style", () => {
@@ -153,37 +121,6 @@ describe("recognizeFrame, read-only-kit", () => {
     expectRejected(READ_ONLY.replace("(reg) =>", "async (reg) =>"));
   });
 });
-
-/**
- * One replacement, proving it fired EXACTLY once — see the identical helper in frame.test.ts for
- * why both halves of that matter.
- */
-function rewrite(source: string, from: string, to: string): string {
-  expect(source.split(from)).toHaveLength(2);
-  return source.replace(from, to);
-}
-
-/**
- * A fixture's emitted `src/server.ts` and `nimbus.extension.json`, on the standalone target —
- * the single-file layout `recognizeFrame` reads.
- *
- * The named-registrar module below is built by surgery on THIS repository's own zzreadonly
- * output, never transcribed from a real connector: `src/`, `test/` and `fixtures/` may not carry
- * AGPL connector source (CLAUDE.md's licensing constraint). It is also the stronger test — the
- * canonical counterpart exists, so the derived spec can be compared to it field for field.
- */
-function emitted(name: string): { server: string; manifest: string } {
-  const specPath = join(import.meta.dir, "..", "..", "fixtures", `${name}.spec.json`);
-  const files = formatAll(
-    generate(parseSpec(JSON.parse(readFileSync(specPath, "utf8"))), { target: "standalone" }),
-  );
-  const read = (path: string): string => {
-    const file = files.find((f) => displayPath(f.path) === path);
-    if (file === undefined) throw new Error(`${name} emitted no ${path}`);
-    return file.content;
-  };
-  return { server: read("src/server.ts"), manifest: read("nimbus.extension.json") };
-}
 
 /**
  * zzreadonly's emitted `src/server.ts`, rewritten into the three-statement named-registrar shape
@@ -394,121 +331,4 @@ describe("recognizeFrame, the named read-only registrar", () => {
       ),
     );
   });
-});
-
-/** zzreadonly with the handshake declared: the read-only-kit connect site, inside the inlined helper. */
-function handshakeReadOnly(): { server: string; manifest: string } {
-  const specPath = join(import.meta.dir, "..", "..", "fixtures", "zzreadonly.spec.json");
-  const raw = JSON.parse(readFileSync(specPath, "utf8")) as Record<string, unknown>;
-  const files = formatAll(
-    generate(parseSpec({ ...raw, contractVersions: ["1"] }), { target: "standalone" }),
-  );
-  const read = (path: string): string => {
-    const file = files.find((f) => displayPath(f.path) === path);
-    if (file === undefined) throw new Error(`emitted no ${path}`);
-    return file.content;
-  };
-  return { server: read("src/server.ts"), manifest: read("nimbus.extension.json") };
-}
-
-/**
- * read-only-kit connects inside `runReadOnlyMcpConnector`'s own body, which the frame claims by
- * name. The handshake is read off that body's last two statements, so the helper is still claimed
- * whole — and the `./handshake.js` import is claimed only once the body is seen to use it.
- */
-describe("recognizeFrame, read-only-kit, the contract-version handshake", () => {
-  it("reads the inlined helper's handshake tail as handshake: true", () => {
-    const { server } = handshakeReadOnly();
-    expect(server).toContain("const input = await openMcpInput();");
-    const statements = parseModule(server);
-    const claims = createClaimSet();
-    const frame = recognizeFrame(statements, claims);
-    expect(frame?.style).toBe("read-only-kit");
-    expect(frame?.handshake).toBe(true);
-  });
-
-  it("reads the plain helper, and the empty-bodied one, as handshake: false", () => {
-    expect(
-      recognizeFrame(parseModule(emitted("zzreadonly").server), createClaimSet())?.handshake,
-    ).toBe(false);
-    expect(recognizeFrame(parseModule(READ_ONLY), createClaimSet())?.handshake).toBe(false);
-  });
-
-  it("derives contractVersions from the manifest (round-trip.test.ts re-emits it)", () => {
-    const files = handshakeReadOnly();
-    const result = deriveSpec(files);
-    expect(result.ok).toBe(true);
-    if (result.ok) expect(result.spec["contractVersions"]).toEqual(["1"]);
-  });
-
-  it("refuses, claiming nothing, a helper that handshakes without the import", () => {
-    const source = rewrite(
-      handshakeReadOnly().server,
-      'import { openMcpInput } from "./handshake.js";\n',
-      "",
-    );
-    expectRejected(source);
-    expect(frameFailureKind(parseModule(source))).toBe("frame:no-handshake-import");
-  });
-});
-
-/**
- * The helper is claimed whole by name, so a near miss of its handshake tail is not refused by the
- * frame: it reads as `handshake: false`. What keeps that from deriving silently is everything
- * around it — the `./handshake.js` import is then never claimed, and the manifest still declares
- * `contractVersions` — so the derivation must FAIL, never report a handshake it did not verify.
- */
-describe("recognizeFrame, read-only-kit, near misses of the helper's handshake tail", () => {
-  const nearMisses: [string, (s: string) => string][] = [
-    [
-      "the undefined guard is removed",
-      (s) =>
-        rewrite(
-          s,
-          [
-            "  if (input !== undefined) {",
-            "    const transport = new StdioServerTransport(input, process.stdout);",
-            "    await mcp.connect(transport);",
-            "  }",
-          ].join("\n"),
-          [
-            "  const transport = new StdioServerTransport(input, process.stdout);",
-            "  await mcp.connect(transport);",
-          ].join("\n"),
-        ),
-    ],
-    [
-      "the transport reads process.stdin instead of the handshake's stream",
-      (s) =>
-        rewrite(
-          s,
-          "new StdioServerTransport(input, process.stdout)",
-          "new StdioServerTransport(process.stdin, process.stdout)",
-        ),
-    ],
-  ];
-
-  for (const [why, surgery] of nearMisses) {
-    it(`does not report handshake: true, and does not derive, when ${why}`, () => {
-      const files = handshakeReadOnly();
-      const server = surgery(files.server);
-      const frame = recognizeFrame(parseModule(server), createClaimSet());
-      expect(frame?.handshake).not.toBe(true);
-
-      const result = deriveSpec({ ...files, server });
-      expect(result.ok).toBe(false);
-      if (!result.ok)
-        expect(result.blockers.map((b) => b.kind)).toEqual(["handshake:manifest-mismatch"]);
-
-      // Without the manifest's field to disagree with, the unused import is what stops it.
-      const { contractVersions: _cv, ...manifest } = JSON.parse(files.manifest) as Record<
-        string,
-        unknown
-      >;
-      const bare = deriveSpec({ server, manifest: JSON.stringify(manifest, null, 2) });
-      expect(bare.ok).toBe(false);
-      if (!bare.ok)
-        expect(bare.blockers.map((b) => b.kind)).toContain("import-from:./handshake.js");
-    });
-  }
 });

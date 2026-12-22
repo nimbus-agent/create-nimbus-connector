@@ -79,13 +79,13 @@ const UNDATED_DEBT: Readonly<Record<string, number>> = {
   "test/derive/frame-readonly.test.ts": 1,
   "test/derive/round-trip.test.ts": 1,
   "test/emit/emitted-typecheck.test.ts": 1,
-  "test/gate-lists.test.ts": 1,
+  "test/gate-lists/rule.ts": 1,
   "test/openapi/spec.test.ts": 1,
   "test/schema.test.ts": 3,
   "test/scripts/preflight.test.ts": 1,
   "test/source-hygiene.test.ts": 1,
   "test/spec-doc.test.ts": 1,
-  "test/spec.test.ts": 1,
+  "test/spec/raw-splice-rules.test.ts": 1,
 };
 
 /**

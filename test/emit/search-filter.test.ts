@@ -218,7 +218,7 @@ describe("emitSearchFilter", () => {
    * Note: emitSearchFilter is a pure emitter and does not call validateSpec, so this spec is
    * legal to build with `make()` (parseSpec only) even though it has one extractor-branch
    * tool — the at-most-one-extractor rule lives in validateSpec (src/validate.ts) and is
-   * covered separately in test/validate.test.ts.
+   * covered separately in test/validate/search-filters.test.ts.
    */
   const MIXED = [
     {

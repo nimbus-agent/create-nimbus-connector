@@ -100,7 +100,7 @@ describe("renderFetchHelper", () => {
    * closes the URL template literal and what follows is emitted as code.
    *
    * The spec is poisoned AFTER `parseSpec` deliberately. Going through the schema is exactly
-   * what the refinement now prevents (test/spec.test.ts holds that half), so a test that went
+   * what the refinement now prevents (test/spec/raw-splice-rules.test.ts holds that half), so a test that went
    * through it could only assert the rejection again and would prove nothing about this line.
    * That split is the finding: the emitter is unguarded and the schema is the only gate, which
    * is why the fix is in `src/spec.ts` and why weakening it there is not compensated for here.

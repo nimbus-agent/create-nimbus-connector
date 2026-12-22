@@ -1,0 +1,162 @@
+/** Probes every string field of every spec with a marker and records which ones reach emitted source unquoted. */
+
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { generate } from "../../src/emit/index.ts";
+import { emitWiring } from "../../src/emit/wiring.ts";
+import { type ConnectorSpec, parseSpec } from "../../src/spec.ts";
+import type { GeneratedFile } from "../../src/types.ts";
+
+export const RAW_MARKER = 'Zq"Zq';
+
+/**
+ * The sequences a raw-spliced string must not be able to deliver, and what each one does when it
+ * arrives. Mirrors `RAW_SPLICE_TERMINATORS` in src/spec.ts by INTENT, transcribed independently
+ * — the same discipline `test/source-hygiene.test.ts`'s `MUST_BE_CAUGHT` applies, and for the
+ * same reason: a loop over the schema's own list would confirm only that the schema agrees with
+ * itself.
+ */
+export const HAZARDS: readonly (readonly [string, string])[] = [
+  ["a backtick, which ends a template literal", "Zq`Zq"],
+  ["a block-comment terminator, which ends a docstring", "Zq*/Zq"],
+  ["an interpolation opener, whose expression is evaluated", "Zq${Zq"],
+  ["a backslash, which escapes the character after it", "Zq\\Zq"],
+];
+
+const FIXTURES = join(import.meta.dir, "..", "..", "fixtures");
+
+export type Leaf = { readonly path: readonly (string | number)[]; readonly value: string };
+
+/** Every string leaf of a parsed spec document, by its JSON path. */
+export function stringLeaves(node: unknown, path: (string | number)[], out: Leaf[]): void {
+  if (typeof node === "string") {
+    out.push({ path: [...path], value: node });
+    return;
+  }
+  if (Array.isArray(node)) {
+    for (const [i, v] of node.entries()) stringLeaves(v, [...path, i], out);
+    return;
+  }
+  if (typeof node === "object" && node !== null) {
+    for (const [k, v] of Object.entries(node)) stringLeaves(v, [...path, k], out);
+  }
+}
+
+export function withValueAt(
+  doc: unknown,
+  path: readonly (string | number)[],
+  value: string,
+): unknown {
+  const copy = JSON.parse(JSON.stringify(doc)) as Record<string | number, unknown>;
+  let cur = copy;
+  for (const seg of path.slice(0, -1)) cur = cur[seg] as Record<string | number, unknown>;
+  cur[path.at(-1)!] = value;
+  return copy;
+}
+
+/**
+ * A concrete JSON path as the FIELD it names — array indices collapse to `[]`, so the three
+ * `env` entries of one fixture and the twenty-two fixtures' worth of them all report as
+ * `env[].prefix`. The census is about fields; positions are what the sweep enumerates.
+ */
+export function fieldOf(path: readonly (string | number)[]): string {
+  return path
+    .map((s) => (typeof s === "number" ? "[]" : s))
+    .join(".")
+    .replaceAll(".[]", "[]");
+}
+
+/**
+ * An emitted file as the census names it. Gateway wiring files are named after the connector
+ * (`bitrise-mapping.ts`), which would make the evidence below a list of twenty-two near-identical
+ * strings instead of a construct.
+ */
+export function fileKind(path: readonly string[]): string {
+  const joined = path.join("/");
+  return joined.replace(/^[a-z0-9-]+-(sync|mapping)\.ts$/, "*-$1.ts");
+}
+
+export const specDocuments = readdirSync(FIXTURES)
+  .filter((f) => f.endsWith(".spec.json"))
+  .map((f) => ({ file: f, doc: JSON.parse(readFileSync(join(FIXTURES, f), "utf8")) as unknown }));
+
+/**
+ * Every emitted file a spec produces, for both targets, plus the Gateway wiring when it has one.
+ *
+ * Each emission is caught SEPARATELY, and never rethrown. The call sites used to wrap the whole
+ * function in one `try { … } catch { continue }`, so a spec the standalone target refused threw
+ * away the servers target's files too — the census would then have reported "this field is not a
+ * carrier" on evidence it had discarded. It changes no answer today (a per-target run finds the
+ * same carrier set), which is the point: it is the failure mode, not a failure.
+ *
+ * A probe every branch refuses returns an empty list rather than throwing, so the caller has no
+ * catch left to write and nothing to skip.
+ */
+export function everyEmittedFile(spec: ConnectorSpec): GeneratedFile[] {
+  const out: GeneratedFile[] = [];
+  for (const target of ["servers", "standalone"] as const) {
+    try {
+      out.push(...generate(spec, { target }));
+    } catch {
+      // validateSpec refused it, or this target has no emitter path for this shape. The other
+      // target's files stand on their own.
+    }
+  }
+  try {
+    out.push(...emitWiring(spec));
+  } catch {
+    // No tool name ends in "_list"; --gateway-wiring is not offered for this spec.
+  }
+  return out;
+}
+
+type Census = {
+  /** field -> the emitted .ts files it reaches verbatim. */
+  readonly carriers: Map<string, Set<string>>;
+  /** How many (leaf, placement) probes the sweep actually ran. */
+  readonly probes: number;
+  /** How many emitted files the sweep actually inspected. */
+  readonly inspected: number;
+};
+
+/**
+ * Splice `RAW_MARKER` into every string leaf of every fixture, twice — once at each end.
+ *
+ * Both placements, because one of them is load-bearing: `emitWiring` selects the tool whose name
+ * ends in `_list`, so a marker APPENDED to that name takes the spec out of the branch it is
+ * meant to probe. Prepending keeps the suffix intact.
+ */
+function census(): Census {
+  const carriers = new Map<string, Set<string>>();
+  let probes = 0;
+  let inspected = 0;
+
+  for (const { doc } of specDocuments) {
+    const leaves: Leaf[] = [];
+    stringLeaves(doc, [], leaves);
+
+    for (const leaf of leaves) {
+      for (const probe of [`${RAW_MARKER}${leaf.value}`, `${leaf.value}${RAW_MARKER}`]) {
+        probes += 1;
+        let spec: ConnectorSpec;
+        try {
+          spec = parseSpec(withValueAt(doc, leaf.path, probe));
+        } catch {
+          continue; // refused at the schema: the field cannot carry arbitrary characters
+        }
+        for (const file of everyEmittedFile(spec)) {
+          inspected += 1;
+          if (!file.path.at(-1)!.endsWith(".ts")) continue;
+          if (!file.content.includes(RAW_MARKER)) continue;
+          const field = fieldOf(leaf.path);
+          const seen = carriers.get(field) ?? new Set<string>();
+          seen.add(fileKind(file.path));
+          carriers.set(field, seen);
+        }
+      }
+    }
+  }
+  return { carriers, probes, inspected };
+}
+
+export const CENSUS = census();
