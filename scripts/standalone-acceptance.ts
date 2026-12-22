@@ -113,9 +113,7 @@ async function runFixture(NAME: string, sdkPkg: string | undefined): Promise<Che
     // An unpublished floor ends this fixture's run with its one SKIP; see installChecks.
     if (installed.some((c) => c.skipped === true)) return checks;
 
-    checks.push(...packageChecks(outDir));
-
-    checks.push(...(await serverChecks(outDir, sdkPkg, spec)));
+    checks.push(...packageChecks(outDir), ...(await serverChecks(outDir, sdkPkg, spec)));
   } finally {
     rmSync(outDir, { recursive: true, force: true });
   }

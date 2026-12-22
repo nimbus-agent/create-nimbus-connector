@@ -57,7 +57,7 @@ interface GuardedTool {
   impl: string;
   method: string;
   args: Readonly<Record<string, z.infer<typeof ArgSchema>>>;
-  pathWhen?: PathWhen[] | undefined;
+  pathWhen?: PathWhen[];
 }
 
 /**
