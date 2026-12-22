@@ -9,9 +9,9 @@
  *
  * - `scripts/connector-gates.test.ts` pins the connector-directory count;
  * - `docs/standalone-launcher.md` states the eligibility counts, which a launcher test recomputes;
- * - for a connector with write tools, `scripts/connector-write-scope.test.ts`'s `WRITES` table
- *   lists each write tool's scope target, and a test compares that table with the tree;
- * - for a `cli` connector, `scripts/connector-tool-contract.test.ts`'s `CLI_BACKED` names the
+ * - for a connector with write tools, a table under `scripts/connector-write-scope/` lists each
+ *   write tool's scope target, and a test compares the tables with the tree;
+ * - for a `cli` connector, `scripts/connector-tool-contract/exceptions.ts`'s `CLI_BACKED` names the
  *   binary it spawns, and `scripts/cli-argument-guards.test.ts`'s `EXPECTED_SPAWNING` lists it.
  *
  * A generator that edited them would defeat them, so the CLI prints each edit exactly — the text to
@@ -24,9 +24,15 @@
 /** The files, as paths relative to the checkout root, `/`-separated. */
 export const GATES_TEST = "scripts/connector-gates.test.ts";
 export const LAUNCHER_DOC = "docs/standalone-launcher.md";
-export const WRITE_SCOPE_TEST = "scripts/connector-write-scope.test.ts";
+/** The write tools' scope targets, in one table per kind of connector: cloud, code, data, work. */
+export const WRITE_SCOPE_DIR = "scripts/connector-write-scope/";
+/**
+ * `WORK_WRITES`, the table a new entry is printed for. The checkout's test joins the four and holds
+ * the result to the tree, so any of them satisfies it; a spec does not say which kind a connector is.
+ */
+export const WRITE_SCOPE_TABLE = `${WRITE_SCOPE_DIR}work.ts`;
 /** `CLI_BACKED`: each CLI connector and the binary it spawns, which moves it to the cli contract. */
-export const TOOL_CONTRACT_TEST = "scripts/connector-tool-contract.test.ts";
+export const CLI_BACKED_LIST = "scripts/connector-tool-contract/exceptions.ts";
 /** `EXPECTED_SPAWNING`: the sorted ids of every connector that spawns a CLI. */
 export const CLI_GUARDS_TEST = "scripts/cli-argument-guards.test.ts";
 
@@ -35,8 +41,8 @@ export const CLI_GUARDS_TEST = "scripts/cli-argument-guards.test.ts";
  * count edit, which `countEditPatterns` describes by shape.
  */
 export const INSERT_ONLY_FILES: readonly string[] = [
-  WRITE_SCOPE_TEST,
-  TOOL_CONTRACT_TEST,
+  WRITE_SCOPE_TABLE,
+  CLI_BACKED_LIST,
   CLI_GUARDS_TEST,
 ];
 

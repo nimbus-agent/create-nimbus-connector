@@ -9,10 +9,10 @@ import { join } from "node:path";
 import { deriveManifest } from "../src/derive/manifest.ts";
 import { renderCliTool } from "../src/emit/server/cli.ts";
 import {
+  CLI_BACKED_LIST,
   CLI_GUARDS_TEST,
   genericNextSteps,
   planNextSteps,
-  TOOL_CONTRACT_TEST,
 } from "../src/next-steps.ts";
 import { type ConnectorSpec, fetchHelperOf, parseSpec } from "../src/spec.ts";
 
@@ -30,7 +30,7 @@ describe("the printed steps for a cli connector", () => {
   it("names both CLI lists when there is no checkout to read", () => {
     const steps = genericNextSteps(spec, unformatted).join("\n");
     expect(steps).toContain(
-      `${TOOL_CONTRACT_TEST}: add [${JSON.stringify(spec.name)}, [${JSON.stringify(binary)}]] to CLI_BACKED.`,
+      `${CLI_BACKED_LIST}: add [${JSON.stringify(spec.name)}, [${JSON.stringify(binary)}]] to CLI_BACKED.`,
     );
     expect(steps).toContain(
       `${CLI_GUARDS_TEST}: add ${JSON.stringify(spec.name)} to EXPECTED_SPAWNING`,

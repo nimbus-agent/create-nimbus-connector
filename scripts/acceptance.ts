@@ -337,7 +337,7 @@ async function gate(
   // Partitioned before planFixtures, which `planned[i]`/`fixtures[i]` below zip by index.
   const { eligible: fixtures, notes } = serversEligible(readFixtures(join(repoRoot, "fixtures")));
   for (const note of notes) console.log(note);
-  // The expected WRITES entry is Biome-formatted, as the CLI formats it.
+  // The expected WORK_WRITES entry is Biome-formatted, as the CLI formats it.
   await initFormatter();
   const tmp = mkdtempSync(join(tmpdir(), "cnc-acceptance-"));
   const copy = join(tmp, "servers");

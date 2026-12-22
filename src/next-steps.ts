@@ -6,6 +6,7 @@ export {
   replacementStep,
 } from "./next-steps/plan.ts";
 export {
+  CLI_BACKED_LIST,
   CLI_GUARDS_TEST,
   type FileEdit,
   type FormatTs,
@@ -14,7 +15,7 @@ export {
   LAUNCHER_DOC,
   type ReadFile,
   type StepPlan,
-  TOOL_CONTRACT_TEST,
-  WRITE_SCOPE_TEST,
+  WRITE_SCOPE_DIR,
+  WRITE_SCOPE_TABLE,
 } from "./next-steps/targets.ts";
 export { parseNextSteps, renderNextSteps } from "./next-steps/text.ts";
