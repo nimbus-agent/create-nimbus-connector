@@ -62,7 +62,7 @@ const UNDATED_DEBT: Readonly<Record<string, number>> = {
   "scripts/_lib/changelog-gate.ts": 1,
   "scripts/_lib/mcp-frames.ts": 1,
   "scripts/_lib/preflight.ts": 2,
-  "src/derive/index.ts": 1,
+  "src/derive/assembly/finalize.ts": 1,
   "src/emit/manifest.ts": 1,
   "src/openapi/operation.ts": 2,
   "src/openapi/schema.ts": 2,
