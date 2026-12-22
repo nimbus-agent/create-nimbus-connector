@@ -34,8 +34,7 @@ export function mustAssemble(
 ): { spec: Record<string, unknown>; notes: string[] } {
   const result = assembleFor(paths, extra);
   if (!result.ok) {
-    const seen = result.refusals.map((r) => `${r.kind}: ${r.detail}`).join(" | ");
-    throw new Error(`expected an assembled spec, got refusals: ${seen}`);
+    throw new Error(`expected an assembled spec, got refusals: ${JSON.stringify(result.refusals)}`);
   }
   return { spec: result.spec, notes: result.notes };
 }

@@ -25,8 +25,7 @@ export function mustMap(
 ): MappedTool {
   const result = mapOne(paths, extra);
   if (!result.ok) {
-    const seen = result.refusals.map((r) => `${r.kind}: ${r.detail}`).join(" | ");
-    throw new Error(`expected a mapping, got refusals: ${seen}`);
+    throw new Error(`expected a mapping, got refusals: ${JSON.stringify(result.refusals)}`);
   }
   return result.mapped;
 }
