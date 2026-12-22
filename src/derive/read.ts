@@ -24,12 +24,11 @@
  * One exception exists, and it is confined on purpose rather than pretended away:
  * `server/fetch-helper/tree-search.ts`'s `walk`/`find` recurse via `Object.entries()` with no slot
  * identity, to locate a `fetch()` call or a `ThrowStatement` anywhere in a function body rather
- * than at a fixed slot. `server/fetch-helper.ts` re-exports neither, so no recognizer outside the
- * fetch-helper folder reaches them; and this module still exposes no generic accessor, so a
- * recognizer that wanted one
- * has nowhere to get it. `tsc` does not enforce this confinement — `Object.entries()` on an
- * `AstNode` typechecks and yields `unknown` — so it holds by review, the same as the rule that
- * every new emitter path gets added to `RESERVED_IDENTIFIERS`.
+ * than at a fixed slot. This module still exposes no generic accessor, so a recognizer that wanted
+ * one has nowhere to get it. `test/derive-reader-confinement.test.ts` keeps `tree-search.ts` inside
+ * the fetch-helper folder, and `read/raw.ts` inside `read/`. `tsc` does not enforce the rest:
+ * `Object.entries()` on an `AstNode` typechecks and yields `unknown`, so it holds by review, the
+ * same as the rule that every new emitter path gets added to `RESERVED_IDENTIFIERS`.
  */
 
 export {
