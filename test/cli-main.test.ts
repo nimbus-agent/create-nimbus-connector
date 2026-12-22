@@ -512,7 +512,7 @@ describe("writing into a nimbus-mcp-servers checkout", () => {
   });
 
   // A --force regeneration replaces a connector; it adds none. Following the add-a-connector steps
-  // after one would raise the counts with no new directory and insert a duplicate WRITES key, so
+  // after one would raise the counts with no new directory and list the connector twice, so
   // they are withheld and one manual step says what a replacement may still need.
   it("prints no count edits for a --force replacement, of the directory or of the export key", () => {
     withTempDir((dir) => {

@@ -97,14 +97,14 @@ A nimbus-mcp-servers checkout pins facts about its own connector set in several 
 change which silently drops a connector fails. The CLI writes the connector and its `exports` key and
 **prints, as exact replace/with text, every other edit it needs** (`src/next-steps.ts`) and never
 makes them: the connector count in `scripts/connector-gates.test.ts`, the eligibility counts in
-`docs/standalone-launcher.md`, for a write connector the `WRITES` entry and import in
-`scripts/connector-write-scope.test.ts`, and for a `cli` connector its `CLI_BACKED` entry in
-`scripts/connector-tool-contract.test.ts` and its `EXPECTED_SPAWNING` entry in
+`docs/standalone-launcher.md`, for a write connector the `WORK_WRITES` entry and import in
+`scripts/connector-write-scope/work.ts`, and for a `cli` connector its `CLI_BACKED` entry in
+`scripts/connector-tool-contract/exceptions.ts` and its `EXPECTED_SPAWNING` entry in
 `scripts/cli-argument-guards.test.ts`. **Apply those edits before generating another connector.**
 `bun run acceptance` applies exactly the printed edits and refuses any other. `--force` governs
 replacement: a non-empty existing connector directory is refused without it, and it also covers the
 export key and the wiring files; a replacement (directory or export key already there) prints no
-count or `WRITES` edit, only a manual step, because it adds no connector. An unreadable root
+count or `WORK_WRITES` edit, only a manual step, because it adds no connector. An unreadable root
 `package.json` refuses the run; a root that does not declare the three dependency ranges prints a
 note and uses pinned defaults.
 

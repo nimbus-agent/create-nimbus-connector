@@ -46,10 +46,11 @@ places, and the CLI prints each edit as exact replace/with text rather than maki
 
 - `scripts/connector-gates.test.ts` — raise the connector-directory count by one;
 - `docs/standalone-launcher.md` — raise the two eligibility counts by one;
-- for a connector with write tools, `scripts/connector-write-scope.test.ts` — add the `WRITES` entry
-  and its import;
-- for a connector with `cli` tools, `scripts/connector-tool-contract.test.ts` — add its `CLI_BACKED`
-  entry, naming the binary it spawns — and `scripts/cli-argument-guards.test.ts` — add it to
+- for a connector with write tools, `scripts/connector-write-scope/work.ts` — add the `WORK_WRITES`
+  entry and its import (the checkout joins four such tables, so you may move the entry to `cloud.ts`,
+  `code.ts` or `data.ts` beside it);
+- for a connector with `cli` tools, `scripts/connector-tool-contract/exceptions.ts` — add its
+  `CLI_BACKED` entry, naming the binary it spawns — and `scripts/cli-argument-guards.test.ts` — add it to
   `EXPECTED_SPAWNING`.
 
 **Apply them before generating another connector**; the next run computes its edits from the

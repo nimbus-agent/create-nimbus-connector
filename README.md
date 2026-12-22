@@ -65,12 +65,12 @@ A nimbus-mcp-servers checkout pins facts about its own connector set in several 
 
 - `scripts/connector-gates.test.ts` — the connector-directory count;
 - `docs/standalone-launcher.md` — the eligibility counts;
-- for a connector with write tools, `scripts/connector-write-scope.test.ts` — the `WRITES` entry and its import;
-- for a connector with `cli` tools, `scripts/connector-tool-contract.test.ts`'s `CLI_BACKED` entry and `scripts/cli-argument-guards.test.ts`'s `EXPECTED_SPAWNING` entry.
+- for a connector with write tools, `scripts/connector-write-scope/work.ts` — the `WORK_WRITES` entry and its import (the checkout joins four such tables, so you may move the entry to `cloud.ts`, `code.ts` or `data.ts` beside it);
+- for a connector with `cli` tools, `scripts/connector-tool-contract/exceptions.ts`'s `CLI_BACKED` entry and `scripts/cli-argument-guards.test.ts`'s `EXPECTED_SPAWNING` entry.
 
 **Apply those edits before generating another connector**: they are computed from the checkout's current files, so a second run on top of an unapplied first would print edits that no longer apply. `bun run acceptance` applies exactly the printed edits and refuses any other edit or shape.
 
-A `--force` run that replaces an existing connector — its directory or its `exports` key was already there — adds no connector, so it prints none of those edits: the counts stay as they are, and one manual step says to update the existing `WRITES` entry by hand and to move the connector between the eligibility counts if it changed between read-only and write. When `--out-dir` is not `<root>/connectors/<name>`, the export is not registered and the steps are still printed: exact ones for a directory directly under `<root>/connectors/`, generic ones elsewhere.
+A `--force` run that replaces an existing connector — its directory or its `exports` key was already there — adds no connector, so it prints none of those edits: the counts stay as they are, and one manual step says to update its existing write-scope entry by hand and to move the connector between the eligibility counts if it changed between read-only and write. When `--out-dir` is not `<root>/connectors/<name>`, the export is not registered and the steps are still printed: exact ones for a directory directly under `<root>/connectors/`, generic ones elsewhere.
 
 **This CLI, and every connector it generates, is Bun-only.** `nimbus.extension.json` declares `"runtime": "bun"`, `test/sandbox.test.ts` imports `bun:test`, the standalone `build` script targets Bun, and `src/cli.ts` carries a `#!/usr/bin/env bun` shebang — so Bun is required however the CLI is invoked, `bunx` included. There is no Node, npm or pnpm path in this project or its output. The one exception is publishing: `.github/workflows/release.yml` runs `npm publish --provenance` in CI, because that is the only way to attach a sigstore attestation to an npm tarball.
 

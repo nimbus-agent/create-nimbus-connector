@@ -4,6 +4,7 @@ import { type ConnectorSpec, consentWriteTools } from "../spec.ts";
 import { cliBinary, cliSteps } from "./cli-entries.ts";
 import { countStep, eligibilitySteps, writes } from "./counts.ts";
 import {
+  CLI_BACKED_LIST,
   CLI_GUARDS_TEST,
   type FileEdit,
   type FormatTs,
@@ -11,8 +12,8 @@ import {
   LAUNCHER_DOC,
   type ReadFile,
   type StepPlan,
-  TOOL_CONTRACT_TEST,
-  WRITE_SCOPE_TEST,
+  WRITE_SCOPE_DIR,
+  WRITE_SCOPE_TABLE,
 } from "./targets.ts";
 import { importLine, writeScopeSteps, writesEntry } from "./write-scope.ts";
 
@@ -20,8 +21,8 @@ export type PlanOptions = {
   /**
    * The connector directory or its `exports` key already existed: this run replaced a connector
    * rather than adding one. Every edit above assumes an ADDED connector — a count raised by one, a
-   * new `WRITES` key — so following them after a `--force` regeneration would raise the counts with
-   * no new directory and insert a duplicate `WRITES` key. None of them is printed then; one manual
+   * new `WORK_WRITES` key — so following them after a `--force` regeneration would raise the counts
+   * with no new directory and list the connector twice. None of them is printed then; one manual
    * step says what a replacement may still need, because whether it does depends on what the old
    * connector was, which the spec cannot say.
    */
@@ -39,23 +40,23 @@ function cliReconciliation(spec: ConnectorSpec): string {
   const binary = cliBinary(spec);
   if (binary === undefined) {
     return (
-      `It spawns no CLI: if it did before, remove its entries from ${TOOL_CONTRACT_TEST}'s ` +
+      `It spawns no CLI: if it did before, remove its entries from ${CLI_BACKED_LIST}'s ` +
       `CLI_BACKED and ${CLI_GUARDS_TEST}'s EXPECTED_SPAWNING.`
     );
   }
   return (
-    `It spawns ${binary}: make sure ${TOOL_CONTRACT_TEST}'s CLI_BACKED lists it with ` +
+    `It spawns ${binary}: make sure ${CLI_BACKED_LIST}'s CLI_BACKED lists it with ` +
     `["${binary}"] (replacing the binary there if it changed) and ${CLI_GUARDS_TEST}'s ` +
     "EXPECTED_SPAWNING lists it."
   );
 }
 
-/** The manual step a replacement prints in place of every count and `WRITES` edit. */
+/** The manual step a replacement prints in place of every count and write-scope edit. */
 export function replacementStep(spec: ConnectorSpec): string {
   return (
     `replacement: ${spec.name} already existed, so the counts in ${GATES_TEST} and ` +
-    `${LAUNCHER_DOC} are unchanged. Update its existing WRITES entry and import in ` +
-    `${WRITE_SCOPE_TEST} by hand (add or remove them if it gained or lost write tools), and move ` +
+    `${LAUNCHER_DOC} are unchanged. Update its existing entry and import under ` +
+    `${WRITE_SCOPE_DIR} by hand (add or remove them if it gained or lost write tools), and move ` +
     `it between ${LAUNCHER_DOC}'s eligibility counts if it changed between read-only and write.` +
     ` ${cliReconciliation(spec)}`
   );
@@ -91,14 +92,14 @@ export function genericNextSteps(spec: ConnectorSpec, format: FormatTs): string[
   const entry = writesEntry(spec, format);
   if (consentWriteTools(spec).length > 0) {
     out.push(
-      `${WRITE_SCOPE_TEST}: add \`${importLine(spec).line}\` in sorted position, and this entry ` +
-        `to WRITES:\n${entry ?? "  (one case per write tool: name, mutates, args, kind:value)"}`,
+      `${WRITE_SCOPE_TABLE}: add \`${importLine(spec).line}\` in sorted position, and this entry ` +
+        `to WORK_WRITES:\n${entry ?? "  (one case per write tool: name, mutates, args, kind:value)"}`,
     );
   }
   const binary = cliBinary(spec);
   if (binary !== undefined) {
     out.push(
-      `${TOOL_CONTRACT_TEST}: add [${JSON.stringify(spec.name)}, [${JSON.stringify(binary)}]] to CLI_BACKED.`,
+      `${CLI_BACKED_LIST}: add [${JSON.stringify(spec.name)}, [${JSON.stringify(binary)}]] to CLI_BACKED.`,
       `${CLI_GUARDS_TEST}: add ${JSON.stringify(spec.name)} to EXPECTED_SPAWNING in sorted position.`,
     );
   }
