@@ -159,7 +159,9 @@ describe("planNextSteps for a cli connector", () => {
   });
 
   it("only inserts, so the gate can hold the edit to exactly what it computes", () => {
-    for (const e of plan.edits.filter((x) => INSERT_ONLY_FILES.includes(x.file))) {
+    const inserts = plan.edits.filter((x) => INSERT_ONLY_FILES.includes(x.file));
+    expect(inserts.length).toBeGreaterThan(0);
+    for (const e of inserts) {
       expect(e.new.includes(e.old)).toBe(true);
     }
   });

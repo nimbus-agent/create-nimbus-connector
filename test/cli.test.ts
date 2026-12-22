@@ -233,7 +233,9 @@ describe("--help", () => {
   it("documents no flag parseFlags would reject", () => {
     // The reverse direction: a line in USAGE for a flag that does not exist sends the user
     // to "Unknown flag", which is exactly the experience --help is here to prevent.
-    for (const m of USAGE.matchAll(/^ {2}(--[a-z-]+)/gm)) {
+    const documented = [...USAGE.matchAll(/^ {2}(--[a-z-]+)/gm)];
+    expect(documented.length).toBeGreaterThan(5);
+    for (const m of documented) {
       const flag = m[1]!;
       // Handled before parseCliArgs by design, so the parser never sees them.
       if (flag === "--help" || flag === "--version") continue;

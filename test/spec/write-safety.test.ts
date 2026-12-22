@@ -211,7 +211,9 @@ describe("write-safety fields", () => {
     const spec = parseSpec(raw);
     expect(() => validateSpec(spec)).not.toThrow();
     expect(spec.writeScope).toEqual({ kinds: ["item"] });
-    for (const t of spec.tools.filter((x) => x.effect !== "read")) {
+    const writes = spec.tools.filter((x) => x.effect !== "read");
+    expect(writes.length).toBeGreaterThan(0);
+    for (const t of writes) {
       expect(t.mutates).toBeDefined();
       expect(t.recoverable).toBeDefined();
       expect(t.scopeTarget).toBeDefined();

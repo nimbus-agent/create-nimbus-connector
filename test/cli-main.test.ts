@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CONNECTOR, runCli, specPath, tmp, withTempDir } from "./support/cli-process.ts";
 
@@ -177,6 +177,10 @@ describe("bun src/cli.ts (the real binary)", () => {
       expect(exitCode).toBe(0);
       expect(output).not.toContain("Gateway wiring");
       expect(output).not.toContain("assemble-sync-registrations.ts");
+      // Outside any checkout the default out-dir is connectors/<name>/ under the cwd, and it is
+      // the only thing the run may leave behind.
+      expect(readdirSync(dir)).toEqual(["connectors"]);
+      expect(readdirSync(join(dir, "connectors"))).toEqual([CONNECTOR]);
     });
   });
 
