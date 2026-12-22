@@ -32,7 +32,7 @@ and the deriver is held to emit -> derive -> re-emit equality instead. `docs/ROA
 ```
 src/derive/
   ast.ts        the Babel boundary — parseModule, the AstNode type
-  read.ts       THE ONLY module that reads a node's fields
+  read.ts       THE ONLY place (with read/) that reads a node's fields
   claims.ts     byte-range claims and containment coverage
   blockers.ts   an unclaimed statement -> a blocker label
   manifest.ts   nimbus.extension.json -> spec fields
@@ -98,14 +98,14 @@ construct and claims the whole of it.
 The totality rule cannot catch that class. It detects statements nobody claimed; it is blind to
 statements claimed **wrongly**. So the guard sits where the value is obtained.
 
-- **Reaching a node field with no accessor means adding an accessor to `read.ts`**, never
+- **Reaching a node field with no accessor means adding an accessor under `read/`**, never
   casting at the call site.
 - Accessors return `undefined` rather than throwing, so rejecting stays the cheap default.
 - There is deliberately **no generic `getChildren`**: an untyped child list strips which *slot*
   a node came from, and the slot is what the guards depend on.
-- One confined exception exists on purpose: `server/fetch-helper.ts`'s internal `walk`/`find`
+- One confined exception exists on purpose: `server/fetch-helper/tree-search.ts`'s `walk`/`find`
   recurse over `Object.entries()` to locate a `fetch()` call anywhere in a body. Neither is
-  exported. `tsc` cannot enforce that confinement, so it holds by review.
+  re-exported by `server/fetch-helper.ts`. `tsc` cannot enforce that confinement, so it holds by review.
 
 ### Claims are byte ranges; coverage is containment
 

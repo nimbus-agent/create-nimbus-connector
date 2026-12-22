@@ -835,7 +835,7 @@ cost of closing each is named; none is proposed.**
 
 - **Closed 2026-12-07: the recovered `title` is confirmed or reported per run.** Went further than
   the note this bullet asked for. `deriveSpec` now reads `README.md`'s `# <title> Connector`
-  heading (`withReadmeTitle`, `src/derive/index.ts`) and adopts it when it is the recovered title up
+  heading (`withReadmeTitle`, `src/derive/assembly/entry.ts`) and adopts it when it is the recovered title up
   to the identifier stripping, so every identifier is unchanged by construction and the README is
   reproduced; `google-meet` left `PARTIAL_ROUND_TRIP` for the full round trip. When no heading
   confirms it, `Derivation` carries `$titleUnconfirmed` beside `$effectAmbiguity`, and
@@ -852,7 +852,7 @@ cost of closing each is named; none is proposed.**
   other gate, while one that over-parses throws. Comparing *rendered* text against observed
   source is the opposite: it would let a renderer bug agree with itself and disappear.
 - **Closed 2026-12-07: the property *shorthand* spelling is now pinned the way the key spelling
-  is.** `objectProps` (`src/derive/read.ts`) refuses any property whose value is the identifier its
+  is.** `objectProps` (`src/derive/read/objects.ts`) refuses any property whose value is the identifier its
   key names unless it is written shorthand, so both exported readings inherit the pin and no
   recognizer can skip it — `isRestReturnStatement`'s `{ json: json }` included. Unconditional,
   because the emitter has no position that writes the longhand: every fixture emitted for both
@@ -1051,7 +1051,7 @@ alone.
 - **A recovered `title` is only as exact as the README that confirms it.** The deriver recovers
   `spec.title` from identifiers (`register<Title>Tool`, `register<Title>Tools`, the search filter's
   type alias), and the sanitization behind every one of them is many-to-one. `README.md` is the one
-  consumer that writes it verbatim, so `withReadmeTitle` (`src/derive/index.ts`) reads its heading
+  consumer that writes it verbatim, so `withReadmeTitle` (`src/derive/assembly/entry.ts`) reads its heading
   to tell `Google Meet` from `GoogleMeet`. Without a README, or with a hand-written heading that is
   not the same title up to that stripping, the identifier's spelling is kept and `--from-connector`
   prints a note saying the title is unconfirmed — a wrong README, reported, never a wrong identifier.
@@ -1066,7 +1066,7 @@ alone.
   `github`), and a connector may write both (`google-meet`, `google-photos`) — which is why the
   two recognizers had to land together, since `frameFailureKind` checks the registrar element
   before the transport one and such a connector stays blocked while either is missing. Reading a
-  form is not emitting it: `wiring()` and `tail()` (`src/emit/server/index.ts`) still write the
+  form is not emitting it: `wiring()` and `tail()` (`src/emit/server/server-files/glue.ts`) still write the
   one-line registrar and the named transport const. What recognizing these forms buys is that a
   connector writing one **gets past the frame** — and it then blocks on whatever is behind it.
   That is the measured result, not a prediction: all 27 connectors on these axes are `blocked`
@@ -1257,7 +1257,7 @@ human edits**, and the `TODO:` markers are how it says so.
   description for an operation carrying no `summary`. Each prose one carries a `TODO:` marker;
   `style` is an enum and `syncInterval` a positive integer, so neither can hold prose and both
   carry a value that parses and is obviously provisional instead. They live in one `PLACEHOLDER`
-  const (`src/openapi/spec.ts`) so the set is readable at a glance rather than scattered.
+  const (`src/openapi/spec/assemble.ts`) so the set is readable at a glance rather than scattered.
 - **`effect` is never guessed from the HTTP method.** It is left unset on every operation — which
   means `"read"`, so the manifest asks for no confirmation — and each non-GET carries a note asking
   for it. The corpus does not support deriving human-in-the-loop confirmation from the verb, and a
@@ -1267,7 +1267,7 @@ human edits**, and the `TODO:` markers are how it says so.
   describe how a connector presents results to an agent; an OpenAPI operation describes a request.
   Every mapped operation becomes a plain tool.
 - **Tool names are `operationId`s verbatim, and that collides with the Gateway wiring's one
-  convention.** `mapOperation` (`src/openapi/operation.ts`) sets `name: op.operationId`, while
+  convention.** `mapOperation` (`src/openapi/operation/map-operation.ts`) sets `name: op.operationId`, while
   `emitWiring`'s `findListTool` (`src/emit/wiring.ts`) selects the tool whose name
   `endsWith("_list")` and **throws** when none does — the same corpus convention `src/prompts.ts`
   defaults a hand-authored tool name to, as `${name}_list`. So a document declaring

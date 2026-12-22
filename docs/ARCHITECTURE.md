@@ -34,7 +34,7 @@ quotes, trailing commas, semicolons, LF).
 Two consequences worth knowing. Biome's `organizeImports` sorts names *within* an import
 clause, using a rule that is not a plain string sort — it buckets by the case-folded first
 character of the **local** binding and puts `type` imports ahead of value imports in a shared
-bucket. `src/emit/server/index.ts` replicates that in `biomeNamedImportOrder`, verified
+bucket. `src/emit/server/server-files/kit-names.ts` replicates that in `biomeNamedImportOrder`, verified
 against the pinned binary rather than inferred. And the generated package's own `bun run lint`
 re-checks the emitted formatting against the emitted `biome.json`, so a drift between the two
 fails in acceptance.
@@ -73,6 +73,12 @@ the same across targets. Only the definitions differ.
 
 ## Module boundaries
 
+Several modules below are a file plus a folder of the same name: `src/spec.ts` and `src/spec/`, for
+example. The file holds no logic and re-exports what the rest of the code imports; the modules in
+the folder are private to it. So a change goes into the folder, and an import names the file.
+`src/emit/server/index.ts` and `src/derive/server/index.ts` are the same arrangement over
+`server-files/` and `server-frame/`, and `src/derive/index.ts` over `assembly/`.
+
 ### `src/spec.ts` — the spec language
 
 A zod schema plus refinements, and the single source of truth for what a connector spec may
@@ -91,6 +97,22 @@ need the same answer — `src/validate.ts` checks that every `${arg.X}` names a 
 `src/emit/` renders it, `src/derive/` reads it back. This module is the one place all three
 already depend on, so it is where the answer lives rather than in any one of them.
 
+`src/spec/` is divided by what changes together:
+
+```text
+tool.ts            one tools[] entry; its kind rules, with cli.ts, path-when.ts, query.ts,
+                   search-filter.ts, write-safety.ts and args.ts
+env.ts             one env[] entry, its auth modes included
+fetch-helper.ts    the fetchHelper block
+connector.ts       the top level and the rules that span it
+parse.ts           parseSpec and how a rejection is reported
+path-template.ts   the path DSL's parser
+identifiers.ts     the rule for any field that becomes an identifier (raw-splice.ts and
+                   env-refs.ts guard the strings spliced raw)
+naming.ts          names built from a spec
+emission-facts.ts  questions the emitters and the deriver must answer alike
+```
+
 ### `src/validate.ts` — identifier collisions
 
 Separate from the schema because it is a *whole-spec* question, not a field question: does
@@ -98,6 +120,9 @@ any spec-supplied identifier collide with another, or with a name the emitter it
 declares? `RESERVED_IDENTIFIERS` is that second set. Its purpose is to move a failure that
 would otherwise appear as a duplicate declaration in the generated package's `tsc` forward to
 parse time, where the message can name the offending field.
+
+`src/validate/` holds the list itself (`reserved-identifiers.ts`) and one module per kind of check:
+env accessors, per-tool names, and the ordered whole-spec pass.
 
 ### `src/emit/` — one module per emitted file
 
@@ -134,12 +159,12 @@ present) `src/search-filter.ts` back into a spec, or into named blockers. It is 
 
 ```text
 ast.ts             the Babel boundary — parseModule, the AstNode type
-read.ts            THE ONLY module that reads a node's fields, through guarded accessors
+read.ts, read/     THE ONLY place that reads a node's fields, through guarded accessors
 claims.ts          byte-range claims; coverage is containment
 blockers.ts        an unclaimed statement -> a blocker label
 manifest.ts        nimbus.extension.json -> spec fields
 search-filter.ts   src/search-filter.ts -> filter entries
-index.ts           deriveSpec(files) -> Derivation
+index.ts           deriveSpec(files) -> Derivation; the phases are in assembly/
 from-connector.ts  a connector DIRECTORY -> a spec, or a blocker report
 server/            mirrors src/emit/server/ — one recognizer per emitter module
                    (bootstrap.ts reads the servers target's src/server.ts and the
@@ -177,7 +202,9 @@ schema.ts     the zod boundary — the SUBSET of OpenAPI this tool reads, in loo
               parameters, requestBody and vendor extensions survive the parse
 document.ts   text -> document: JSON or YAML, every internal $ref resolved, operations listed
 operation.ts  one operation -> one tool: path, method, args, query, body — or its refusals
+              (operation/: one module per part of the request)
 spec.ts       document + selected operations -> a whole spec, with its placeholders
+              (spec/: server URL, credential, derived identifiers, assembly)
 ```
 
 **It is the structural mirror of `src/derive/`:** both produce a spec from something that is not
