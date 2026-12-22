@@ -86,7 +86,7 @@ and it exists because that list had been kept by hand and had drifted three time
 
 ### Why the compile column cannot simply be filled in
 
-`packageImportHead` in `src/emit/server/index.ts` returns `[]` for exactly one of the six
+`packageImportHead` in `src/emit/server/server-files/imports.ts` returns `[]` for exactly one of the six
 combinations: `read-only-kit` × servers. There, `runReadOnlyMcpConnector` in the target's
 `shared/` owns the `McpServer` and the stdio transport, so the emitted file's every import
 resolves against small stand-ins written in this repository, and `tsc` can reach the checks
@@ -118,7 +118,7 @@ layout), and the servers write-tool cases now compile some hand-rolled and rest-
 first probe's result may differ today; re-run it before relying on it.
 
 **The probe.** Emit `const zzProbeUnusedLocal: number = 1;` from the non-`read-only-kit`
-branch of `wiring()` in `src/emit/server/index.ts` — a guaranteed `TS6133` under
+branch of `wiring()` in `src/emit/server/server-files/glue.ts` — a guaranteed `TS6133` under
 `NIMBUS_COMPILER_OPTIONS`' `noUnusedLocals`, reaching `hand-rolled` and `rest-kit` at both
 targets. **Every emitted-typecheck test then still passed.** The identical line
 emitted from the `read-only-kit` path fails the four `tsc` cases *and* the `biome check` case

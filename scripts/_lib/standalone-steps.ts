@@ -1,16 +1,18 @@
 /**
- * Two steps of `bun run standalone-acceptance` that decide something rather than only spawn: how a
- * fixture's install is reported, and how a manifest-validator failure is reported.
+ * The steps of `bun run standalone-acceptance` that decide something rather than only spawn: how a
+ * fixture's install is reported, what the installed package must pass on its own, and how a
+ * manifest-validator failure is reported.
  *
  * Kept out of scripts/standalone-acceptance.ts so a test reaches them. The install takes the
  * command runner as an argument, so a test shows the SKIP for an unpublished floor, the real
  * failure for any other install error, and the local-SDK rewrite, without a network or a registry.
  */
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/golden/run.ts";
 import { type Check, isUnpublishedFloorFailure } from "./checks.ts";
+import { findEscapingImports } from "./escaping-imports.ts";
 import {
   installedSdkVersion,
   manifestValidatorCheck,
@@ -18,7 +20,7 @@ import {
 } from "./handshake-peer.ts";
 import { withLocalSdk } from "./sdk-pkg.ts";
 
-/** The two effects the install step has: running a command, and saying what it is installing. */
+/** The two effects these steps have: running a command, and saying what is being installed. */
 export type StepIo = {
   readonly run: (cmd: string[], cwd: string) => { ok: boolean; output: string };
   readonly log: (line: string) => void;
@@ -71,6 +73,56 @@ export function installChecks(
     ];
   }
   return [{ name: "bun install", ...install }];
+}
+
+/**
+ * What the installed package has to pass by itself: the kit's build output is there, it
+ * typechecks and lints, and nothing under `src/` imports from outside it.
+ */
+export function packageChecks(outDir: string, io: Pick<StepIo, "run"> = DEFAULT_STEP_IO): Check[] {
+  // Prove the built kit actually landed. In local mode this catches a stale --force; in
+  // registry mode it is the check that catches `dist` missing from the published tarball's
+  // `files` array, which nothing else in this project can see.
+  const installedKit = join(
+    outDir,
+    "node_modules",
+    "@nimbus-dev",
+    "sdk",
+    "dist",
+    "connector-kit",
+    "index.js",
+  );
+  // Array elements evaluate in order, so each `run(...)` executes exactly as written:
+  // install-time existence, then tsc, then the package's own scripts.
+  const checks: Check[] = [
+    {
+      name: "connector-kit present in node_modules",
+      ok: existsSync(installedKit),
+      output: existsSync(installedKit)
+        ? installedKit
+        : `${installedKit} is missing — the SDK installed without the connector-kit build output`,
+    },
+    { name: "tsc --noEmit", ...io.run(["bunx", "tsc", "--noEmit"], outDir) },
+    // Run the generated package's OWN scripts, not equivalents. Both were unrunnable in a
+    // standalone package until the emitted devDependencies and biome.json landed, and this
+    // harness did not notice: it resolves them through node_modules, exactly as a consumer
+    // does. `bun run lint` additionally re-checks the emitted formatting and import order
+    // against the emitted biome.json, so a drift between the two fails here.
+    { name: "bun run typecheck", ...io.run(["bun", "run", "typecheck"], outDir) },
+    { name: "bun run lint", ...io.run(["bun", "run", "lint"], outDir) },
+  ];
+
+  // Scoped to src/ specifically, not the whole package: the generated test/sandbox.test.ts
+  // legitimately contains "../../" (it resolves from test/ up to the package root), so
+  // scanning outDir as a whole would flag correct code. src/ is where an escaping relative
+  // import would actually matter.
+  const escaping = findEscapingImports(join(outDir, "src"));
+  checks.push({
+    name: "no relative import escapes the package",
+    ok: escaping.trim() === "",
+    output: escaping,
+  });
+  return checks;
 }
 
 /**
