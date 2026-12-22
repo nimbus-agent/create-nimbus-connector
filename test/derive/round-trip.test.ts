@@ -5,8 +5,9 @@ import { initParser } from "../../src/derive/ast.ts";
 import { deriveSpec } from "../../src/derive/index.ts";
 import { generate } from "../../src/emit/index.ts";
 import { formatAll, initFormatter } from "../../src/format.ts";
-import { parseSpec, WRITE_SAFETY_TOOL_FIELDS } from "../../src/spec.ts";
+import { parseSpec } from "../../src/spec.ts";
 import { displayPath } from "../../src/types.ts";
+import { writeSafety } from "../support/derivation.ts";
 
 /**
  * ## What this file does NOT cover
@@ -307,19 +308,6 @@ beforeAll(async () => {
   await initFormatter();
   await initParser();
 });
-
-/** A spec's write-safety declarations, after `parseSpec`'s defaults, keyed by tool name. */
-function writeSafety(raw: unknown): Record<string, unknown> {
-  const spec = parseSpec(raw);
-  return {
-    writeScope: spec.writeScope,
-    tools: spec.tools.map((t) => ({
-      name: t.name,
-      effect: t.effect,
-      ...Object.fromEntries(WRITE_SAFETY_TOOL_FIELDS.map((f) => [f, t[f]])),
-    })),
-  };
-}
 
 /**
  * Emit -> derive -> re-emit, asserting file-for-file.

@@ -21,8 +21,8 @@ export const WRITE_SAFETY_TOOL_FIELDS = [
  * id; these cannot. `mutates` fails its dotted-id pattern, `recoverable` is a string where a
  * boolean is required, `scopeTarget.kind` is in no `writeScope.kinds`, `scopeTarget.arg` is no
  * declared arg, and the `writeScope` kind fails the kind pattern.
- * `test/openapi/spec.test.ts` pins each of those by parsing the printed spec with its `effect`
- * set, so a loosened schema field cannot quietly make a placeholder valid.
+ * `test/openapi/spec/placeholders.test.ts` pins each of those by parsing the printed spec with its
+ * `effect` set, so a loosened schema field cannot quietly make a placeholder valid.
  *
  * `preState` is present on every one, including a write the author will mark `recoverable: true`,
  * which refuses it — so the note says to delete it then. Omitting it instead would let an author

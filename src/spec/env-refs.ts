@@ -7,9 +7,9 @@
  * This mirrors `resolveEnvRefs` (src/emit/server/fetch-helper.ts) — the function that performs
  * the rewrite, and therefore the authority on which references are not live. `baseExpr` is the
  * exported entry point that runs it, and "accepts %j exactly when the emitter resolves every
- * interpolation in it" in test/spec.test.ts holds this rule against that function's real output
- * rather than against a second copy of this pattern, so a `resolveEnvRefs` that widens or narrows
- * fails there instead of quietly disagreeing with this file.
+ * interpolation in it" in test/spec/raw-splice-rules.test.ts holds this rule against that function's
+ * real output rather than against a second copy of this pattern, so a `resolveEnvRefs` that widens or
+ * narrows fails there instead of quietly disagreeing with this file.
  *
  * Note what is NOT reused: `headerOption` (same file) tests an inline header value with an
  * ANCHORED `/^\$\{env\.\w+\}$/`, because a header value either is one reference or is a plain
@@ -26,8 +26,8 @@ export const RESOLVED_ENV_REF = /\$\{env\.(\w+)\}/g;
  * pattern. `isEnvRefHeaderValue`'s docstring gives the reason at length: a second copy of this
  * pattern is how the mixed-header bug stayed open, and there are already two copies in the tree
  * (here and `resolveEnvRefs`, pinned against each other by "accepts %j exactly when the emitter
- * resolves every interpolation in it" in test/spec.test.ts). A third, in the validator, would be
- * the same mistake a layer down.
+ * resolves every interpolation in it" in test/spec/raw-splice-rules.test.ts). A third, in the
+ * validator, would be the same mistake a layer down.
  *
  * **The group is why `RESOLVED_ENV_REF` captures at all**, and it costs its own consumer nothing:
  * the only other use is `v.replaceAll(RESOLVED_ENV_REF, "")` in `rawSplicedString`, where a string

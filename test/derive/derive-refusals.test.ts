@@ -1,13 +1,9 @@
 import { beforeAll, describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { initParser } from "../../src/derive/ast.ts";
 import { type Derivation, deriveSpec } from "../../src/derive/index.ts";
 import { assembleCliBlock } from "../../src/derive/server/cli.ts";
-import { generate } from "../../src/emit/index.ts";
-import { formatAll, initFormatter } from "../../src/format.ts";
-import { parseSpec } from "../../src/spec.ts";
-import { displayPath } from "../../src/types.ts";
+import { initFormatter } from "../../src/format.ts";
+import { emit, fixture, kinds } from "../support/derivation.ts";
 
 /**
  * Refusals and recoveries of the deriver that no other file reaches: each case changes ONE part of
@@ -16,23 +12,10 @@ import { displayPath } from "../../src/types.ts";
  * still fires. Kept apart from those files so each stays about one subject.
  */
 
-const FIXTURES = join(import.meta.dir, "..", "..", "fixtures");
-
 beforeAll(async () => {
   await initParser();
   await initFormatter();
 });
-
-function fixture(name: string): Record<string, unknown> {
-  return JSON.parse(readFileSync(join(FIXTURES, `${name}.spec.json`), "utf8")) as Record<
-    string,
-    unknown
-  >;
-}
-
-function emit(raw: unknown): Map<string, string> {
-  return new Map(formatAll(generate(parseSpec(raw))).map((f) => [displayPath(f.path), f.content]));
-}
 
 function deriveFiles(files: Map<string, string>, readme?: string): Derivation {
   return deriveSpec({
@@ -51,10 +34,6 @@ function derive(raw: unknown, edit: (tools: string) => string): Derivation {
   expect(after).not.toBe(before);
   files.set("src/tools.ts", after);
   return deriveFiles(files);
-}
-
-function kinds(d: Derivation): string[] {
-  return d.ok ? [] : d.blockers.map((b) => b.kind);
 }
 
 describe("a cli runner's environment and read tail", () => {

@@ -1,0 +1,36 @@
+/** A connector with a read and a write, so the getter and the sender share `apiConfig`. */
+export const BOTH = {
+  name: "zzjson",
+  displayName: "ZZ Json",
+  description: "Synthetic connector reading and writing through the shared JSON client.",
+  serviceLabel: "ZZ Json",
+  style: "hand-rolled",
+  env: [{ vars: ["ZZJSON_TOKEN"], local: "authHeaders", auth: "bearer" }],
+  fetchHelper: { local: "zzGet", base: "https://api.zzjson.test", headers: "authHeaders" },
+  writeScope: { kinds: ["item"] },
+  tools: [
+    { name: "zzjson_item_list", description: "List items.", path: "/v1/items" },
+    {
+      name: "zzjson_item_create",
+      description: "Create an item.",
+      method: "POST",
+      effect: "write",
+      mutates: "zzjson.item.create",
+      recoverable: true,
+      scopeTarget: { kind: "item", arg: "title" },
+      path: "/v1/items",
+      args: { title: { type: "string", min: 1 } },
+    },
+    {
+      name: "zzjson_item_delete",
+      description: "Delete an item.",
+      method: "DELETE",
+      effect: "delete",
+      mutates: "zzjson.item.delete",
+      recoverable: true,
+      scopeTarget: { kind: "item", arg: "id" },
+      path: "/v1/items/${arg.id|enc}",
+      args: { id: { type: "string", min: 1 } },
+    },
+  ],
+};

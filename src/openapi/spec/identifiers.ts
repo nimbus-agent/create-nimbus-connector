@@ -52,8 +52,8 @@ export function slugifyConnectorName(title: string): string {
  * `RESERVED_IDENTIFIERS` rather than of this derivation: the only names derived here are
  * `<name>Fetch`, its `Send` sibling and the fixed `authHeaders`, and the list contains none of
  * those shapes. It is kept because that list grows — two waves of additions to it have been missed
- * on this project already — and `test/openapi/spec.test.ts` pins the invariant so a future entry
- * ending in `Fetch` fails there rather than in a generated package.
+ * on this project already — and `test/openapi/spec/assembly.test.ts` pins the invariant so a future
+ * entry ending in `Fetch` fails there rather than in a generated package.
  */
 export function derivedIdentifier(
   candidate: string,

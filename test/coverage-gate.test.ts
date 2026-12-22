@@ -14,7 +14,7 @@
  * unpublishable version ships was the single invocation the coverage floor never graded. A
  * guard that reads only the file it agrees with is not a guard. Reading the directory also
  * means a workflow added later inherits the rule, the same reasoning
- * test/release-workflow-guard.test.ts gives for its own directory sweep.
+ * test/workflows/every-workflow.test.ts has for its own directory sweep.
  *
  * Workflows that never run the suite need no exemption and get none: acceptance.yml runs the
  * two harnesses, and cla.yml, codeql.yml and dependency-review.yml run no Bun at all. None of

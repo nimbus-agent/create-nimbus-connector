@@ -40,7 +40,13 @@ describe("preflightMain", () => {
   });
 
   it("refuses an unknown flag instead of running anything", () => {
-    expect(() => drive(["--bogus"], () => 0)).toThrow();
+    let calls = 0;
+    const countRun = () => {
+      calls += 1;
+      return 0;
+    };
+    expect(() => drive(["--bogus"], countRun)).toThrow("--bogus");
+    expect(calls).toBe(0);
   });
 });
 

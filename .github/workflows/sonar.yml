@@ -24,7 +24,7 @@ name: sonar
 # Skipping on that condition cannot hide a missing secret, because pushes to main and
 # same-repo pull requests still run unguarded: forget to add SONAR_TOKEN and main goes red on
 # the very next merge. `env.SONAR_TOKEN != ''` would have suppressed that too, and that is why
-# it stays rejected — test/release-workflow-guard.test.ts enforces that rejection rather than
+# it stays rejected — test/workflows/static-analysis.test.ts enforces that rejection rather than
 # leaving it as prose here.
 #
 # "The head branch lives in this repository" is NOT the same condition as "the Actions secret

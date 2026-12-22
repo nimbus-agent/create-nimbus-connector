@@ -209,7 +209,9 @@ describe("deriveFromDirectory", () => {
     const tools = result.spec.tools as SpecJson[];
     expect(tools.map((t) => t.name)).toEqual(raw.tools.map((t) => t.name));
     expect(result.spec.writeScope).toEqual({ kinds: [WRITE_SAFETY_PLACEHOLDER.writeScopeKind] });
-    for (const tool of tools.filter((t) => t.effect !== undefined && t.effect !== "read")) {
+    const writes = tools.filter((t) => t.effect !== undefined && t.effect !== "read");
+    expect(writes.length).toBeGreaterThan(0);
+    for (const tool of writes) {
       expect(tool).toMatchObject({
         mutates: WRITE_SAFETY_PLACEHOLDER.mutates,
         recoverable: WRITE_SAFETY_PLACEHOLDER.recoverable,
