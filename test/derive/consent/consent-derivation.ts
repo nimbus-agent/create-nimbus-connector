@@ -1,26 +1,8 @@
 /** Emits a write connector, edits its tools module and derives it back. */
 
 import { expect } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { type Derivation, deriveSpec } from "../../../src/derive/index.ts";
-import { generate } from "../../../src/emit/index.ts";
-import { formatAll } from "../../../src/format.ts";
-import { parseSpec } from "../../../src/spec.ts";
-import { displayPath } from "../../../src/types.ts";
-
-const FIXTURES = join(import.meta.dir, "..", "..", "..", "fixtures");
-
-export function fixture(name: string): Record<string, unknown> {
-  return JSON.parse(readFileSync(join(FIXTURES, `${name}.spec.json`), "utf8")) as Record<
-    string,
-    unknown
-  >;
-}
-
-export function emit(raw: unknown): Map<string, string> {
-  return new Map(formatAll(generate(parseSpec(raw))).map((f) => [displayPath(f.path), f.content]));
-}
+import { emit } from "../../support/derivation.ts";
 
 export function derive(files: Map<string, string>, tools = files.get("src/tools.ts")): Derivation {
   return deriveSpec({

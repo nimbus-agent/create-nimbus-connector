@@ -3,6 +3,22 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CONNECTOR, runCli, specPath, tmp, withTempDir } from "./support/cli-process.ts";
 
+/**
+ * End-to-end coverage for main() in src/cli.ts — specifically the two lines where
+ * --standalone stops being a parsed boolean and becomes behaviour:
+ *
+ *   const target = opts.standalone ? "standalone" : "servers";
+ *   const outDir = opts.outDir ?? (opts.standalone ? spec.name : join("packages", ...));
+ *
+ * Nothing else reaches them. test/cli.test.ts imports parseCliArgs and renderTree only,
+ * and both acceptance scripts import writeFiles/generate and pass {target} themselves.
+ * So these tests spawn the real binary and assert on the bytes it puts on disk.
+ *
+ * Every expected path below is written out literally rather than derived from the
+ * expression under test — a helper that recomputed `join("packages", ...)` would pass
+ * just as happily with the ternary inverted.
+ */
+
 afterAll(tmp.cleanup);
 
 /**

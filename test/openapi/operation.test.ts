@@ -3,6 +3,15 @@ import { parsePathTemplate } from "../../src/spec.ts";
 import { kindsOf, onePath } from "../support/openapi-doc.ts";
 import { argsOf, mustMap, mustRefuse, PATH_STRING } from "./operation/map-one.ts";
 
+/**
+ * Every document below is SYNTHETIC — invented here, not transcribed from any published API.
+ * `test/support/openapi-doc.ts` holds Task 1's shared constant and the two builders this file and
+ * `spec.test.ts` share; the documents themselves are built per case, because a mapper test's point
+ * is that its operation differs from a passing one by exactly the construct under test. One shared
+ * constant with fifty variants hung off it would make each case's difference the thing a reader has
+ * to reconstruct by hand.
+ */
+
 describe("the path-item / operation parameter merge", () => {
   // The first three tests ARE this contract. Task 1 carries the path item's own `parameters` on
   // `Operation.pathParameters`, and nothing in this repository fails if a mapper never reads the

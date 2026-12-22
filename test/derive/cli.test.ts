@@ -1,12 +1,7 @@
 import { beforeAll, describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { initParser } from "../../src/derive/ast.ts";
-import { type Derivation, deriveSpec } from "../../src/derive/index.ts";
-import { generate } from "../../src/emit/index.ts";
-import { formatAll, initFormatter } from "../../src/format.ts";
-import { parseSpec } from "../../src/spec.ts";
-import { displayPath } from "../../src/types.ts";
+import { initFormatter } from "../../src/format.ts";
+import { derive, emit, fixture, kinds, roundTrips, swap } from "../support/derivation.ts";
 
 /**
  * The `cli` recognizers (src/derive/server/cli.ts) and the assembly that holds their evidence
@@ -16,61 +11,10 @@ import { displayPath } from "../../src/types.ts";
  * refusal no test reaches is a check nobody knows still fires.
  */
 
-const FIXTURES = join(import.meta.dir, "..", "..", "fixtures");
-
 beforeAll(async () => {
   await initParser();
   await initFormatter();
 });
-
-function fixture(name: string): Record<string, unknown> {
-  return JSON.parse(readFileSync(join(FIXTURES, `${name}.spec.json`), "utf8")) as Record<
-    string,
-    unknown
-  >;
-}
-
-function emit(raw: unknown): Map<string, string> {
-  const files = formatAll(generate(parseSpec(raw)));
-  return new Map(files.map((f) => [displayPath(f.path), f.content]));
-}
-
-/** Derive from `raw`'s generated output, with `edit` applied to its `src/tools.ts` first. */
-function derive(raw: unknown, edit: (tools: string) => string = (t) => t): Derivation {
-  const files = emit(raw);
-  const tools = files.get("src/tools.ts")!;
-  // `swap` throws when its text is absent, so an edit never silently leaves the module unchanged.
-  const edited = edit(tools);
-  return deriveSpec({
-    server: files.get("src/server.ts")!,
-    manifest: files.get("nimbus.extension.json")!,
-    tools: edited,
-    readme: files.get("README.md"),
-  });
-}
-
-/** `text` with `from` replaced once, failing loudly when `from` is not there. */
-function swap(from: string, to: string): (text: string) => string {
-  return (text) => {
-    if (!text.includes(from)) throw new Error(`not in the emitted module: ${from}`);
-    return text.replace(from, to);
-  };
-}
-
-function kinds(d: Derivation): string[] {
-  return d.ok ? [] : d.blockers.map((b) => b.kind);
-}
-
-/** Emit, derive, re-emit: every file byte-identical. */
-function roundTrips(raw: unknown): Derivation {
-  const original = emit(raw);
-  const derivation = derive(raw);
-  if (!derivation.ok) throw new Error(`did not derive: ${kinds(derivation).join(", ")}`);
-  const again = emit(derivation.spec);
-  expect([...again.keys()].sort()).toEqual([...original.keys()].sort());
-  for (const [path, content] of original) expect(again.get(path)).toBe(content);
-  return derivation;
-}
 
 describe("a cli connector that passes the process environment", () => {
   /** `raw` with its `cli.env` taken off, which is the default: the runner and spawns add none. */

@@ -9,14 +9,6 @@ import {
 } from "../../../src/openapi/operation.ts";
 import { documentFor } from "../../support/openapi-doc.ts";
 
-/**
- * Every document below is SYNTHETIC — invented here, not transcribed from any published API.
- * `test/support/openapi-doc.ts` holds Task 1's shared constant and the two builders this file and
- * `spec.test.ts` share; the documents themselves are built per case, because a mapper test's point
- * is that its operation differs from a passing one by exactly the construct under test. One shared
- * constant with fifty variants hung off it would make each case's difference the thing a reader has
- * to reconstruct by hand.
- */
 export function mapOne(
   paths: Record<string, unknown>,
   extra: Record<string, unknown> = {},

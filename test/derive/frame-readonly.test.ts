@@ -4,7 +4,8 @@ import { createClaimSet } from "../../src/derive/claims.ts";
 import { deriveSpec } from "../../src/derive/index.ts";
 import { recognizeFrame } from "../../src/derive/server/index.ts";
 import { initFormatter } from "../../src/format.ts";
-import { emitted, expectRejected, READ_ONLY, rewrite } from "./frame-readonly/emitted-read-only.ts";
+import { emitted, rewrite } from "../support/standalone-server.ts";
+import { expectRejected, READ_ONLY } from "./frame-readonly/read-only-module.ts";
 
 beforeAll(async () => {
   await initFormatter();

@@ -73,7 +73,7 @@ const UNDATED_DEBT: Readonly<Record<string, number>> = {
   "test/derive/body.test.ts": 1,
   "test/derive/frame-readonly.test.ts": 1,
   "test/derive/round-trip.test.ts": 1,
-  "test/emit/emitted-typecheck/compile.ts": 1,
+  "test/emit/emitted-typecheck.test.ts": 1,
   "test/gate-lists/rule.ts": 1,
   "test/openapi/spec.test.ts": 1,
   "test/schema.test.ts": 3,

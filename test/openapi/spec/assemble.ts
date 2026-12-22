@@ -5,15 +5,6 @@ import type { Refusal } from "../../../src/openapi/operation.ts";
 import { type Assembled, assembleSpec } from "../../../src/openapi/spec.ts";
 import { documentFor, onePath } from "../../support/openapi-doc.ts";
 
-/**
- * Every document here is SYNTHETIC — invented in this repository, not transcribed from any
- * published API. `documentFor` and `onePath` come from `test/support/openapi-doc.ts`, shared with
- * `operation.test.ts` rather than copied into it: Task 2's report named the copy as the wrong fix.
- *
- * The two assertions this file exists for are in "the assembled spec is a spec" and "notes reach
- * the output individually". Everything else is the refusal surface around them.
- */
-
 /** An `http`/`bearer` scheme, which every case that is not about auth needs one of. */
 export const HTTP_BEARER = { type: "http", scheme: "bearer" };
 

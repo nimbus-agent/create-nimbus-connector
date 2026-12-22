@@ -7,7 +7,8 @@ import { generate } from "../../../src/emit/index.ts";
 import { formatAll, initFormatter } from "../../../src/format.ts";
 import { parseSpec } from "../../../src/spec.ts";
 import { displayPath } from "../../../src/types.ts";
-import { BOTH, derive, emit, fixture, kinds, roundTrips, swap } from "./round-trip-json-api.ts";
+import { derive, emit, fixture, kinds, roundTrips, swap } from "../../support/derivation.ts";
+import { BOTH } from "./shared-client-spec.ts";
 
 beforeAll(async () => {
   await initParser();

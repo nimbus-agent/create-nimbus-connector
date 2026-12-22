@@ -11,7 +11,7 @@ import { generate } from "../../../src/emit/index.ts";
 import { formatAll, initFormatter } from "../../../src/format.ts";
 import { parseSpec } from "../../../src/spec.ts";
 import { displayPath } from "../../../src/types.ts";
-import { emitted, rewrite } from "./emitted-server.ts";
+import { emitted, rewrite } from "../../support/standalone-server.ts";
 import { FRAME } from "./frame-sources.ts";
 
 beforeAll(async () => {

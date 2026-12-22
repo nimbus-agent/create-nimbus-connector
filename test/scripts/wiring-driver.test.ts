@@ -14,24 +14,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, runWiringConformance } from "../../scripts/_lib/wiring-driver.ts";
+import { SYNC_TYPES } from "../support/sync-types.ts";
 
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 const scriptDir = join(repoRoot, "scripts");
-
-const TYPES = [
-  "export interface SyncResult {",
-  "  cursor: string | null;",
-  "  itemsUpserted: number;",
-  "  itemsDeleted: number;",
-  "  bytesTransferred?: number;",
-  "}",
-  "export interface Syncable {",
-  "  readonly serviceId: string;",
-  "  readonly defaultIntervalMs: number;",
-  "  sync(ctx: SyncContext, cursor: string | null): Promise<SyncResult>;",
-  "  fetchOne?(ctx: SyncContext, url: string): Promise<FetchOneResult>;",
-  "}",
-].join("\n");
 
 let root: string;
 
@@ -60,7 +46,7 @@ function run(argv: string[], nimbusRootEnv?: string) {
 }
 
 beforeEach(() => {
-  root = fakeCheckout(TYPES);
+  root = fakeCheckout(SYNC_TYPES);
 });
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
@@ -95,7 +81,7 @@ describe("runWiringConformance", () => {
   it("fails, naming the member, when the interface grew one the skeleton does not supply", () => {
     rmSync(root, { recursive: true, force: true });
     root = fakeCheckout(
-      TYPES.replace("  fetchOne?(", "  readonly brandNew: string;\n  fetchOne?("),
+      SYNC_TYPES.replace("  fetchOne?(", "  readonly brandNew: string;\n  fetchOne?("),
     );
     const r = run(["--nimbus-root", root]);
     expect(r.go).toThrow("1 wiring conformance failure(s).");

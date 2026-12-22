@@ -5,6 +5,15 @@ import { detailOf, kindsOf } from "../support/openapi-doc.ts";
 import { HTTP_BEARER, LIST_WIDGETS, mustAssemble, mustRefuse } from "./spec/assemble.ts";
 import { schemesExtra } from "./spec/assembly.test.ts";
 
+/**
+ * Every document here is SYNTHETIC — invented in this repository, not transcribed from any
+ * published API. `documentFor` and `onePath` come from `test/support/openapi-doc.ts`, shared with
+ * `operation.test.ts` rather than copied into it: Task 2's report named the copy as the wrong fix.
+ *
+ * The two assertions these tests exist for are in "the assembled spec is a spec" (spec/assembly)
+ * and "the notes" (spec/placeholders). Everything else is the refusal surface around them.
+ */
+
 /* ------------------------------------------------------------------------------------------ *
  * What the document supplies
  * ------------------------------------------------------------------------------------------ */

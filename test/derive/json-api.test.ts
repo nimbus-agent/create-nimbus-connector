@@ -3,15 +3,17 @@ import { initParser } from "../../src/derive/ast.ts";
 import { deriveSpec } from "../../src/derive/index.ts";
 import { initFormatter } from "../../src/format.ts";
 import { parseSpec, usesJsonApiKit } from "../../src/spec.ts";
-import {
-  BOTH,
-  derive,
-  emit,
-  fixture,
-  kinds,
-  roundTrips,
-  swap,
-} from "./json-api/round-trip-json-api.ts";
+import { derive, emit, fixture, kinds, roundTrips, swap } from "../support/derivation.ts";
+import { BOTH } from "./json-api/shared-client-spec.ts";
+
+/**
+ * The servers target's shared JSON client — `createJsonGetter` / `createJsonSender` from
+ * nimbus-mcp-servers' `shared/env-json-api.ts` (src/emit/server/fetch-helper.ts's
+ * `renderJsonApiHelpers`) — and its reader (src/derive/server/fetch-helper.ts's
+ * `recognizeJsonApiHelpers`). The round trip proves the fixtures' forms derive; this file covers
+ * the form no fixture has (a getter and a sender sharing `apiConfig`), the `handWritten` opt-out,
+ * and the checks: each one a single edit to a generated `tools.ts` the derivation must refuse.
+ */
 
 beforeAll(async () => {
   await initParser();

@@ -7,28 +7,6 @@ import { emitWiring } from "../../src/emit/wiring.ts";
 import { type ConnectorSpec, parseSpec } from "../../src/spec.ts";
 import type { GeneratedFile } from "../../src/types.ts";
 
-/**
- * The raw-splice census: which spec strings reach generated TypeScript UNQUOTED, derived from
- * the emitters rather than read off a list.
- *
- * This file exists because the list was wrong. `RAW_SPLICE_TERMINATORS`'s docstring opened
- * "Two fields are spliced with no quoting or escaping" while six others were, one of them
- * (`env[].prefix`) carrying an executable IIFE into the Authorization header of every request.
- * The count was written by the fix that introduced the guard, and it was checked only against
- * the two fields that motivated the fix. A test that restated that list would have the same
- * property and would be worth the same nothing, so this one does not restate it: it PROBES the
- * emitters and reports what they do.
- *
- * The probe rests on one property of the quoting schemes this repository uses. Every quoted
- * splice site goes through `JSON.stringify` (or, for `manifest`/`package.json`, whole-document
- * JSON serialisation), and `JSON.stringify` escapes a double quote. So a marker containing one
- * survives VERBATIM only where nothing quoted it — a template literal, a comment, an identifier
- * position, or bare code. Verbatim survival is the definition of "raw" used throughout this file.
- *
- * A field guarded by an identifier rule never reaches emission with the marker in it at all
- * (`parseSpec` refuses it), so it is correctly absent from the census. That is not a blind spot:
- * such a field cannot carry arbitrary characters, which is the hazard being counted.
- */
 export const RAW_MARKER = 'Zq"Zq';
 
 /**

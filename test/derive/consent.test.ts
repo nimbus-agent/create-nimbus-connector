@@ -11,35 +11,17 @@
  * blocker rather than a spec: the recognizers are exact, all or nothing, and a variant is never a
  * guess.
  */
+
 import { beforeAll, describe, expect, it } from "bun:test";
 import { initParser } from "../../src/derive/ast.ts";
 import { initFormatter } from "../../src/format.ts";
-import { parseSpec, WRITE_SAFETY_TOOL_FIELDS } from "../../src/spec.ts";
-import {
-  ARCHIVE,
-  blockersAfter,
-  derive,
-  emit,
-  fixture,
-  readOnlyKitWrite,
-} from "./consent/consent-derivation.ts";
+import { emit, fixture, writeSafety } from "../support/derivation.ts";
+import { ARCHIVE, blockersAfter, derive, readOnlyKitWrite } from "./consent/consent-derivation.ts";
 
 beforeAll(async () => {
   await initFormatter();
   await initParser();
 });
-
-function writeSafety(raw: unknown): Record<string, unknown> {
-  const spec = parseSpec(raw);
-  return {
-    writeScope: spec.writeScope,
-    tools: spec.tools.map((t) => ({
-      name: t.name,
-      effect: t.effect,
-      ...Object.fromEntries(WRITE_SAFETY_TOOL_FIELDS.map((f) => [f, t[f]])),
-    })),
-  };
-}
 
 /** Emit -> derive -> the same write-safety declarations, and every file re-emitted byte-identical. */
 function roundTrip(raw: unknown): void {

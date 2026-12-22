@@ -17,6 +17,87 @@ import {
   tmp,
 } from "./emitted-typecheck/compile.ts";
 
+/**
+ * Typechecks EMITTED output, not the emitter.
+ *
+ * Two defects survived a whole branch because every other test here asserts substrings of
+ * the generated text, and a substring assertion cannot see an identifier that is declared
+ * and never read:
+ *
+ *   - `--gateway-wiring` emitted `const LIST_TOOL_ID` referenced only from a comment.
+ *   - a hand-rolled connector whose only tool is a POST emitted a read helper nothing calls.
+ *
+ * Both are `TS6133`, both fail `bun run typecheck` and `bun run lint` in the package they
+ * land in, and both are invisible to `toContain`. The only assertion that sees them is a
+ * compiler.
+ *
+ * The wiring pair is compiled here, in full, because it is the one emitted artifact this
+ * project writes into a foreign package and never installs anything for: its sole import is
+ * type-only, so a small locally-written stand-in is all it needs to compile.
+ *
+ * What that stand-in does and does not prove: it is written from the shape the skeleton
+ * uses, NOT copied from the real `packages/gateway/src/sync/types.ts` — this repository is
+ * MIT and the Nimbus monorepo is AGPL-3.0-only — so its member names are ours, not theirs
+ * (the real `SyncResult` spells them `itemsUpserted`/`itemsDeleted`). This test therefore
+ * proves the emitted skeleton is internally well-typed and free of unread declarations. It
+ * cannot prove the skeleton matches Nimbus's current interface; the emitted bodies only
+ * throw, so there is nothing here for a member-name mismatch to break, and a real drift in
+ * `Syncable` would have to be caught by `wiring:conformance` against a Nimbus checkout.
+ *
+ * WHAT THIS FILE ACTUALLY COMPILES, by style x target. Stated by name because the file's own
+ * coverage was previously described only as "a generated connector package is not typechecked
+ * here", which stopped being true once the servers compiles below were added, and left the
+ * remaining gaps unnamed:
+ *
+ *   - `emitWiring` output (the Gateway sync pair) — `tsc --noEmit`. One case. Its spec says
+ *     `style: "hand-rolled"`, but `emitWiring` does not read `spec.style`; no `server.ts` is
+ *     compiled by that case.
+ *   - read-only-kit x servers `src/server.ts` (+ `src/search-filter.ts` where emitted) —
+ *     `tsc --noEmit`, five cases: search-only, stub filter, bespoke `fieldsOf` extractor,
+ *     conditional query parameter, conditional-endpoint (`pathWhen`) guard ladder.
+ *   - read-only-kit x standalone, whole package — a real `biome check src/` under the emitted
+ *     biome.json. That is a LINT, not a typecheck: no `tsc` runs against a standalone
+ *     `server.ts` anywhere in `bun test`.
+ *
+ * NOT compiled anywhere in `bun test`: hand-rolled `src/server.ts` and rest-kit
+ * `src/server.ts`, at EITHER target. The "read helper emission is conditional on a call site"
+ * block below is the only coverage those two styles have here, and it asserts substrings —
+ * exactly the shape this file exists because a substring cannot see through. Measured, not
+ * assumed: emitting `const zzProbeUnusedLocal: number = 1;` from the non-read-only-kit `wiring()`
+ * branch in src/emit/server/index.ts — a guaranteed `TS6133` under NIMBUS_COMPILER_OPTIONS'
+ * `noUnusedLocals` — leaves all 13 tests in this file passing, while the identical line emitted
+ * into the read-only-kit path fails four of them with
+ * `error TS6133: 'zzProbeUnusedLocal' is declared but its value is never read`.
+ * (The full `bun test` does notice that particular probe, but through the deriver's round-trip
+ * and the checked-in snapshots — byte comparisons. A type-level defect that leaves the bytes
+ * derivable would pass.) Those two styles are typechecked only by `bun run standalone-acceptance`
+ * (standalone) and `bun run acceptance --servers-root <path>` (servers, which runs the target's own
+ * `tsc` and `biome` over every fixture), NEITHER OF WHICH IS IN THE MERGE GATE — and the two are
+ * not absent for the same reason. `acceptance` needs a nimbus-mcp-servers checkout (AGPL) and can
+ * never run in Actions at all. `standalone-acceptance --registry` DOES run in Actions, in
+ * .github/workflows/acceptance.yml, daily and on pull requests touching src/, scripts/ or
+ * fixtures/; it is kept out of ci.yml and off the required-checks list deliberately, because it
+ * installs from npm and a registry outage must not red-X an unrelated pull request. So a defect
+ * these two styles carry can survive a merge in either case, but only one of them is unfixable.
+ *
+ * Why the gap is not closed by simply adding two more cases. Measured across all six style x
+ * target combinations: read-only-kit x servers is the ONLY one whose `server.ts` does not
+ * import `@modelcontextprotocol/sdk` — there, `runReadOnlyMcpConnector` owns the McpServer and
+ * the stdio transport, so the whole file resolves against locally-written stand-ins. The other
+ * five (hand-rolled and rest-kit at both targets, AND read-only-kit x standalone, which emits
+ * the runReadOnly glue itself) all construct `new McpServer(...)` and `new
+ * StdioServerTransport()` directly. Stubbing that surface would mean asserting against a shape
+ * this project made up, which is how a check ends up green against a fiction. That is also why
+ * the standalone case below reaches for `biome check` rather than `tsc`: Biome's checks are
+ * syntactic and need no resolvable imports, so it is the strongest gate available on emitted
+ * standalone source without inventing the MCP SDK.
+ *
+ * `bun run standalone-acceptance` installs the real dependencies and runs the package's own
+ * `tsc --noEmit` and `bun run lint`; the `zzwriteonly` fixture there exists for this defect
+ * specifically. `bun run acceptance` covers hand-rolled and rest-kit servers output by running the
+ * target's own checks. Neither is in the merge gate — see above for the two different reasons.
+ */
+
 afterAll(tmp.cleanup);
 
 /**

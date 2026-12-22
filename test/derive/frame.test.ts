@@ -4,7 +4,7 @@ import { createClaimSet } from "../../src/derive/claims.ts";
 import { deriveSpec } from "../../src/derive/index.ts";
 import { frameFailureKind, recognizeFrame } from "../../src/derive/server/index.ts";
 import { initFormatter } from "../../src/format.ts";
-import { emitted, rewrite } from "./frame/emitted-server.ts";
+import { emitted, rewrite } from "../support/standalone-server.ts";
 import { FRAME, REFUSED_FRAMES } from "./frame/frame-sources.ts";
 
 beforeAll(async () => {

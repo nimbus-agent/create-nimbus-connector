@@ -17,22 +17,7 @@
 
 import { describe, expect, it } from "bun:test";
 import { checkWiring, optionalReport } from "../../scripts/_lib/wiring-checks.ts";
-
-/** A miniature of the real `sync/types.ts`: the two interfaces, one optional member each. */
-const REAL_TYPES = [
-  "export interface SyncResult {",
-  "  cursor: string | null;",
-  "  itemsUpserted: number;",
-  "  itemsDeleted: number;",
-  "  bytesTransferred?: number;",
-  "}",
-  "export interface Syncable {",
-  "  readonly serviceId: string;",
-  "  readonly defaultIntervalMs: number;",
-  "  sync(ctx: SyncContext, cursor: string | null): Promise<SyncResult>;",
-  "  fetchOne?(ctx: SyncContext, url: string): Promise<FetchOneResult>;",
-  "}",
-].join("\n");
+import { SYNC_TYPES } from "../support/sync-types.ts";
 
 /** A conforming skeleton, with the docstring the real emitter writes above it. */
 const GOOD_SYNC = [
@@ -59,7 +44,7 @@ const GOOD_STANDIN = [
 ].join("\n");
 
 const inputs = (over: Partial<Parameters<typeof checkWiring>[0]> = {}) => ({
-  realTypes: REAL_TYPES,
+  realTypes: SYNC_TYPES,
   emittedSync: GOOD_SYNC,
   standin: GOOD_STANDIN,
   typesPath: "/nimbus/packages/gateway/src/sync/types.ts",
@@ -136,7 +121,7 @@ describe("optionalReport", () => {
   });
 
   it("is empty when the real interfaces declare nothing optional", () => {
-    const allRequired = REAL_TYPES.replace("bytesTransferred?:", "bytesTransferred:").replace(
+    const allRequired = SYNC_TYPES.replace("bytesTransferred?:", "bytesTransferred:").replace(
       "fetchOne?(",
       "fetchOne(",
     );

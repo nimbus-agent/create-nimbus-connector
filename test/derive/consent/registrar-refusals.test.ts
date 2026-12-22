@@ -3,7 +3,8 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import { initParser } from "../../../src/derive/ast.ts";
 import { initFormatter } from "../../../src/format.ts";
-import { blockersAfter, fixture, readOnlyKitWrite } from "./consent-derivation.ts";
+import { fixture } from "../../support/derivation.ts";
+import { blockersAfter, readOnlyKitWrite } from "./consent-derivation.ts";
 
 beforeAll(async () => {
   await initFormatter();

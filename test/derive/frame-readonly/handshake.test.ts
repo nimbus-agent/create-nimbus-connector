@@ -11,7 +11,8 @@ import { generate } from "../../../src/emit/index.ts";
 import { formatAll, initFormatter } from "../../../src/format.ts";
 import { parseSpec } from "../../../src/spec.ts";
 import { displayPath } from "../../../src/types.ts";
-import { emitted, expectRejected, READ_ONLY, rewrite } from "./emitted-read-only.ts";
+import { emitted, rewrite } from "../../support/standalone-server.ts";
+import { expectRejected, READ_ONLY } from "./read-only-module.ts";
 
 beforeAll(async () => {
   await initFormatter();

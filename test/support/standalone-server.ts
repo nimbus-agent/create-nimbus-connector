@@ -1,12 +1,11 @@
-/** Emits a connector and rewrites its server source for the frame tests. */
-
+/** A fixture's standalone server and manifest, and single-anchor surgery on them, for the frame tests. */
 import { expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { generate } from "../../../src/emit/index.ts";
-import { formatAll } from "../../../src/format.ts";
-import { parseSpec } from "../../../src/spec.ts";
-import { displayPath } from "../../../src/types.ts";
+import { generate } from "../../src/emit/index.ts";
+import { formatAll } from "../../src/format.ts";
+import { parseSpec } from "../../src/spec.ts";
+import { displayPath } from "../../src/types.ts";
 
 /**
  * One replacement, proving it fired EXACTLY once.
@@ -33,7 +32,7 @@ export function rewrite(source: string, from: string, to: string): string {
  * field, which a hand-written module would not.
  */
 export function emitted(name: string): { server: string; manifest: string } {
-  const specPath = join(import.meta.dir, "..", "..", "..", "fixtures", `${name}.spec.json`);
+  const specPath = join(import.meta.dir, "..", "..", "fixtures", `${name}.spec.json`);
   const files = formatAll(
     generate(parseSpec(JSON.parse(readFileSync(specPath, "utf8"))), { target: "standalone" }),
   );
