@@ -49,6 +49,16 @@ export function needsReadRegistrar(spec: ConnectorSpec): boolean {
 }
 
 /**
+ * The variable that lists what the write tools may change when the connector runs without the
+ * gateway, or undefined when it has no write tool. The name is the connector id upper-cased with
+ * hyphens turned to underscores — the spelling `toolNamesConst` uses.
+ */
+export function writeScopeEnv(spec: ConnectorSpec): string | undefined {
+  if (spec.writeScope === undefined || consentWriteTools(spec).length === 0) return undefined;
+  return `NIMBUS_MCP_${spec.name.toUpperCase().replaceAll("-", "_")}_WRITE_SCOPE`;
+}
+
+/**
  * The `const registerWriteTool = createWriteToolRegistrar(...)` statement, or undefined when the
  * connector has no write tool. Emitted inside `register<Title>Tools`, after `reg`.
  *
@@ -57,14 +67,12 @@ export function needsReadRegistrar(spec: ConnectorSpec): boolean {
  * goes in uncast and a server that is not a `ConsentServer` fails the generated package's own
  * typecheck. On read-only-kit the server arrives as the shared runner's second callback
  * argument, typed `unknown`, so it is cast there — the form the corpus's read-only-kit write
- * connectors use. The env name is the connector id upper-cased with hyphens turned to
- * underscores — the spelling `toolNamesConst` uses.
+ * connectors use.
  */
 export function renderWriteRegistrar(spec: ConnectorSpec): string | undefined {
-  if (spec.writeScope === undefined || consentWriteTools(spec).length === 0) return undefined;
-  const id = spec.name.toUpperCase().replaceAll("-", "_");
+  const scopeEnv = writeScopeEnv(spec);
+  if (spec.writeScope === undefined || scopeEnv === undefined) return undefined;
   const server = spec.style === "read-only-kit" ? "server as ConsentServer" : "server";
-  const scopeEnv = `NIMBUS_MCP_${id}_WRITE_SCOPE`;
   return [
     `const registerWriteTool = createWriteToolRegistrar(${server}, {`,
     `  connector: ${JSON.stringify(spec.name)},`,

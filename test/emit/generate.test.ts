@@ -1,6 +1,8 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { initParser, parseModule } from "../../src/derive/ast.ts";
+import { type Bootstrap, recognizeBootstrap } from "../../src/derive/server/bootstrap.ts";
 import { generate } from "../../src/emit/index.ts";
 import { formatAll, initFormatter } from "../../src/format.ts";
 import { parseSpec } from "../../src/spec.ts";
@@ -26,6 +28,10 @@ const spec = parseSpec({
       path: "/v2/applications.json",
     },
   ],
+});
+
+beforeAll(async () => {
+  await initParser();
 });
 
 describe("generate", () => {
@@ -80,10 +86,12 @@ describe("generate", () => {
     expect(tools.indexOf("const registerNewrelicTool = makeRestToolRegistrar({")).toBeGreaterThan(
       fnAt,
     );
-    const server = generate(restSpec).find((f) => displayPath(f.path) === "src/server.ts")!.content;
-    expect(server).toContain(
-      'const { server, start } = createConnectorServer({ name: "nimbus-newrelic" });',
-    );
+    expect(bootstrapOf(restSpec)).toEqual({
+      name: "newrelic",
+      register: "registerNewrelicTools",
+      entry: "connector-server",
+      passesServer: false,
+    });
   });
 
   it("propagates validation failures", () => {
@@ -320,6 +328,14 @@ function file(spec: ReturnType<typeof parseSpec>, path: string): string {
   return found.content;
 }
 
+/**
+ * The emitted `src/server.ts` as the bootstrap `--from-connector` accepts, which pins every
+ * statement and argument of the parsed module, or undefined when it is anything else.
+ */
+function bootstrapOf(spec: ReturnType<typeof parseSpec>): Bootstrap | undefined {
+  return recognizeBootstrap(parseModule(file(spec, "src/server.ts")));
+}
+
 describe("servers target (the nimbus-mcp-servers layout)", () => {
   const newrelicSpec = fixture("newrelic");
 
@@ -329,20 +345,15 @@ describe("servers target (the nimbus-mcp-servers layout)", () => {
     expect(paths).toContain("src/tools.ts");
   });
 
-  it("bootstrap is three statements per style", () => {
-    for (const s of [newrelicSpec, fixture("discord")]) {
-      const id = s.name;
-      const title = s.title.replaceAll(/[^A-Za-z0-9]/g, "");
-      const src = file(s, "src/server.ts");
-      expect(src).toContain(`createConnectorServer({ name: "nimbus-${id}" })`);
-      expect(src).toContain(`register${title}Tools(server)`);
-      expect(src).toContain("await start()");
-      expect(src).not.toContain("reg(");
+  it("bootstrap is the imports, the server, the register call and the start, per style", () => {
+    for (const s of [newrelicSpec, fixture("discord"), fixture("mercury")]) {
+      expect(bootstrapOf(s)).toEqual({
+        name: s.name,
+        register: `register${s.title.replaceAll(/[^A-Za-z0-9]/g, "")}Tools`,
+        entry: s.name === "mercury" ? "read-only" : "connector-server",
+        passesServer: false,
+      });
     }
-    const readOnly = fixture("mercury");
-    expect(file(readOnly, "src/server.ts")).toContain(
-      'runReadOnlyMcpConnector("nimbus-mercury", (reg) => registerMercuryTools(reg))',
-    );
   });
 
   it("tools.ts exports the names and the register function", () => {

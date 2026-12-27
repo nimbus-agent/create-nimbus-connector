@@ -3,6 +3,7 @@ import { DEFAULT_STANDALONE_LICENSE, defaultLicenseFor } from "../license.ts";
 import type { ConnectorSpec } from "../spec.ts";
 import type { GeneratedFile } from "../types.ts";
 import type { GenerateTarget } from "./index.ts";
+import { writeScopeEnv } from "./server/consent.ts";
 
 /**
  * `license` affects the standalone README only. The servers-target README says "AGPL-3.0", as every
@@ -38,24 +39,39 @@ function readOnlyKitCaveat(spec: ConnectorSpec): string {
     : "";
 }
 
-/** Variables as a block to paste, or "" when there are none. */
-function exportBlock(vars: readonly string[], lead: string): string {
-  if (vars.length === 0) return "";
-  const lines = vars.map((v) => `export ${v}=...`).join("\n");
-  return `${lead}\n\n\`\`\`bash\n${lines}\n\`\`\`\n\n`;
+/** Shell lines as a block to paste, or "" when there are none. */
+function exportBlock(lines: readonly string[], lead: string): string {
+  if (lines.length === 0) return "";
+  return `${lead}\n\n\`\`\`bash\n${lines.join("\n")}\n\`\`\`\n\n`;
 }
+
+const exportLine = (name: string): string => `export ${name}=...`;
 
 /**
  * nimbus-mcp-servers' own tests refuse a connector whose README does not name a variable its code
  * reads: outside the gateway, the README is the only place to learn it before the first error. The
  * names are sorted, because `--from-connector` recovers the variables but not the order of a spec.
+ * The write scope comes last, with what it means: without it every write is refused there.
  */
 function serversReadme(spec: ConnectorSpec, t: string): string {
+  const scope = writeScopeEnv(spec);
+  const targets = (spec.writeScope?.kinds ?? []).map((kind) => `${kind}:...`).join(",");
   const variables = exportBlock(
-    spec.env.flatMap((e) => e.vars).sort(byCodeUnit),
-    "The gateway passes the credentials to the connector. To run it without the gateway, set the " +
-      "variables it reads:",
+    [
+      ...spec.env
+        .flatMap((e) => e.vars)
+        .sort(byCodeUnit)
+        .map(exportLine),
+      ...(scope === undefined ? [] : [`export ${scope}=${targets}`]),
+    ],
+    (spec.env.length === 0 ? "" : "The gateway passes the credentials to the connector. ") +
+      "To run it without the gateway, set the variables it reads:",
   );
+  const scopeNote =
+    scope === undefined
+      ? ""
+      : `\`${scope}\` lists what the write tools may change, separated by commas. Without it they ` +
+        "refuse every write.\n\n";
   return `# ${t} Connector
 
 ## What this is
@@ -73,7 +89,7 @@ nimbus connector auth ${spec.name}
 nimbus ask "Summarize my recent activity in ${t}"
 \`\`\`
 
-${variables}## See also
+${variables}${scopeNote}## See also
 
 - [${t} Connector Documentation](https://nimbus-agent.dev/user-guide/connectors/)
 - [Nimbus Architecture Overview](https://nimbus-agent.dev/architecture-overview/)
@@ -96,7 +112,7 @@ function standaloneReadme(spec: ConnectorSpec, t: string, license: string): stri
   // A hand-rolled spec with `env: []` and literal inlineHeaders is valid and reads nothing
   // from the environment.
   const credentials = exportBlock(
-    spec.env.flatMap((e) => e.vars),
+    spec.env.flatMap((e) => e.vars).map(exportLine),
     "Set the credentials this connector reads from the environment:",
   );
   return `# ${t} Connector

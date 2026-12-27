@@ -32,7 +32,8 @@ repository's `bun run check`**. Regenerating one changes these files:
 - `src/server.ts` (`hand-rolled` and `rest-kit`): `createConnectorServer` takes only the server's
   name since 0.37.2, and every connector reports the package's version. The call no longer passes
   `version: "0.1.0"`. `--from-connector` reads the new form and refuses the old one.
-- `README.md` (every style): it names the variables the connector reads.
+- `README.md` (every style): it names the variables the connector reads and, for a connector with
+  write tools, the write scope they need outside the gateway.
 
 *Nothing pending.*
 

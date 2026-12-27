@@ -15,6 +15,14 @@ nimbus connector auth zzcliwrite
 nimbus ask "Summarize my recent activity in Zzcliwrite"
 ```
 
+To run it without the gateway, set the variables it reads:
+
+```bash
+export NIMBUS_MCP_ZZCLIWRITE_WRITE_SCOPE=project:...
+```
+
+`NIMBUS_MCP_ZZCLIWRITE_WRITE_SCOPE` lists what the write tools may change, separated by commas. Without it they refuse every write.
+
 ## See also
 
 - [Zzcliwrite Connector Documentation](https://nimbus-agent.dev/user-guide/connectors/)

@@ -20,7 +20,10 @@ The gateway passes the credentials to the connector. To run it without the gatew
 ```bash
 export ZZWRITE_CLIENT_ID=...
 export ZZWRITE_CLIENT_SECRET=...
+export NIMBUS_MCP_ZZWRITE_WRITE_SCOPE=item:...
 ```
+
+`NIMBUS_MCP_ZZWRITE_WRITE_SCOPE` lists what the write tools may change, separated by commas. Without it they refuse every write.
 
 ## See also
 
