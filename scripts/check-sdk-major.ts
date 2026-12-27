@@ -26,18 +26,19 @@ export async function main(
   const range = STANDALONE_DEPENDENCIES["@nimbus-dev/sdk"];
   const declared = majorOf(range);
   const latest = typeof version === "string" ? majorOf(version) : undefined;
+  // Only the parsed number is printed, never the text npm answered with.
   if (declared === undefined || latest === undefined) {
-    log(`cannot compare the declared range ${range} with the published ${String(version)}`);
+    log(`npm's answer holds no version to compare with the declared range ${range}`);
     return 1;
   }
   if (latest > declared) {
     log(
-      `@nimbus-dev/sdk ${String(version)} is published, but a standalone package declares ` +
-        `${range}. Move STANDALONE_DEPENDENCIES in src/emit/package-json.ts to the new major.`,
+      `@nimbus-dev/sdk ${latest} is published, but a standalone package declares ${range}. ` +
+        "Move STANDALONE_DEPENDENCIES in src/emit/package-json.ts to the new major.",
     );
     return 1;
   }
-  log(`@nimbus-dev/sdk ${range} covers the newest major (${String(version)})`);
+  log(`@nimbus-dev/sdk ${range} covers the newest major (${latest})`);
   return 0;
 }
 

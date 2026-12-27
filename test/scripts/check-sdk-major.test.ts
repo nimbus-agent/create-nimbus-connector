@@ -34,7 +34,7 @@ describe("check-sdk-major", () => {
   it("fails when a newer major is published, naming both", async () => {
     const got = await run({ version: `${major + 1}.0.0` });
     expect(got.code).toBe(1);
-    expect(got.output).toContain(`${major + 1}.0.0`);
+    expect(got.output).toContain(`@nimbus-dev/sdk ${major + 1} is published`);
     expect(got.output).toContain(STANDALONE_DEPENDENCIES["@nimbus-dev/sdk"]);
   });
 
@@ -46,8 +46,10 @@ describe("check-sdk-major", () => {
   });
 
   it("fails when the answer carries no readable version", async () => {
-    for (const body of [null, {}, { version: 4 }, { version: "latest" }]) {
-      expect((await run(body)).code).toBe(1);
+    for (const body of [null, {}, { version: 4 }, { version: "latest\n::error::x" }]) {
+      const got = await run(body);
+      expect(got.code).toBe(1);
+      expect(got.output).not.toContain("::error::");
     }
   });
 });
