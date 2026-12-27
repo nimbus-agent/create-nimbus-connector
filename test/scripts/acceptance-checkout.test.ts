@@ -3,12 +3,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  byCodeUnit,
   existingConnectors,
   readFixtures,
   readOrUndefined,
   snapshot,
 } from "../../scripts/_lib/acceptance-checkout.ts";
+import { byCodeUnit } from "../../src/by-code-unit.ts";
 
 const BINARY = Buffer.from([0xff, 0xfe, 0x00, 0x80]);
 let dir: string;
@@ -55,18 +55,6 @@ describe("readOrUndefined", () => {
   it("returns the text, or undefined for a file that is not there", () => {
     expect(readOrUndefined(join(dir, "connectors", "README.md"))).toBe("not a connector\n");
     expect(readOrUndefined(join(dir, "missing"))).toBeUndefined();
-  });
-});
-
-describe("byCodeUnit", () => {
-  it("orders by UTF-16 code unit, not by locale", () => {
-    expect(["zz_a", "a", "Z", "zz-a", "a"].sort(byCodeUnit)).toEqual([
-      "Z",
-      "a",
-      "a",
-      "zz-a",
-      "zz_a",
-    ]);
   });
 });
 

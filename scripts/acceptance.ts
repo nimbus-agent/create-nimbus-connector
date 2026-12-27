@@ -42,13 +42,13 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { byCodeUnit } from "../src/by-code-unit.ts";
 import { registerToolsFn, toolNamesConst } from "../src/emit/server/bootstrap.ts";
 import { initFormatter } from "../src/format.ts";
 import { biomeFormatTs, parseNextSteps, planNextSteps } from "../src/next-steps.ts";
 import { findServersRoot, samePath } from "../src/servers-root.ts";
 import type { ConnectorSpec } from "../src/spec.ts";
 import {
-  byCodeUnit,
   existingConnectors,
   type Fixture,
   readFixtures,

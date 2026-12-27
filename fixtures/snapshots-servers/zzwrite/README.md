@@ -15,6 +15,13 @@ nimbus connector auth zzwrite
 nimbus ask "Summarize my recent activity in Zzwrite"
 ```
 
+The gateway passes the credentials to the connector. To run it without the gateway, set the variables it reads:
+
+```bash
+export ZZWRITE_CLIENT_ID=...
+export ZZWRITE_CLIENT_SECRET=...
+```
+
 ## See also
 
 - [Zzwrite Connector Documentation](https://nimbus-agent.dev/user-guide/connectors/)

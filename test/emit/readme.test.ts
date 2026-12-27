@@ -36,6 +36,35 @@ describe("emitReadme", () => {
     expect(md.startsWith("# Newrelic Connector\n")).toBe(true);
     expect(md).toContain("nimbus connector auth newrelic");
   });
+
+  it("names every variable the connector reads, in both targets", () => {
+    for (const target of ["servers", "standalone"] as const) {
+      expect(emitReadme(spec, target).content).toContain(
+        "```bash\nexport NEW_RELIC_API_KEY=...\n```",
+      );
+    }
+  });
+
+  it("shows no empty block for a connector that reads no variable", () => {
+    const none = parseSpec({
+      name: "opendata",
+      displayName: "Open Data",
+      description: "d.",
+      serviceLabel: "Open Data",
+      style: "hand-rolled",
+      fetchHelper: {
+        local: "odGet",
+        base: "https://api.example.com",
+        inlineHeaders: { Accept: "application/json" },
+      },
+    });
+    for (const target of ["servers", "standalone"] as const) {
+      const md = emitReadme(none, target).content;
+      expect(md).not.toContain("export ");
+      expect(md).not.toContain("variables it reads");
+      expect(md).not.toContain("Set the credentials");
+    }
+  });
 });
 
 describe("read-only-kit caveat", () => {

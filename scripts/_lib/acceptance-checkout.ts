@@ -7,6 +7,7 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { byCodeUnit } from "../../src/by-code-unit.ts";
 import { type ConnectorSpec, parseSpec } from "../../src/spec.ts";
 
 export type Fixture = { raw: Record<string, unknown>; spec: ConnectorSpec };
@@ -46,18 +47,6 @@ export function snapshot(
     }
   }
   return out;
-}
-
-/**
- * UTF-16 code-unit order, the order a bare `.sort()` gives, spelled out. `localeCompare` would
- * reorder names that differ by case or punctuation (`zz-a` against `zz_a`, `Z` against `a`), and
- * both lists this sorts are order-sensitive: the fixture order is the generation order, which
- * decides which fixture gets the `<id>-gen` fallback and the order the printed count edits build
- * on each other, and the edited-file list is printed in a PASS line.
- */
-export function byCodeUnit(a: string, b: string): number {
-  if (a < b) return -1;
-  return a > b ? 1 : 0;
 }
 
 /** Every fixture spec, raw (to be written back with only name/title changed) and parsed. */

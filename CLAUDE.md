@@ -247,6 +247,7 @@ src/validate.ts    identifier collision rules, RESERVED_IDENTIFIERS
 src/validate/      what src/validate.ts re-exports, the reserved list among it
 src/types.ts       GeneratedFile — the { path: segments[], content } every emitter returns —
                    and displayPath, the one place those segments become a "/" string
+src/by-code-unit.ts  the one sort order: UTF-16 code unit, the same on every machine
 src/license.ts     SERVERS_LICENSE / DEFAULT_STANDALONE_LICENSE and validateLicense, the
                    --license SPDX-expression check (a syntax check, never a registry lookup)
 src/emit/          one module per emitted file; emit/server/ splits by concern

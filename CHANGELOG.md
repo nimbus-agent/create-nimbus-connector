@@ -17,13 +17,15 @@ section carries no `###` sub-heading and no bulleted entry. The gate runs before
 `npm publish`, because npm cannot unpublish after 72 hours; the recovery path when it fires
 is written next to the step.
 
-### The servers target's `src/server.ts` passes no version
+### The servers target passes nimbus-mcp-servers' own checks again
 
-`createConnectorServer` in nimbus-mcp-servers takes only the server's name since that repository's
-0.37.2, and every connector reports the package's version. A generated `src/server.ts` still passed
-`version: "0.1.0"`, so **a connector generated for the servers target did not typecheck there**.
-Regenerating a `hand-rolled` or `rest-kit` connector changes that one line. `--from-connector` reads
-the new form and refuses the old one.
+Two things changed there, and **a connector generated for the servers target failed that
+repository's `bun run check`**. Regenerating one changes these files:
+
+- `src/server.ts` (`hand-rolled` and `rest-kit`): `createConnectorServer` takes only the server's
+  name since 0.37.2, and every connector reports the package's version. The call no longer passes
+  `version: "0.1.0"`. `--from-connector` reads the new form and refuses the old one.
+- `README.md` (every style): it names the variables the connector reads.
 
 *Nothing pending.*
 

@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { byCodeUnit } from "../by-code-unit.ts";
 import type { GenerateTarget } from "../emit/index.ts";
 import { parseSpec } from "../spec.ts";
 
@@ -35,11 +36,6 @@ export type SnapshotDiff = {
   readonly missing: string[];
   readonly unexpected: string[];
   readonly changed: string[];
-};
-
-const byCodeUnit = (a: string, b: string): number => {
-  if (a < b) return -1;
-  return a > b ? 1 : 0;
 };
 
 /**
