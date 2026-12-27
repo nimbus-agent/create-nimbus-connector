@@ -27,6 +27,11 @@ describe("check-sdk-major", () => {
     expect((await run({ version: `${major}.9.2` })).code).toBe(0);
   });
 
+  it("reads a version with a prerelease and a build part", async () => {
+    expect((await run({ version: `${major}.1.0-rc.1+build.5` })).code).toBe(0);
+    expect((await run({ version: `${major + 1}.0.0-rc.1` })).code).toBe(1);
+  });
+
   it("passes when the newest published major is older than the range", async () => {
     expect((await run({ version: `${major - 1}.0.0` })).code).toBe(0);
   });
@@ -46,7 +51,14 @@ describe("check-sdk-major", () => {
   });
 
   it("fails when the answer carries no readable version", async () => {
-    for (const body of [null, {}, { version: 4 }, { version: "latest\n::error::x" }]) {
+    const unreadable = [
+      4,
+      "latest\n::error::x",
+      `${major}.0.0garbage`,
+      `${major}.0`,
+      `^${major}.0.0`,
+    ];
+    for (const body of [null, {}, ...unreadable.map((version) => ({ version }))]) {
       const got = await run(body);
       expect(got.code).toBe(1);
       expect(got.output).not.toContain("::error::");

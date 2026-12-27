@@ -7,8 +7,11 @@ import { STANDALONE_DEPENDENCIES } from "../src/emit/package-json.ts";
 
 const LATEST_URL = "https://registry.npmjs.org/@nimbus-dev/sdk/latest";
 
+/** A whole version, with or without a prerelease and build part. A prefix that looks like one is not enough. */
+const VERSION = /^(\d+)\.\d+\.\d+(?:-[\dA-Za-z.-]+)?(?:\+[\dA-Za-z.-]+)?$/;
+
 const majorOf = (version: string): number | undefined => {
-  const digits = /^\^?(\d+)\.\d+\.\d+/.exec(version)?.[1];
+  const digits = VERSION.exec(version)?.[1];
   return digits === undefined ? undefined : Number(digits);
 };
 
@@ -24,7 +27,7 @@ export async function main(
   const body: unknown = await response.json();
   const version = (body as { version?: unknown } | null)?.version;
   const range = STANDALONE_DEPENDENCIES["@nimbus-dev/sdk"];
-  const declared = majorOf(range);
+  const declared = majorOf(range.replace(/^\^/, ""));
   const latest = typeof version === "string" ? majorOf(version) : undefined;
   // Only the parsed number is printed, never the text npm answered with.
   if (declared === undefined || latest === undefined) {
