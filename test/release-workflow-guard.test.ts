@@ -33,7 +33,7 @@
  * checked in only two of the four files that state it.
  *
  * `Bun.YAML.parse` rather than a `yaml` dependency: this project is Bun-only and Bun has
- * shipped a YAML parser since 1.2.21 (present on the pinned 1.3.14). Adding an npm
+ * shipped a YAML parser since 1.2.21 (present on the pinned 1.4.5). Adding an npm
  * package to read a file would be a strange way to guard a Bun-only project.
  */
 

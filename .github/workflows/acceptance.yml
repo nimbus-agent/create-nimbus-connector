@@ -63,7 +63,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.3.14
+          bun-version: 1.4.5
 
       - run: bun install --frozen-lockfile --ignore-scripts
 
@@ -80,3 +80,8 @@ jobs:
       # inferring it from emitted text.
       - name: Runtime acceptance (published SDK)
         run: bun run runtime:acceptance --registry
+
+      # Scheduled only: a new SDK major must not turn an unrelated pull request red.
+      - name: The standalone SDK range follows the newest major
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        run: bun scripts/check-sdk-major.ts

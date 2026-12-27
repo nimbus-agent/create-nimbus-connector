@@ -1,0 +1,44 @@
+/**
+ * `bun scripts/check-sdk-major.ts` — fail when npm holds a newer `@nimbus-dev/sdk` major than a
+ * standalone package declares. A caret range never crosses a major, so nothing else would notice.
+ */
+
+import { STANDALONE_DEPENDENCIES } from "../src/emit/package-json.ts";
+
+const LATEST_URL = "https://registry.npmjs.org/@nimbus-dev/sdk/latest";
+
+const majorOf = (version: string): number | undefined => {
+  const digits = /^\^?(\d+)\.\d+\.\d+/.exec(version)?.[1];
+  return digits === undefined ? undefined : Number(digits);
+};
+
+export async function main(
+  get: (url: string) => Promise<Response> = fetch,
+  log: (line: string) => void = console.log,
+): Promise<0 | 1> {
+  const response = await get(LATEST_URL);
+  if (!response.ok) {
+    log(`${LATEST_URL} answered ${response.status}`);
+    return 1;
+  }
+  const body: unknown = await response.json();
+  const version = (body as { version?: unknown } | null)?.version;
+  const range = STANDALONE_DEPENDENCIES["@nimbus-dev/sdk"];
+  const declared = majorOf(range);
+  const latest = typeof version === "string" ? majorOf(version) : undefined;
+  if (declared === undefined || latest === undefined) {
+    log(`cannot compare the declared range ${range} with the published ${String(version)}`);
+    return 1;
+  }
+  if (latest > declared) {
+    log(
+      `@nimbus-dev/sdk ${String(version)} is published, but a standalone package declares ` +
+        `${range}. Move STANDALONE_DEPENDENCIES in src/emit/package-json.ts to the new major.`,
+    );
+    return 1;
+  }
+  log(`@nimbus-dev/sdk ${range} covers the newest major (${String(version)})`);
+  return 0;
+}
+
+if (import.meta.main) process.exitCode = await main();

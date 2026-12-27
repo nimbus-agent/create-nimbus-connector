@@ -15,7 +15,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-type Step = { name?: string; run?: string };
+type Step = { name?: string; run?: string; if?: string };
 type Workflow = {
   on: Record<string, unknown>;
   jobs: Record<string, { steps: Step[] }>;
@@ -48,6 +48,16 @@ describe("acceptance workflow", () => {
     for (const r of harnesses) {
       expect(r).toContain("--registry");
     }
+  });
+
+  it("compares the standalone SDK range with the newest major, on the schedule only", () => {
+    const steps = Object.values(workflow.jobs)
+      .flatMap((j) => j.steps)
+      .filter((s) => s.run === "bun scripts/check-sdk-major.ts");
+    expect(steps).toHaveLength(1);
+    // A new SDK major must not turn an unrelated pull request red, and an earlier red harness
+    // must not hide it.
+    expect(steps[0]?.if).toBe("${{ !cancelled() && github.event_name == 'schedule' }}");
   });
 
   it("invokes scripts that exist", () => {

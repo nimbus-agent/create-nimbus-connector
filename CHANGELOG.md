@@ -17,6 +17,13 @@ section carries no `###` sub-heading and no bulleted entry. The gate runs before
 `npm publish`, because npm cannot unpublish after 72 hours; the recovery path when it fires
 is written next to the step.
 
+### Standalone packages depend on `@nimbus-dev/sdk` `^4.0.0`
+
+A `--standalone` package's `package.json` now declares `"@nimbus-dev/sdk": "^4.0.0"` where it
+declared `^3.0.0`, so **regenerating a standalone package changes its `package.json`**. The servers
+target is unchanged. SDK 4.0.0's breaking change is in its agents module, which no generated file
+imports.
+
 *Nothing pending.*
 
 ## [0.20.2](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.20.1...create-nimbus-connector-v0.20.2) (2026-12-22)

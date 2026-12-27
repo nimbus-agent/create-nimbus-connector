@@ -222,7 +222,7 @@ describe("formatterUnavailableReasonFor", () => {
 
 describe("formatAll before init", () => {
   // Run in a subprocess with a pristine module registry. A query-string import
-  // (`../src/format.ts?x=1`) does currently give a fresh module in Bun 1.3.14 — verified —
+  // (`../src/format.ts?x=1`) does currently give a fresh module in Bun 1.4.5 — verified —
   // but that is loader behaviour, not a documented contract, and this test exists precisely
   // to pin a guarantee. A subprocess also tests what a real caller hits: a program that
   // forgot to init. No test-only reset export is added to production code.

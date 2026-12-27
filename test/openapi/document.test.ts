@@ -45,7 +45,7 @@ describe("loadDocument", () => {
   });
 
   // Bun.YAML.parse returns an ARRAY for a multi-document stream — verified against the pinned
-  // 1.3.14. Taking the first document silently would read half of a two-API file and report
+  // 1.4.5. Taking the first document silently would read half of a two-API file and report
   // success.
   it("refuses a multi-document YAML stream by name rather than taking the first document", () => {
     const stream = `${YAML_DOC}---\nopenapi: 3.0.3\ninfo:\n  title: Other\n  version: 1.0.0\n`;

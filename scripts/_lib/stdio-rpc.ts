@@ -22,8 +22,8 @@ export async function* readJsonLines(stream: ReadableStream<Uint8Array>): AsyncG
 
   // `preventCancel`, because both callers leave this loop early — each returns on the frame it
   // wanted — and a plain `for await` over a ReadableStream CANCELS the stream on any early exit
-  // (observed 2026-10-04, Bun 1.3.14), tearing the server's stdout down under the caller. With it,
-  // leaving early only releases the lock. test/scripts/stdio-rpc.test.ts pins the difference.
+  // (Bun 1.4.5), tearing the server's stdout down under the caller. With it, leaving early only
+  // releases the lock. test/scripts/stdio-rpc.test.ts pins the difference.
   for await (const chunk of stream.values({ preventCancel: true })) {
     buffered += decoder.decode(chunk, { stream: true });
 

@@ -255,7 +255,7 @@ function assertSupportedVersion(root: Record<string, unknown>): void {
  * Text → a validated document, with `$ref`s already resolved.
  *
  * The array check is not defensive padding: a multi-document YAML stream (`---` separated)
- * parses to an ARRAY, verified against the pinned Bun 1.3.14. Taking `[0]` would read half of a
+ * parses to an ARRAY, verified against the pinned Bun 1.4.5. Taking `[0]` would read half of a
  * two-API file and report success.
  *
  * It is gated on `source`, because an array means two different things by route. A JSON array is

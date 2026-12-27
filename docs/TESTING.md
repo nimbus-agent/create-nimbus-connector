@@ -276,7 +276,8 @@ execute it with the per-file floor silently switched off. `acceptance.yml` runs
 `runtime:acceptance --registry`, but it is deliberately **not** part of the merge gate and not
 a required check: both install from npm, and a registry outage must not red-X a pull request
 that changed nothing related. It is also path-filtered to `src/`, `scripts/`, `fixtures/`,
-`package.json`, `bun.lock` and its own file, plus a daily schedule.
+`package.json`, `bun.lock` and its own file, plus a daily schedule. The scheduled run also
+fails when npm holds a newer `@nimbus-dev/sdk` major than a standalone package declares.
 
 **Two gates need a checkout of an AGPL-3.0-only repository and can never run in CI:**
 
