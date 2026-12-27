@@ -127,17 +127,18 @@ env accessors, per-tool names, and the ordered whole-spec pass.
 ### `src/emit/` — one module per emitted file
 
 `manifest.ts`, `package-json.ts`, `readme.ts`, `sandbox-test.ts`, `tsconfig.ts`,
-`biome-json.ts`, `search-filter.ts`, `wiring.ts`, and `server/` for the one file complex
+`biome-json.ts`, `search-filter.ts`, `wiring.ts`, `handshake.ts`, and `server/` for the one file complex
 enough to need splitting:
 
 ```text
-server/index.ts         imports, wiring, glue, assembly
+server/index.ts         facade over server-files/: imports, wiring, glue, assembly
+server/cli.ts           impl: "cli" tools
 server/bootstrap.ts     the servers target's src/server.ts and the register<Title>Tools wrapper
 server/consent.ts       the write-tool registrar and the write-safety declarations
 server/env.ts           credential accessors, the auth modes
 server/fetch-helper.ts  the read and write helpers: hand-written, or (servers target) the shared JSON client
 server/args.ts          zod argument schemas
-server/path-template.ts renderPath — the DSL's renderer (the parser is in src/spec.ts)
+server/path-template.ts renderPath — the DSL's renderer (the parser is in src/spec/)
 server/query.ts         conditional query-string parameters (query + omitWhen)
 server/body.ts          request bodies for write tools
 server/tools-hand.ts    hand-rolled + read-only-kit registrations
@@ -152,7 +153,8 @@ server/search.ts        impl: "search" registrations
 
 ### `src/derive/` — the inverse of `src/emit/`
 
-`deriveSpec(files)` turns a connector's `src/server.ts`, `nimbus.extension.json` and (when
+`deriveSpec(files)` turns a connector's `src/server.ts`, `src/tools.ts` (servers target),
+`nimbus.extension.json` and (when
 present) `src/search-filter.ts` back into a spec, or into named blockers. It is what
 `--from-connector` runs; it ships, because `package.json`'s `files` is
 `["src", "schema", "README.md"]`.
@@ -173,7 +175,7 @@ server/            mirrors src/emit/server/ — one recognizer per emitter modul
                    emitter counterpart (conditional-path.ts inverts part of
                    tools-hand.ts's guard ladder rather than mirroring a module of its
                    own; kit-imports.ts holds the shared-kit import names, which
-                   src/emit/server/index.ts picks, to the derived spec)
+                   src/emit/server/server-files/ picks, to the derived spec)
 ```
 
 Three properties hold it honest, and each exists because its absence produced a false pass:
@@ -335,7 +337,7 @@ bun run acceptance --servers-root /path/to/nimbus-mcp-servers
    lines;
 5. checks each generated connector's `<ID>_TOOL_NAMES` against what it registers, itself, because
    the target's `audit:tool-names` prints no list of what it checked and silently skips one-line
-   names lists (18 of 29 fixtures), so its PASS alone cannot show a generated connector was checked.
+   names lists, so its PASS alone cannot show a generated connector was checked.
 
 Every decision that needs no subprocess lives in `scripts/_lib/acceptance-plan.ts`, where the tests
 and the per-file coverage floor reach it.

@@ -1,7 +1,7 @@
 # create-nimbus-connector documentation
 
 A generator for Nimbus MCP connector packages. Describe a connector as a JSON spec; get a
-package byte-identical to a hand-written one.
+package in the shape of a hand-written one.
 
 ## Start here
 

@@ -11,7 +11,7 @@ description: >
 
 # The connector spec language
 
-`src/spec.ts` is the source of truth — a zod schema plus refinements. This is the map; read
+`src/spec/` is the source of truth — a zod schema plus refinements. This is the map; read
 the schema for exact messages. Fields the emitters cannot render are a **hard validation
 error, never a silent downgrade**.
 
@@ -30,6 +30,8 @@ error, never a silent downgrade**.
 | `contractVersions` | Optional. Contract versions the connector speaks (`["1"]`; each matches `^[1-9][0-9]*$`, no duplicates). **Standalone only** — the servers target refuses it. Declaring it emits `src/handshake.ts`, and the connector handshakes before MCP; a refusal exits 20 |
 | `minNimbusVersion` | Default `0.2.0` |
 | `env`, `fetchHelper`, `tools` | Below |
+| `writeScope` | `{ kinds }`, a non-empty list of lowercase words. Required with a write or delete tool, refused without one. [SPEC-RULES § Write safety](../../docs/SPEC-RULES.md#write-safety-writescope-mutates-recoverable-scopetarget-and-prestate) |
+| `cli` | The command that `impl: "cli"` tools run. **Servers target only.** Required with a `cli` tool, refused without one. [SPEC-RULES § CLI tools](../../docs/SPEC-RULES.md#cli-tools-impl-cli) |
 | `handlerStyle` | `concise` (expression-bodied) \| `block`. Per-connector convention, never mixed |
 | `argsSchemaStyle` | `inline` \| `expanded`. How `z.object({...})` is printed |
 
@@ -52,7 +54,7 @@ is part of the bytes being matched.
 {
   "name": "acme_widget_get",
   "description": "Fetch one widget.",
-  "impl": "rest",            // rest (default) | search | stub;  "get" is a deprecated alias for rest
+  "impl": "rest",            // rest (default) | search | stub | cli;  "get" is a deprecated alias for rest
   "method": "GET",           // GET (default) | POST | PUT | PATCH | DELETE
   "effect": "read",          // read (default) | write | delete
   "path": "/v1/widgets/${arg.id|enc}",
@@ -68,8 +70,8 @@ is part of the bytes being matched.
 - **`effect` is not derived from `method`**, deliberately: in the corpus a POST is often a
   query. It drives the manifest's `hitlRequired` (deduplicated non-`read` effects, `write`
   before `delete`). A GET with a non-`read` effect is a hard error.
-- **`body` defaults to every arg not referenced in the path.** An explicit mapping overrides
-  entirely. A DELETE whose only arg is in the path sends no body and no `Content-Type`.
+- **`body` defaults to every arg not in the path or `query`.** An explicit mapping overrides
+  entirely. A DELETE whose only arg is in the path sends no body.
 - **`impl: "stub"`** emits a typed handler that throws. The honest escape hatch — a tool the
   spec language cannot express is stubbed, never dropped or guessed.
 - **`pathWhen`** — an ordered array of `{ "absent": "<arg>", "path": "…" }` guards, each
@@ -128,7 +130,7 @@ and an argument that *can* be `undefined` with no guard sends `"?name=undefined"
 }
 ```
 
-- Emits a **seventh file**, `src/search-filter.ts`, one `export const` per search tool.
+- Emits an extra file, `src/search-filter.ts`, one `export const` per search tool.
 - A search tool is always a read: `method`, `body` and a non-`read` `effect` are all errors.
 - Two tools may not share a `filter.export`.
 - No args → the shared `searchToolInputSchema(maxLimit)`. With args → an inline merged
@@ -269,7 +271,7 @@ the same change.** Three waves have been missed already — the count
 
 | Fixture | Shows |
 | --- | --- |
-| `newrelic`, `sentry` | Minimal read connectors (6/6 byte-exact) |
+| `newrelic`, `sentry` | Minimal read connectors |
 | `mercury`, `zendesk` | `read-only-kit` + search; `zendesk` uses `tags: true` |
 | `bitrise` | A search tool with its own args, so an inlined schema |
 | `discord`, `google-meet` | `query` entries, guarded and unguarded |

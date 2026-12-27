@@ -41,9 +41,10 @@ disk from a spec you supply. Running it against a spec from an untrusted source 
 to running untrusted code generation — review a spec you did not write before generating from
 it, the same way you would review a `package.json` script.
 
-**Connector output overwrites in place.** `writeFiles` creates parent directories and writes;
-there is no existence check. Point `--out-dir` somewhere you intend to replace, and use
-`--dry-run` first. The two Gateway wiring files are the exception and refuse to overwrite
+**Connector output can overwrite in place.** `writeFiles` creates parent directories and
+writes. The default target refuses a non-empty connector directory without `--force`; a
+`--standalone` run has no existence check. Point `--out-dir` somewhere you intend to replace, and
+use `--dry-run` first. The two Gateway wiring files refuse to overwrite
 without `--force`.
 
 **Generated connectors read credentials from the environment only.** No credential is ever

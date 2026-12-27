@@ -65,7 +65,7 @@ was retired when the generator was re-targeted ([Stage H](#stage-h--re-target-ni
 
 Each stage has added a shape the previous one could not express: writes and HITL, OAuth
 client-credentials, the `read-only-kit` registration style, search tools. The corpus is the
-backlog, and the honest measure of coverage is how many of the 94 connectors could be
+backlog, and the honest measure of coverage is how many of the corpus's connectors could be
 regenerated from a spec — not how many features the spec language has.
 
 ### 3. Honest verification — no gate that passes while asserting nothing
@@ -155,7 +155,7 @@ discovered later.
 
 **Half-closed, stated accurately.** The stage's measurement half is done — the deriver is a
 complete inverse of the emitter, every fixture round-trips, and every blocked corpus connector
-has a named cause. The *raising* half is not: three bullets below are still `[ ]`, and the
+has a named cause. The *raising* half is not: several bullets below are still `[~]`, and the
 headline count did not move. See [The measured ceiling](#the-measured-ceiling) for the number,
 its denominator and which of those causes are permanent.
 
@@ -204,8 +204,8 @@ them on one row.
       which is hand-rolled and does not use `makeQueryFilter` at all.
 
       See [Known limitations](#known-limitations) for the separate question of byte-matching,
-      which only `dependencytrack` currently achieves.
-- [~] **Multi-file connectors.** *History (superseded 2026-12-03): this bullet describes the
+      which only `dependencytrack` achieved while the byte gates ran.
+- [x] **Multi-file connectors.** *History (superseded 2026-12-03): this bullet describes the
       single-file servers layout and the shim reader that went with it. The servers target now
       emits `src/server.ts` as a bootstrap plus `src/tools.ts`, the deriver reads that pair
       (`src/derive/server/bootstrap.ts`), and the shim reader (`second-file.ts`,
@@ -236,8 +236,8 @@ them on one row.
       its date and corpus tree, is [The measured ceiling](#the-measured-ceiling); the decision it
       informed is in [Considered and declined](#considered-and-declined).
 
-      **So the emitter split is not being built, and this bullet stays `[~]` rather than becoming
-      `[x]`.** The measuring half is done and the raising half is declined, which is not the same
+      **So the emitter split was not built at that time, and this bullet stayed `[~]` until Stage H
+      shipped it.** The measuring half was done and the raising half declined, which was not the same
       as finished — five of the eleven are the CLI-backed connectors this stage lists separately,
       and their blockers are real work whoever wants it.
 
@@ -843,7 +843,7 @@ cost of closing each is named; none is proposed.**
   target's `register<X>Tools` and the search filter's type alias are recovered from identifiers too.
   `scripts/_lib/reach.ts`, the third consumer this bullet named, had already been retired.
 - **The `derive → emit` layering, and the rule that keeps it safe.** `parsePathTemplate` now
-  lives in `src/spec.ts`, not `src/emit/server/path-template.ts`, so `src/derive/server/body.ts`
+  lives in `src/spec/path-template.ts`, not `src/emit/server/path-template.ts`, so `src/derive/server/body.ts`
   imports the spec language rather than the emitter. The rule that placement encodes:
   **`src/derive/` may share the spec language's parser; it may never import the emitter's
   renderer.** Sharing a parser removes the only failure direction nothing can see — a private
@@ -954,8 +954,8 @@ alone.
   cover its one path argument; the emitter does not guarantee that pairing.
 
   **No gate in the merge gate catches it.** `test/emit/emitted-typecheck.test.ts`'s own header
-  (`:63`) records that hand-rolled and rest-kit `src/server.ts` are compiled nowhere in
-  `bun test` at either target; the read-only-kit × servers cases that *are* compiled there do
+  (`:63`) records that hand-rolled and rest-kit `src/server.ts` are compiled nowhere in `bun test`
+  at either target, apart from the servers-target write tools; the read-only-kit × servers cases that *are* compiled there do
   not include this shape. The since-retired `diff:golden` was a byte comparison against real
   connectors, and no real connector writes it. Pre-existing and unrelated to the conditional-endpoint work, which
   neither introduced nor closed it. The cheap close is a read-only-kit × servers case in
@@ -990,12 +990,11 @@ alone.
   above) — so this costs no reach today; it is recorded because
   the emitter can write something the deriver will not read, which is the asymmetry every other
   entry here exists to make visible.
-- **Multi-file connectors.** The generator emits one source file; some connectors split their
-  tools into `src/tools.ts`. **Open Stage E work**, and the larger of the two: the
+- **Multi-file connectors.** The servers target now emits `src/server.ts` and `src/tools.ts`
+  (Stage H); `--standalone` emits one source file. For the earlier measurements, the
   [Stage E bullet](#stage-e--the-corpus-tail-) carries the count, why the since-retired `bun run reach` labelled these
   `frame:tools-in-second-file` rather than as import blockers, and which stage of the deriver
-  applies the label. Closing it is a spec-language gap *and* an emitter change, since the emitter
-  cannot today write the file a recognizer would be reading.
+  applies the label.
 - **CLI-backed connectors, beyond one command per tool.** `impl: "cli"` runs one command line per
   tool and returns its JSON; a handler that runs several commands, projects or reshapes the result,
   or searches a CLI's rows has no expression, and the standalone target refuses a `cli` spec. The
@@ -1058,7 +1057,7 @@ alone.
 - **Wiring and tail idiom.** The emitter always writes the one-line registrar form
   (`const reg = createZodToolRegistrar(createRegisterSimpleTool(mcp));`) and a named transport
   const. Real connectors write two other forms, and `recognizeFrame`
-  (`src/derive/server/index.ts`) now **reads** both: the **split registrar**, which hoists the
+  (`src/derive/server/server-frame/recognize.ts`) now **reads** both: the **split registrar**, which hoists the
   inner call to its own `const registerSimpleTool = …;` one line above, and the **inlined
   transport tail**, `await <mcpVar>.connect(new StdioServerTransport());` as the file's last
   statement with no transport const at all. Neither axis is rest-kit-only: the split registrar
@@ -1164,7 +1163,7 @@ per-shape matrix and the probes behind these.
   above), so there is nothing to transcribe a fixture from.
 - **`read-only-kit` + `client-credentials` is documented and has no fixture.** The
   [SPEC-RULES § OAuth](./SPEC-RULES.md#oauth-client-credentials) section documents the pairing; every
-  `read-only-kit` fixture uses `bearer`, `basic` or plain headers, and the one fixture declaring
+  `read-only-kit` fixture uses `bearer`, `basic`, plain headers or no credential, and the one fixture declaring
   `client-credentials` is `hand-rolled`. The single check on the combination is the standalone
   KIT-import ordering case in `test/emit/emitted-typecheck/standalone-lint.test.ts`, and that case is a
   `biome check`, not a compile.
@@ -1177,7 +1176,7 @@ per-shape matrix and the probes behind these.
   an exported const is read by definition and Biome has no type information.
   `standalone-acceptance` catches it, in `acceptance.yml`, which is outside the merge gate.
 - **The target's `audit:tool-names` silently skips one-line `<ID>_TOOL_NAMES` lists.** It prints no
-  list of what it checked and skips some shapes — 18 of the 29 fixtures — so its PASS alone cannot show
+  list of what it checked and skips some shapes, so its PASS alone cannot show
   that a generated connector was checked. `bun run acceptance` checks each generated connector's names
   constant against what it registers itself, which is why that check exists; it is a workaround in
   this repository for a gap in another one.
@@ -1269,7 +1268,7 @@ human edits**, and the `TODO:` markers are how it says so.
 - **Tool names are `operationId`s verbatim, and that collides with the Gateway wiring's one
   convention.** `mapOperation` (`src/openapi/operation/map-operation.ts`) sets `name: op.operationId`, while
   `emitWiring`'s `findListTool` (`src/emit/wiring.ts`) selects the tool whose name
-  `endsWith("_list")` and **throws** when none does — the same corpus convention `src/prompts.ts`
+  `endsWith("_list")` and **throws** when none does — the same corpus convention `src/questionnaire.ts`
   defaults a hand-authored tool name to, as `${name}_list`. So a document declaring
   `operationId: listWidgets` produces a spec `--gateway-wiring` **refuses outright**, not one that
   merely wires the wrong tool. Rename the tool before wiring it.
@@ -1369,7 +1368,7 @@ Recorded so they are not re-proposed. Each was measured before being rejected.
   MIT repo. (The 6 is a re-measurement: this said 2, which was the two files the shape was
   find/replaced from rather than the number carrying it. The licensing half of the reason does
   not depend on the count.)
-- **Splitting the emitter to write `src/tools.ts` and a shim `src/server.ts`.** Declined on a
+- **Splitting the emitter to write `src/tools.ts` and a shim `src/server.ts`.** (Since shipped, Stage H.) Declined on a
   measurement taken 2026-08-09 against tree `67c7390a`, and it is the clearest case in this file
   of a plausible feature killed by looking rather than by arguing.
 
@@ -1443,7 +1442,7 @@ Six alternatives, each measured while conditional query parameters were being de
   the fix is a `superRefine` naming the unrecognised entry shape, not a keyword on every entry.
 - **A deprecation warning on legacy `tags: true`.** Declined, and it would have been actively
   harmful. `tags: true` is not superseded — it is the *only* spelling that reaches the
-  `fieldsFromKeys` form, which is what `zendesk` byte-matches on today. Steering authors off it
+  `fieldsFromKeys` form, which is what `zendesk` uses. Steering authors off it
   would push them to the `fieldsOf` form and break byte matches.
 - **Numeric or boolean extraction primitives** (`nestedNumber`, `booleanField`). Declined on two
   grounds. `stringField` and `nestedString` do not coerce — both are

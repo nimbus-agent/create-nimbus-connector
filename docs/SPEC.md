@@ -40,7 +40,7 @@ They are not hand-copied here on purpose. A prose copy of the acceptance rules i
 source of truth for the spec language, and it goes stale in days — two fields grew a new
 content rule while the JSON Schema was being written. Read them where they are enforced:
 
-- [`src/spec.ts`](../src/spec.ts) — every `.refine`/`.superRefine` on `ArgSchema`, `ToolSchema`,
+- [`src/spec/`](../src/spec/) — every `.refine`/`.superRefine` on `ArgSchema`, `ToolSchema`,
   `EnvSchema`, `FetchHelperSchema` and `ConnectorSpecSchema`, each carrying its own message and
   the reasoning behind it.
 - [`src/validate.ts`](../src/validate.ts) — `RESERVED_IDENTIFIERS` and the identifier-collision

@@ -144,8 +144,8 @@ verifies afterwards that the source's `git status` did not move.
   false green. A fixture whose declared SDK floor is not yet published reports `SKIP`, and a
   skipped run deliberately does **not** print the sentence a fully-verified run prints.
 - **Generated `test/sandbox.test.ts` proves nothing.** It is wrapped in
-  `describe.skipIf(!process.env["NIMBUS_TEST_HARNESS"])`, and that variable is set nowhere in
-  Nimbus, so every such test in the monorepo is collected and skipped on every CI run. (The 79
+  `describe.skipIf(!process.env["NIMBUS_TEST_HARNESS"])`, and nimbus-mcp-servers sets that variable
+  only in `bun run test:sandbox`, which its CI does not run, so every such test is skipped there. (The 79
   in `src/emit/sandbox-test.ts`'s header is a different number — the corpus connectors whose
   copy of the file is byte-identical, 79 of 94, counted in the pre-move monorepo.) In THIS
   repository the copies under `fixtures/snapshots/` and `fixtures/snapshots-servers/` are not
@@ -154,7 +154,7 @@ verifies afterwards that the source's `git status` did not move.
   skip. "The generated connector passes its tests" is not an acceptance bar. The real bar is
   `tsc --noEmit` + `biome check` + the target's own `check`, which is what `acceptance` runs.
 - **The target's `audit:tool-names` skips one-line names lists, so its PASS alone proves nothing.**
-  It prints no list of what it checked and silently skips some shapes — 18 of 29 fixtures. That is why
+  It prints no list of what it checked and silently skips some shapes. That is why
   `acceptance` checks each generated connector's `<ID>_TOOL_NAMES` against what it registers itself.
 - **Two gates can never run in CI** — `wiring:conformance` and `acceptance`, each of which needs a
   checkout of an AGPL repository. They are local pre-merge gates, and `preflight` is the one command
@@ -192,8 +192,8 @@ place now:
 - **The checked-in snapshots of the write fixtures**, byte-compared by
   `test/golden/snapshots.test.ts` for both targets: `fixtures/snapshots/<fixture>/` pins the
   standalone package and `fixtures/snapshots-servers/<fixture>/` the servers-target one, its
-  `src/server.ts` bootstrap and `src/tools.ts` included. Only the write fixtures (`zzwrite`,
-  `zzwriteonly`, `zzwriterest`, selected by `listWriteFixtures`) have them. Both trees are rewritten
+  `src/server.ts` bootstrap and `src/tools.ts` included. Only the write fixtures (selected by
+  `listWriteFixtures`; a `cli` one has a servers tree only) have them. Both trees are rewritten
   only by `bun run snapshot:update` — **read the tree it writes before committing it**.
 - **The round trip** (`test/derive/round-trip.test.ts`: emit, derive, re-emit) for every other
   fixture's servers-target output. It proves the deriver recovers what the emitter wrote, not that
@@ -206,8 +206,9 @@ say so in the changelog.
 
 **Write safety is declared in the spec, never defaulted.** A connector with write tools has
 `writeScope.kinds`; each write tool has `mutates`, `recoverable` (no default), `scopeTarget { kind,
-arg }` and, only when it is not recoverable, `preState { path }`. A `scopeTarget.arg` must be required,
-or optional with a string default. Write tools register through `createWriteToolRegistrar`, rest-kit
+arg }` and, only when it is not recoverable, `preState { path }` (`{ command }` on
+`cli`). A `scopeTarget.arg` must be required, or
+optional with a string default. Write tools register through `createWriteToolRegistrar`, rest-kit
 writes through `makeRestWriteToolRegistrar`. `--from-openapi` writes `TODO:` placeholders that fail
 validation until filled in. Do not add an emitter path that supplies one of these when the spec did not.
 

@@ -21,7 +21,7 @@ where it imports its helpers from. Threaded through the emitters as a parameter,
   `runReadOnlyMcpConnector`. The shape 60 of the 94 pre-move corpus connectors used.
 
 **Impl** — a tool's kind: `rest` (one HTTP request), `search` (substring search over rows),
-`stub` (a typed handler that throws). `get` is a deprecated alias for `rest`.
+`stub` (a typed handler that throws), `cli` (one command line). `get` is a deprecated alias for `rest`.
 
 **Effect** — a tool's declared intent: `read`, `write` or `delete`. Drives the manifest's
 `hitlRequired`. Deliberately **not** derived from the HTTP method — in the corpus a POST is
@@ -38,7 +38,8 @@ transcribed from one (`mercury`), or prefixed `zz` when it is synthetic (`zzsear
 
 **Write safety** — what a connector declares about its write tools: `writeScope.kinds` on the
 connector, and on each write tool `mutates`, `recoverable` (no default), `scopeTarget { kind, arg }`
-and, only when it is not recoverable, `preState { path }`. Never defaulted or guessed.
+and, only when it is not recoverable, `preState { path }` (`{ command }` on `cli`). Never
+defaulted or guessed.
 
 ## Verification
 
@@ -70,8 +71,9 @@ truth for the shapes no real connector has — chiefly write tools. Regenerated 
 `bun run snapshot:update`; it only proves the bytes did not *change*, not that they are right.
 
 **Printed steps** — the edits a nimbus-mcp-servers checkout needs beside a new connector (its
-connector count, the launcher doc's eligibility counts, a write connector's `WRITES` entry and
-import). The CLI prints each as exact replace/with text and never makes it; `acceptance` applies
+connector count, the launcher doc's eligibility counts, a write connector's `WORK_WRITES` entry
+and import, a `cli` connector's two list entries).
+The CLI prints each as exact replace/with text and never makes it; `acceptance` applies
 exactly the printed edits and refuses any other.
 
 **Retired byte gates** — `diff:golden` (output against the real connector), `reach` (how far the
@@ -148,8 +150,8 @@ skeletons and prints the pasteable lines for **two** of those sites —
 secrets-manifest and rate-limiter entries it does not cover, and does not claim to.
 
 **Sandbox test** — `test/sandbox.test.ts`, identical across 79 connectors and wrapped in
-`describe.skipIf(!process.env["NIMBUS_TEST_HARNESS"])`. That variable is set nowhere in Nimbus,
-so it skips everywhere. Emitted to match the corpus, not as evidence.
+`describe.skipIf(!process.env["NIMBUS_TEST_HARNESS"])`. Only nimbus-mcp-servers' `test:sandbox`
+sets that variable, so it skips elsewhere. Emitted to match the corpus, not as evidence.
 
 ## The four repos
 
@@ -157,7 +159,7 @@ so it skips everywhere. Emitted to match the corpus, not as evidence.
 | --- | --- | --- |
 | `create-nimbus-connector` | MIT | this generator |
 | [`Nimbus`](https://github.com/nimbus-agent/Nimbus) | AGPL-3.0-only | gateway and apps; the connectors too, until 2026-08-27 |
-| [`nimbus-mcp-servers`](https://github.com/nimbus-agent/nimbus-mcp-servers) | AGPL-3.0-only | the 94 first-party connectors since 2026-08-27 |
+| [`nimbus-mcp-servers`](https://github.com/nimbus-agent/nimbus-mcp-servers) | AGPL-3.0-only | the first-party connectors since 2026-08-27 |
 | [`nimbus-sdk`](https://github.com/nimbus-agent/nimbus-sdk) | MIT | publishes `@nimbus-dev/sdk` |
 
 The MIT/AGPL split is load-bearing: **no Nimbus or `nimbus-mcp-servers` source may be copied

@@ -38,7 +38,8 @@ whether arg schemas are one-line or expanded, and whether it hoists a base URL c
 **2. Write `fixtures/<name>.spec.json`.** Follow the shape of an existing fixture of the same
 style. Copy tool descriptions verbatim. A write tool declares its write safety in the spec:
 `writeScope.kinds` on the connector, and `mutates`, `recoverable` (no default), `scopeTarget
-{ kind, arg }` and, only when it is not recoverable, `preState { path }` on the tool.
+{ kind, arg }` and, only when it is not recoverable, `preState { path }`
+(`{ command }` on a `cli` tool) on the tool.
 
 **3. Register the fixture with the round-trip test.** `test/derive/round-trip.test.ts` asserts that
 **every** fixture in `fixtures/` appears in exactly one of `ROUND_TRIP` or `PARTIAL_ROUND_TRIP`, so
@@ -76,6 +77,6 @@ could see.
 
 ## When a tool cannot be expressed
 
-Declare it `impl: "stub"`. The verdict line then prints `N stub tool(s)`, which is an honest signal
+Declare it `impl: "stub"`. The generated handler then throws, which is an honest signal
 rather than a hidden gap. Do **not** contort the spec language for one connector; a feature designed
 against a single example is a change to what a connector spec *is*, and needs its own design.

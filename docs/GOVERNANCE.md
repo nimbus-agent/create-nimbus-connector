@@ -58,9 +58,9 @@ records where each kind of thing went.
 tree you have read (`bun run snapshot:update`) and, when emission changed, a `bun run acceptance`
 run against a nimbus-mcp-servers checkout.
 
-**Direction** — [ROADMAP.md](./ROADMAP.md). Its consolidation section states an intent to
-absorb `@nimbus-dev/create-connector`; that is a direction with stated conditions, not a
-deprecation. Changing it is a maintainer decision made in the open.
+**Direction** — [ROADMAP.md](./ROADMAP.md). Its consolidation section records the 2026-12-11
+decision not to absorb `@nimbus-dev/create-connector`; neither tool is deprecated.
+Changing it is a maintainer decision made in the open.
 
 ## Reviews
 

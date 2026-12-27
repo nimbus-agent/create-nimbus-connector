@@ -93,7 +93,8 @@ member).
 **What it would actually cost.** More than one function, and the scope is worth stating
 precisely rather than rounding to "small":
 
-- The connect site is **not** a single function. `tail()` (`src/emit/server/index.ts`) writes
+- The connect site is **not** a single function. `tail()` (now in
+  `src/emit/server/server-files/glue.ts`, for the standalone target only) writes
   the transport construction and connect for `hand-rolled` and `rest-kit` at both targets — four
   of the six emitted shapes. It returns `undefined` for `read-only-kit`. At the standalone
   target that style's connect is written a few functions away, by `renderRunReadOnlyGlue()`. At
@@ -175,7 +176,7 @@ packages.
 corpus has a valid case for it — and **zero of the 94 corpus manifests declare it**; the
 identifier appears nowhere under Nimbus's `packages/` at all. A path gated on a field the corpus
 never sets cannot move `newrelic`, `datadog`, `grafana` or `sentry`, which is the bar
-[Pillar 1](./ROADMAP.md#1-fidelity--the-output-is-indistinguishable-from-hand-written) sets for
+[Pillar 1](./ROADMAP.md#1-fidelity--the-output-is-what-the-target-accepts) sets for
 every new emitter path. **Still true 2026-12-07:** none of nimbus-mcp-servers' 100 manifests at
 `24ae1f0` declares `contractVersions`, nor does anything under its `connectors/` or `shared/`.
 

@@ -58,12 +58,12 @@ bun run acceptance --servers-root <nimbus-mcp-servers> # if emission changed
 **`acceptance` is the gate that matters most.** It copies the checkout to a temp directory (never
 writing the one you pass, and verifying afterwards that its `git status` did not move), generates
 every fixture into the copy with the real CLI from the copy's cwd, applies exactly the edits the CLI
-printed (the connector count, the `docs/standalone-launcher.md` counts, the write-scope table) and
+printed (the connector count, the launcher doc's counts, a write or CLI connector's entries) and
 refuses any other edit or shape, then runs `bun install --frozen-lockfile` and each step of the
 target's own `check` script one by one, reporting a failure by the step's name with its last 40
 lines. It also checks each generated connector's `<ID>_TOOL_NAMES` against what it registers
-itself, because the target's `audit:tool-names` silently skips one-line names lists (18 of 29
-fixtures), so its PASS alone cannot show a generated connector was checked. Read its output, do not
+itself, because the target's `audit:tool-names` silently skips one-line names lists,
+so its PASS alone cannot show a generated connector was checked. Read its output, do not
 just check the exit code. It is slow (minutes: the target's whole `check`).
 
 **`wiring:conformance`** compares the emitted Gateway skeleton with Nimbus's real sync interface;
@@ -111,8 +111,9 @@ or path encoding changed.
 ## What "it works" does not mean
 
 - **Not** that `bun test` in a *generated* package passed. `test/sandbox.test.ts` is wrapped in
-  `describe.skipIf(!process.env["NIMBUS_TEST_HARNESS"])` and that variable is set nowhere in
-  Nimbus — all 79 such tests skip on every run. It is emitted to match the corpus, not as
+  `describe.skipIf(!process.env["NIMBUS_TEST_HARNESS"])` and nimbus-mcp-servers sets that variable
+  only in `bun run test:sandbox`, so such a test skips in any
+  other run. It is emitted to match the corpus, not as
   evidence.
 - **Not** that the output "looked right". Typecheck it, and run `acceptance` against a nimbus-mcp-servers checkout.
 

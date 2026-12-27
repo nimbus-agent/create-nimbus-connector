@@ -41,7 +41,7 @@ missing one prints a note and falls back to pinned defaults). Outside a checkout
 `connectors/<name>/` under the current directory, prints a note that root edits were skipped, and
 prints the edits you must make by hand.
 
-**The edits it prints, and you apply.** The checkout pins facts about its own connector set in three
+**The edits it prints, and you apply.** The checkout pins facts about its own connector set in several
 places, and the CLI prints each edit as exact replace/with text rather than making it:
 
 - `scripts/connector-gates.test.ts` — raise the connector-directory count by one;
@@ -190,8 +190,9 @@ refuses such a spec, so use `--standalone`.
 
 **Write tools declare their safety in the spec.** The connector has `writeScope.kinds`; each write
 tool has `mutates`, `recoverable` (there is no default), `scopeTarget { kind, arg }` and, only when
-it is not recoverable, `preState { path }`. A `scopeTarget.arg` must be a required argument, or an
-optional one with a string default. Write tools register through the consent registrar
+it is not recoverable, `preState { path }` (`{ command }` on a `cli` tool). A
+`scopeTarget.arg` must be a required argument, or an optional
+one with a string default. Write tools register through the consent registrar
 (`createWriteToolRegistrar`; rest-kit uses `makeRestWriteToolRegistrar`). [SPEC-RULES.md](./SPEC-RULES.md)
 has each field. `--from-openapi` fills these with `TODO:` placeholders, which fail validation until you
 replace them.
@@ -218,7 +219,7 @@ bun run dev          # serves MCP over stdio
 
 **Do not treat `bun test` in a generated package as verification.** The generated
 `test/sandbox.test.ts` is wrapped in `describe.skipIf(!process.env["NIMBUS_TEST_HARNESS"])`,
-and that variable is set nowhere in Nimbus — the test skips. It exists to match the corpus
+which only nimbus-mcp-servers' `test:sandbox` sets, so the test skips. It exists to match the corpus
 shape. The real bar is `typecheck` + `lint` + the server actually answering `tools/list`.
 
 To confirm it serves MCP, run it and send a `tools/list` request over stdio; the connector

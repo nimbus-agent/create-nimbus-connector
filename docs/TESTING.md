@@ -32,9 +32,9 @@ are not equally checked.
 
 | Shape | What **compiles** it | What only **substring-asserts** it | What **byte-compares** it | What is left to a gate outside `bun test` |
 | --- | --- | --- | --- | --- |
-| `hand-rolled` × servers | write tools only: `emitted-typecheck/write-tools.test.ts`'s *servers-target write tools typecheck against the consent registrar*, against stand-ins written here; nothing else | `test/emit/server/tools-hand.test.ts`, `body.test.ts`, `fetch-helper.test.ts`, `env.test.ts`, `test/emit/generate.test.ts` | `test/golden/snapshots.test.ts` against `fixtures/snapshots-servers/zzwrite/` and `.../zzwriteonly/`; `test/derive/round-trip.test.ts` — emit → derive → re-emit, against itself | `acceptance` (every fixture, under the target's own `tsc`, `biome` and tests). **Does not run in CI.** |
+| `hand-rolled` × servers | write tools only: `emitted-typecheck/write-tools.test.ts`'s *servers-target write tools typecheck against the consent registrar*, against stand-ins written here; nothing else | `test/emit/server/tools-hand.test.ts`, `body.test.ts`, `fetch-helper.test.ts`, `env.test.ts`, `test/emit/generate.test.ts` | `test/golden/snapshots.test.ts` against `fixtures/snapshots-servers/zzwrite/`, `.../zzwriteonly/` and `.../zzcliwrite/`; `test/derive/round-trip.test.ts` — emit → derive → re-emit, against itself | `acceptance` (every fixture, under the target's own `tsc`, `biome` and tests). **Does not run in CI.** |
 | `hand-rolled` × standalone | nothing in `bun test` | `test/emit/generate.test.ts`; `emitted-typecheck.test.ts`'s *read helper emission is conditional on a call site* block, which is substring-only by its own admission | `test/golden/snapshots.test.ts` against `fixtures/snapshots/zzwrite/` and `.../zzwriteonly/` | `standalone-acceptance` (`zzstandalonehand`, `zzwrite`, `zzwriteonly` — the package's own `tsc` and `lint`); `runtime:acceptance`. Both run in `acceptance.yml`, **not** the merge gate. |
-| `rest-kit` × servers | write tools only, as above (`zzwriterest` and the three rest-kit write shapes no fixture has) | `test/emit/server/tools-rest.test.ts`, `fetch-helper.test.ts`, `env.test.ts`, `test/emit/generate.test.ts`, `test/cli-main.test.ts` (the real binary on `zzstandalone`, via `Bun.spawnSync`) | `test/golden/snapshots.test.ts` against `fixtures/snapshots-servers/zzwriterest/`; `test/derive/round-trip.test.ts` — `discord`, `zzstandalone` and `zzwriterest` (the rest-kit write path) fully, `google-meet` all files but `README.md` | `acceptance`. **Does not run in CI.** |
+| `rest-kit` × servers | write tools only, as above (`zzwriterest` and the three rest-kit write shapes no fixture has) | `test/emit/server/tools-rest.test.ts`, `fetch-helper.test.ts`, `env.test.ts`, `test/emit/generate.test.ts`, `test/cli-main.test.ts` (the real binary on `zzstandalone`, via `Bun.spawnSync`) | `test/golden/snapshots.test.ts` against `fixtures/snapshots-servers/zzwriterest/`; `test/derive/round-trip.test.ts` — `discord`, `google-meet`, `zzstandalone` and `zzwriterest` (the rest-kit write path) | `acceptance`. **Does not run in CI.** |
 | `rest-kit` × standalone | nothing in `bun test` | `test/emit/generate.test.ts`, `test/cli-main.test.ts` (`--standalone`, real binary) | `test/golden/snapshots.test.ts` against `fixtures/snapshots/zzwriterest/` | `standalone-acceptance` (`zzstandalone`, `zzwriterest`); `runtime:acceptance`. `acceptance.yml`, not the merge gate. |
 | `read-only-kit` × servers | **`test/emit/emitted-typecheck.test.ts` and `test/emit/emitted-typecheck/`** — real `tsc --noEmit` over the read-only-kit cases it names (search-only, stub filter, bespoke `fieldsOf` extractor, conditional query parameter, conditional-endpoint guard ladder) and the write-tool case. Each spreads `NIMBUS_COMPILER_OPTIONS` and then overrides `types` and `lib`, a local-only deviation the file names; only the wiring row below uses the constant unmodified | `test/emit/server/read-only-kit.test.ts`, `search.test.ts`, `env.test.ts`, `test/emit/search-filter.test.ts` | `test/derive/round-trip.test.ts` — `mercury`, `netlify`, `zendesk`, `dependencytrack`, `bitrise`, `codemagic`, `intercom`, `lever`, `zzreadonly`, `zzsearch`, `zzsearchstub`, `zzextract` | `acceptance`. **Does not run in CI.** |
 | `read-only-kit` × standalone | **nothing, anywhere.** `test/emit/emitted-typecheck/standalone-lint.test.ts` runs a real `biome check src/` under the emitted `biome.json` — a **lint**, not a typecheck | `test/emit/server/read-only-kit.test.ts`, `search.test.ts`, `test/emit/search-filter.test.ts` | **nothing.** No read-only-kit fixture declares a write tool, so none has a snapshot; `round-trip` runs at the servers target | `standalone-acceptance` (`zzsearch`, `zzsearchstub`, `zzextract`). `acceptance.yml`, not the merge gate. |
@@ -223,8 +223,8 @@ A skipped run deliberately does **not** print the sentence a fully-verified run 
 ### The generated `test/sandbox.test.ts` proves nothing
 
 `src/emit/sandbox-test.ts` emits it wrapped in
-`describe.skipIf(!process.env["NIMBUS_TEST_HARNESS"])`, and that variable is set **nowhere in
-Nimbus**. So in the monorepo every such test is collected and skipped, on every CI run. "The
+`describe.skipIf(!process.env["NIMBUS_TEST_HARNESS"])`, and nimbus-mcp-servers sets that variable
+only in `bun run test:sandbox`, which its CI does not run, so every such test is skipped there. "The
 generated connector passes its tests" is not an acceptance bar and never has been. The real bar
 for a generated package is `tsc --noEmit` + `biome check` + the target's own checks — which is
 exactly what `acceptance` and `standalone-acceptance` run.
@@ -254,7 +254,7 @@ has what stops them). That is a one-off measurement, not a gate.
 ### The target's `audit:tool-names` skips shapes silently
 
 nimbus-mcp-servers has its own `audit:tool-names`, which a green `check` includes. It prints no list
-of what it checked and skips one-line `<ID>_TOOL_NAMES` lists — 18 of the 29 fixtures — so its PASS
+of what it checked and skips one-line `<ID>_TOOL_NAMES` lists, so its PASS
 cannot show that a generated connector was checked at all. `bun run acceptance` therefore checks each
 generated connector's names constant against the tools it registers, itself.
 
@@ -296,7 +296,7 @@ is worse than a job that is absent, because the absent one is visible.
 
 So what CI proves is: this repository typechecks and lints, its unit and substring assertions
 hold, the per-file coverage floor holds, `read-only-kit` × servers, servers-target write tools and
-the Gateway wiring pair compile, and the standalone byte snapshots are unchanged. On a path-filtered run it also proves
+the Gateway wiring pair compile, and both targets' byte snapshots are unchanged. On a path-filtered run it also proves
 the three standalone shapes typecheck, lint, build and serve MCP against the published SDK.
 What only a local run proves is everything in the table above.
 
@@ -345,7 +345,7 @@ nothing. What holds those paths in place is `test/golden/snapshots.test.ts` agai
 `read-only-kit` accepts a `client-credentials` env entry, emitting the module-scope token
 exchange above the `runReadOnlyMcpConnector` call. No fixture declares that pair —
 `zzwrite` is `hand-rolled` + `client-credentials`, and every `read-only-kit` fixture uses
-`bearer`, `basic` or plain headers.
+`bearer`, `basic`, plain headers or no credential.
 
 So it is a real, documented emitter path that no real-connector fixture exercises. The one place it
 is checked is the standalone KIT-import ordering case in `test/emit/emitted-typecheck/standalone-lint.test.ts`,

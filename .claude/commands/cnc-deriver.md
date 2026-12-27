@@ -40,7 +40,7 @@ src/derive/
   index.ts      deriveSpec(files) -> Derivation
   from-connector.ts  a connector DIRECTORY -> a spec, or named blockers (--from-connector)
   server/       one recognizer module per src/emit/server/ module:
-                args, body, bootstrap, consent, env, fetch-helper, index, path-template,
+                args, body, bootstrap, cli, consent, env, fetch-helper, index, path-template,
                 query, search, tools-hand, tools-rest
                 ...plus four with NO emitter counterpart: frame, hoists,
                 conditional-path (the inverse of tools-hand's guard ladder, not
@@ -71,7 +71,8 @@ the code stopped being unreachable.
 
 ### The totality rule, and no escape hatch
 
-After every matcher runs, every top-level and function-body statement in `src/server.ts` must be
+After every matcher runs, every top-level and function-body statement in `src/tools.ts` (standalone:
+`src/server.ts`) must be
 covered by a claim. **An unclaimed statement fails the connector.** There is no
 ignore-the-rest path and there will not be one.
 
