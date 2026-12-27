@@ -41,7 +41,8 @@ function readOnlyKitCaveat(spec: ConnectorSpec): string {
 /** Variables as a block to paste, or "" when there are none. */
 function exportBlock(vars: readonly string[], lead: string): string {
   if (vars.length === 0) return "";
-  return `${lead}\n\n\`\`\`bash\n${vars.map((v) => `export ${v}=...`).join("\n")}\n\`\`\`\n\n`;
+  const lines = vars.map((v) => `export ${v}=...`).join("\n");
+  return `${lead}\n\n\`\`\`bash\n${lines}\n\`\`\`\n\n`;
 }
 
 /**
