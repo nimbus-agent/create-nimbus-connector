@@ -118,7 +118,7 @@ describe("coverage gate", () => {
   it("excludes exactly the two files Bun structurally cannot instrument", () => {
     // src/cli.ts and src/prompts.ts are driven through Bun.spawnSync on the real binary.
     // Child-process execution is invisible to coverage, so leaving them in would drag the
-    // per-file floor from 78% to 42.76% and make the threshold vacuous everywhere else.
+    // per-file floor to near 0% and make the threshold vacuous everywhere else.
     // Anything else appearing here is a coverage number being managed rather than earned.
     expect(bunfig.test?.coveragePathIgnorePatterns).toEqual(["src/cli.ts", "src/prompts.ts"]);
   });
