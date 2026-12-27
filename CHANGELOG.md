@@ -37,6 +37,14 @@ repository's `bun run check`**. Regenerating one changes these files:
 
 *Nothing pending.*
 
+## [0.20.3](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.20.2...create-nimbus-connector-v0.20.3) (2026-12-27)
+
+
+### Bug Fixes
+
+* a generated connector passes the connectors repository's checks again ([#184](https://github.com/nimbus-agent/create-nimbus-connector/issues/184)) ([e29c958](https://github.com/nimbus-agent/create-nimbus-connector/commit/e29c9582a358c9c2c4e35b8bf7abf09823a5c7d8))
+* standalone packages depend on @nimbus-dev/sdk 4 ([#183](https://github.com/nimbus-agent/create-nimbus-connector/issues/183)) ([8fddef4](https://github.com/nimbus-agent/create-nimbus-connector/commit/8fddef49266b881d3d55f9a7ebd1dcecfe53278d))
+
 ## [0.20.2](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.20.1...create-nimbus-connector-v0.20.2) (2026-12-22)
 
 
