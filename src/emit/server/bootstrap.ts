@@ -38,7 +38,8 @@ export function registerToolsFn(spec: ConnectorSpec): string {
 /**
  * Three statements per style. read-only-kit hands the registrar to the shared helper, which
  * owns the server and the transport; hand-rolled and rest-kit take the server from
- * `createConnectorServer` and start it once their tools are registered.
+ * `createConnectorServer` and start it once their tools are registered. The call names the server
+ * only: every connector there reports the version of the package that holds them all.
  */
 export function emitBootstrap(spec: ConnectorSpec): GeneratedFile {
   const register = registerToolsFn(spec);
@@ -60,7 +61,7 @@ export function emitBootstrap(spec: ConnectorSpec): GeneratedFile {
           `import { createConnectorServer } from "${CONNECTOR_SERVER}";`,
           toolsImport,
           "",
-          `const { server, start } = createConnectorServer({ name: ${serverName}, version: "0.1.0" });`,
+          `const { server, start } = createConnectorServer({ name: ${serverName} });`,
           "",
           `${register}(server);`,
           "",

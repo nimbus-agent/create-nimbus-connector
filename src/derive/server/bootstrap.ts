@@ -130,10 +130,9 @@ function readOnlyStart(
 }
 
 /**
- * `const { server, start } = createConnectorServer({ name: "nimbus-<name>", version: "0.1.0" });`
- * -> `<name>` and the local the server is bound to. The two properties, in that order and
- * bare-keyed, with the version literal pinned, for the reason the single-file `new McpServer({...})`
- * reader gives (server/index.ts).
+ * `const { server, start } = createConnectorServer({ name: "nimbus-<name>" });`
+ * -> `<name>` and the local the server is bound to. The one property, bare-keyed: a second argument
+ * or property is something this generator does not write.
  *
  * `server` may be renamed — `{ server: mcp, start }`, which 13 of nimbus-mcp-servers' connectors
  * write (measured 2026-12-08 at `24ae1f0`). That is a case-2 read (docs/GLOSSARY.md): the local is
@@ -149,10 +148,8 @@ function connectorServerConst(
   if (start?.key !== "start" || start.local !== "start") return undefined;
   const args = callTo(decl.init, "createConnectorServer", 1);
   const props = bareKeyedProps(args?.[0]);
-  if (props?.length !== 2) return undefined;
-  const [nameProp, versionProp] = props;
-  if (nameProp?.key !== "name" || versionProp?.key !== "version") return undefined;
-  if (stringLit(versionProp.value) !== "0.1.0") return undefined;
+  const nameProp = props?.length === 1 ? props[0] : undefined;
+  if (nameProp?.key !== "name") return undefined;
   const name = connectorName(nameProp.value);
   return name === undefined ? undefined : { name, server: server.local };
 }

@@ -30,7 +30,7 @@ const SERVER_REST = [
   'import { createConnectorServer } from "../../../shared/connector-server.ts";',
   'import { registerZzrestTools } from "./tools.ts";',
   "",
-  'const { server, start } = createConnectorServer({ name: "nimbus-zzrest", version: "0.1.0" });',
+  'const { server, start } = createConnectorServer({ name: "nimbus-zzrest" });',
   "",
   "registerZzrestTools(server);",
   "",

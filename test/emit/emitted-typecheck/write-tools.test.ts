@@ -122,7 +122,7 @@ export declare function runReadOnlyMcpConnector(
 
 /** The servers-target bootstrap's server, which in the target is a `ConsentServer`. */
 const CONSENT_CONNECTOR_SERVER_STANDIN = `import type { ConsentServer } from "./consent-kit.ts";
-export declare function createConnectorServer(info: { name: string; version: string }): {
+export declare function createConnectorServer(info: { name: string }): {
   server: ConsentServer;
   start(): Promise<void>;
 };

@@ -12,7 +12,7 @@ export const CONNECTOR_SERVER = [
   'import { createConnectorServer } from "../../../shared/connector-server.ts";',
   'import { registerAcmeTools } from "./tools.ts";',
   "",
-  'const { server, start } = createConnectorServer({ name: "nimbus-acme", version: "0.1.0" });',
+  'const { server, start } = createConnectorServer({ name: "nimbus-acme" });',
   "",
   "registerAcmeTools(server);",
   "",

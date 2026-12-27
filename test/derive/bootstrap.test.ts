@@ -155,17 +155,14 @@ describe("recognizeBootstrap", () => {
       CONNECTOR_SERVER.replace("{ server, start }", "{ server, run }"),
     ],
     [
-      "a server literal with a third property",
-      CONNECTOR_SERVER.replace('version: "0.1.0" }', 'version: "0.1.0", x: 1 }'),
+      "a server literal with a version, which the shared helper no longer takes",
+      CONNECTOR_SERVER.replace('"nimbus-acme" }', '"nimbus-acme", version: "0.1.0" }'),
     ],
+    ["a server literal with another key", CONNECTOR_SERVER.replace("{ name:", "{ title:")],
     [
-      "a server literal with its keys reordered",
-      CONNECTOR_SERVER.replace(
-        '{ name: "nimbus-acme", version: "0.1.0" }',
-        '{ version: "0.1.0", name: "nimbus-acme" }',
-      ),
+      "a second argument to the shared helper",
+      CONNECTOR_SERVER.replace('"nimbus-acme" });', '"nimbus-acme" }, {});'),
     ],
-    ["a server literal with another version", CONNECTOR_SERVER.replace('"0.1.0"', '"2.0.0"')],
     [
       "a register call with another argument",
       CONNECTOR_SERVER.replace("registerAcmeTools(server);", "registerAcmeTools(other);"),

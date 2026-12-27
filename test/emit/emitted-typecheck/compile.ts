@@ -151,7 +151,7 @@ export async function runReadOnlyMcpConnector(
  * assumes — NOT a copy of the real file: a server whose `tool` the register function hands to
  * `createRegisterSimpleTool`, and a `start` the bootstrap awaits.
  */
-export const CONNECTOR_SERVER_STANDIN = `export function createConnectorServer(_info: { name: string; version: string }): {
+export const CONNECTOR_SERVER_STANDIN = `export function createConnectorServer(_info: { name: string }): {
   server: { tool: (...args: never) => unknown };
   start(): Promise<void>;
 } {

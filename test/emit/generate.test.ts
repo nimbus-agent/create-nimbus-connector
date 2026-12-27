@@ -82,7 +82,7 @@ describe("generate", () => {
     );
     const server = generate(restSpec).find((f) => displayPath(f.path) === "src/server.ts")!.content;
     expect(server).toContain(
-      'const { server, start } = createConnectorServer({ name: "nimbus-newrelic", version: "0.1.0" });',
+      'const { server, start } = createConnectorServer({ name: "nimbus-newrelic" });',
     );
   });
 
@@ -334,7 +334,7 @@ describe("servers target (the nimbus-mcp-servers layout)", () => {
       const id = s.name;
       const title = s.title.replaceAll(/[^A-Za-z0-9]/g, "");
       const src = file(s, "src/server.ts");
-      expect(src).toContain(`createConnectorServer({ name: "nimbus-${id}", version: "0.1.0" })`);
+      expect(src).toContain(`createConnectorServer({ name: "nimbus-${id}" })`);
       expect(src).toContain(`register${title}Tools(server)`);
       expect(src).toContain("await start()");
       expect(src).not.toContain("reg(");
