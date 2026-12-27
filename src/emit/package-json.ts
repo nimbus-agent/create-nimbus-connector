@@ -43,11 +43,15 @@ const SERVERS_DEPENDENCIES = {
  * generator emits — shipped in 3.1.0. A caret range never crosses a major,
  * so `^2.0.0` could never install it. 3.0.0's one breaking change is a
  * desktop distribution channel read from a nimbus-channel marker, which no emitted import
- * touches; `standalone-acceptance --registry` is what checks that against the published release.
+ * touches.
+ *
+ * 4.0.0's one breaking change is in the agents module. `standalone-acceptance --registry` checks
+ * the range against the published release, and `scripts/check-sdk-major.ts` fails the scheduled
+ * run once a newer major is published.
  */
-const STANDALONE_DEPENDENCIES = {
+export const STANDALONE_DEPENDENCIES = {
   "@modelcontextprotocol/sdk": "1.32.0",
-  "@nimbus-dev/sdk": "^3.0.0",
+  "@nimbus-dev/sdk": "^4.0.0",
   zod: "^4.6.5",
 };
 

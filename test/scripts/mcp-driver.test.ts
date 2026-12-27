@@ -301,11 +301,9 @@ describe("toolsListCheck", () => {
 
 describe("sendFrame", () => {
   /**
-   * A stand-in for the spawned server, with a chosen `write` outcome. A real pipe refuses a write
-   * only when the server exits with that frame still pending — one larger than the pipe's buffer,
-   * sent to a server that has stopped reading — and only on Windows; Linux resolves the same write
-   * with a short count (see sendFrame). Handing the outcome in pins what sendFrame does with a
-   * refusal on every platform.
+   * A stand-in for the spawned server, with a chosen `write` outcome. Whether a real pipe refuses
+   * a write depends on the platform and the Bun version (see sendFrame). Handing the outcome in
+   * pins what sendFrame does with a refusal everywhere.
    */
   function target(write: (chunk: string) => number | Promise<number>) {
     const state = { written: [] as string[], kills: 0 };
@@ -335,7 +333,7 @@ describe("sendFrame", () => {
   });
 
   it("ends the conversation when a write is refused, rather than leaving the rejection unhandled", async () => {
-    // What Bun's FileSink.write does when the server exits with a frame still pending. Left
+    // What Bun 1.3.14 did on Windows when the server exited with a frame still pending. Left
     // floating, the rejection is unhandled and fails the whole harness run with exit code 1;
     // killing the server instead closes its stdout, which ends the read loop, and the caller
     // reports what it has — the contract both conversations above are tested against.

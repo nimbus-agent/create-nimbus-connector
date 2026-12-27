@@ -148,8 +148,8 @@ before committing.
 ## What the coverage gate structurally cannot see
 
 `bunfig.toml` sets a **per-file** `coverageThreshold`, not an aggregate one — an average lets
-one well-covered file hide an uncovered one. Read that file before touching the numbers; it
-explains each at length. Three things it cannot express, each of which has misled someone:
+one well-covered file hide an uncovered one. Read that file before touching the numbers. Three
+things it cannot express, each of which has misled someone:
 
 **1. A file no test imports never enters the report at all.** Coverage is measured over
 modules the run loaded. A module nothing imports is not at 0% — it is absent, and the per-file
@@ -175,18 +175,12 @@ proves the shipped entry point works, which an in-process call does not — so t
 excluded from the **metric**, not from testing. Each keeps only its subprocess half: the argument
 parser lives in `src/cli-args.ts` and `buildSpec` in `src/prompt-spec.ts`, which
 `test/cli.test.ts` and `test/prompt-spec.test.ts` call directly and the floor grades like any other
-file. `bunfig.toml` is
-explicit that the fix for what remains is *not* to add in-process tests duplicating the
-subprocess ones: that moves the number without
-adding assurance, which is the false-green pattern this repo keeps removing. Raise the floor
-only when a real gap closes, as it did for `src/golden/resolve-root.ts` and
-`src/derive/search-filter.ts` — the two that carried 0.88 → 0.90. `src/format.ts` is the file
-that then **sets** the floor, on both halves alone since a rest-kit test closed the one
-uncovered function `src/emit/server/tools-rest.ts` had tied it with; re-measure before either
-number moves. bunfig explains why format.ts's last eight lines cannot be closed
-in-process. `test/coverage-gate.test.ts` pins
-the exclusion list at exactly those two, so adding a third is a reviewed change to a test
-rather than a quiet edit to a config nobody re-reads.
+file. The fix for what remains is *not* to add in-process tests duplicating the subprocess ones:
+that moves the number without adding assurance, which is the false-green pattern this repo keeps
+removing. Raise the floor only when a real gap closes, and re-measure before either number moves:
+`bunfig.toml` names the files that set it. `test/coverage-gate.test.ts` pins the exclusion list at
+exactly those two, so adding a third is a reviewed change to a test rather than a quiet edit to a
+config nobody re-reads.
 
 **3. Files generated into a temp directory and dynamically imported *are* measured.** They are
 modules the run loaded, so they enter the report like any other file — and they fall under the
@@ -276,7 +270,8 @@ execute it with the per-file floor silently switched off. `acceptance.yml` runs
 `runtime:acceptance --registry`, but it is deliberately **not** part of the merge gate and not
 a required check: both install from npm, and a registry outage must not red-X a pull request
 that changed nothing related. It is also path-filtered to `src/`, `scripts/`, `fixtures/`,
-`package.json`, `bun.lock` and its own file, plus a daily schedule.
+`package.json`, `bun.lock` and its own file, plus a daily schedule. The scheduled run also
+fails when npm holds a newer `@nimbus-dev/sdk` major than a standalone package declares.
 
 **Two gates need a checkout of an AGPL-3.0-only repository and can never run in CI:**
 

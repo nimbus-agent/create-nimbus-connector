@@ -4,7 +4,7 @@ import type { ConnectorSpec } from "./spec.ts";
 /**
  * Bun implements the browser `prompt(message, default)`: synchronous, prints
  * the ` [default]` hint itself, and returns the default on empty input or EOF.
- * Verified on Bun 1.3.14.
+ * Verified on Bun 1.4.5.
  *
  * Deliberately NOT `for await (const line of console)`: Bun does make `console`
  * async-iterable, but each call opens a fresh iterator over the same stdin

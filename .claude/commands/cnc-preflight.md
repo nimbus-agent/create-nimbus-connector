@@ -98,10 +98,10 @@ BOM and CRLF hellos. Every other fixture must write no hello. Every manifest goe
 SDK-under-test's `validateManifest`. A local checkout always runs it; under `--registry` that one
 check reports `SKIP` by name only when the installed SDK predates object-form `permissions` (`RFC0024_FIRST_RELEASE`, 3.1.0, in
 `scripts/_lib/handshake-peer.ts`), and a skip withholds the fully-verified sentence. A `--registry`
-run installs `^3.0.0`, which resolves to 3.1.0 or later, so a skip there is a failure to chase.
+run installs `^4.0.0`, which is past 3.1.0, so a skip there is a failure to chase.
 
-`bun test --coverage` is measured under the Bun version CI pins (`ci.yml`'s `bun-version`). A newer
-local Bun can score `src/format.ts` and `src/derive/ast.ts` below the floor on a tree CI passes;
+`bun test --coverage` is measured under the Bun version CI pins (`ci.yml`'s `bun-version`). A different
+local Bun can score a file such as `src/format.ts` below the floor on a tree CI passes;
 run `bunx bun@<pinned> test --coverage` before concluding a file fell under it.
 
 `bun run runtime:acceptance --registry` additionally drives generated connectors against a

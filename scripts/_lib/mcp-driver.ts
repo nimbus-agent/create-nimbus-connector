@@ -53,13 +53,13 @@ export type FrameTarget = {
 /**
  * Write one newline-delimited JSON-RPC frame to a server's stdin.
  *
- * Bun's `FileSink.write` returns a Promise whenever the pipe does not take the bytes at once. On
- * Windows that Promise REJECTS — "EOF: end of file, write" — when the server exits before reading
- * them; on Linux the same write resolves with a short count instead (both observed 2026-10-04,
- * Bun 1.3.14). Neither conversation below can await it: each promises that a server which dies is
- * REPORTED, never thrown on, and an awaited rejection is a throw. Left floating it is worse — an
- * unhandled rejection, which Bun prints and then turns into exit code 1, failing a harness run
- * whose every check passed.
+ * Bun's `FileSink.write` may return a Promise. Under Bun 1.3.14 on Windows it REJECTED — "EOF:
+ * end of file, write" — when the server exited before reading the bytes; Bun 1.4.5 returns the
+ * byte count in the same case. The type still allows the Promise, so it stays handled. Neither
+ * conversation below can await it: each promises that a server which dies is REPORTED, never
+ * thrown on, and an awaited rejection is a throw. Left floating it is worse — an unhandled
+ * rejection, which Bun prints and then turns into exit code 1, failing a harness run whose every
+ * check passed.
  *
  * So a refused write ends the conversation the way the give-up timer does: by killing the server.
  * Its stdout closes, the read loop ends, and the caller reports what it has — the results so far

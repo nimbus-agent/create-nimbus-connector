@@ -32,7 +32,7 @@ type Server = { readonly base: string; readonly host: string };
  * has to be re-established explicitly in the same change.
  *
  * `assertSafeBase` covers the half the brace check cannot: a backtick. Measured on the pinned Bun
- * 1.3.14 — `new URL()` percent-encodes a backtick in the PATH (as %60) and in the fragment, but
+ * 1.4.5 — `new URL()` percent-encodes a backtick in the PATH (as %60) and in the fragment, but
  * **keeps it in the host**, so a hostname containing one survives normalization intact and reaches
  * both the emitted template literal and the `network` permission.
  */
@@ -143,7 +143,7 @@ export function readServer(doc: OpenApiDocument, c: Collected): Server | undefin
  * Why a parsed server url cannot be fetched, or `undefined` when it can — the absolute-URL half of
  * `server-url-not-fetchable`, split out for the same reason `relativeUrlDetail` below is.
  *
- * The host arm is belt: measured on the pinned Bun 1.3.14, a special scheme cannot have an empty
+ * The host arm is belt: measured on the pinned Bun 1.4.5, a special scheme cannot have an empty
  * host — `new URL("http:///x")` yields host "x", hoisting the first path segment — so the protocol
  * arm above already implies a host today. It stays because the implication is a property of WHATWG
  * URL rather than of this code, and it shares a statement with its `undefined` so it is not an

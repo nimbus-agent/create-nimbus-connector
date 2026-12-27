@@ -213,7 +213,7 @@ describe("a server url cannot become code in the generated package", () => {
   });
 
   // The other half. The host is the one place `new URL()` does NOT encode a backtick — measured on
-  // the pinned Bun 1.3.14, where it encodes one in the path as %60 and one in the fragment but
+  // the pinned Bun 1.4.5, where it encodes one in the path as %60 and one in the fragment but
   // leaves the host alone — so normalization cannot be the whole fix and this refusal is the rest.
   it("refuses a backtick in the HOST, which url normalization does not encode", () => {
     const refusals = mustRefuse(LIST_WIDGETS, {

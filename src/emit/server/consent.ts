@@ -20,8 +20,8 @@ import { renderPath } from "./path-template.ts";
  * requires the declarations this module turns into the registrar's arguments.
  *
  * Standalone output does not use any of this. `@nimbus-dev/sdk/connector-kit` exports no
- * equivalent registrar (checked at 3.0.0, the first release under the `^3.0.0` range the
- * standalone package.json pins), so a standalone write tool stays on `reg` exactly as before.
+ * equivalent registrar (checked at 4.1.0), so a standalone write tool stays on `reg` exactly as
+ * before.
  */
 export const CONSENT_KIT = "../../../shared/consent-kit.ts";
 

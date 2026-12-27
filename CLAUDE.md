@@ -169,7 +169,7 @@ verifies afterwards that the source's `git status` did not move.
 - **Coverage floors are per-file, not aggregate**, and `src/cli.ts` / `src/prompts.ts` are
   excluded from the metric because they are driven through `Bun.spawnSync` on the real binary,
   which Bun cannot instrument. Do **not** "raise coverage" by adding in-process tests that
-  duplicate the subprocess ones — see `bunfig.toml`, which explains this at length. The halves
+  duplicate the subprocess ones — see `bunfig.toml`. The halves
   that never needed a subprocess — the argument parser and `buildSpec` — live in
   `src/cli-args.ts` and `src/prompt-spec.ts`, which the floor does grade; logic that a test can
   call directly belongs there, not in the two excluded files.
@@ -179,7 +179,7 @@ verifies afterwards that the source's `git status` did not move.
   function coverage. It nearly happened in the 2026-10 dedup: hoisting the query block out of
   `src/emit/server/tools-rest.ts` would have taken it from 10/11 functions to 8/9, under the
   floor, with no test changed. Its one uncovered function was a real untested branch, and a test
-  for it went in first — `bunfig.toml` has the detail. Run `bun test --coverage` after a dedup,
+  for it went in first. Run `bun test --coverage` after a dedup,
   not only after adding code.
 
 ## What holds emission in place

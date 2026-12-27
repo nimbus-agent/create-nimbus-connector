@@ -119,8 +119,8 @@ describe("emitSandboxTest", () => {
 describe("standalone package.json", () => {
   const pkg = () => JSON.parse(emitPackageJson(spec, "standalone").content);
 
-  it("depends on the SDK's current major, whose first release carries connector-kit", () => {
-    expect(pkg().dependencies["@nimbus-dev/sdk"]).toBe("^3.0.0");
+  it("depends on the first release of the SDK's current major", () => {
+    expect(pkg().dependencies["@nimbus-dev/sdk"]).toBe("^4.0.0");
   });
 
   it("pins the latest MCP SDK and zod, not the servers target's corpus-locked ranges", () => {
@@ -319,16 +319,16 @@ describe("SDK floor", () => {
   // The search kit (search-filter.ts, matchesResult) arrived in 1.15.0 — `git ls-tree
   // typescript-v1.14.0 sdks/typescript/src/connector-kit/` shows no search-filter.ts — so a
   // search spec was once the one spec raised to ^1.15.0 while every other stayed at ^1.11.0.
-  // 2.0.0 still exports the kit (connector-kit/index.ts is byte-identical from 1.15.0), so the
-  // floor at the start of the 2.x line serves both, and the two cases below must agree.
-  it("gives a standalone search spec the ^3.0.0 floor, which already carries the search kit", () => {
+  // Every later major still exports the kit, so the floor at the start of the current major
+  // serves both, and the two cases below must agree.
+  it("gives a standalone search spec the ^4.0.0 floor, which already carries the search kit", () => {
     const pkg = JSON.parse(emitPackageJson(searchSpec, "standalone", "MIT").content);
-    expect(pkg.dependencies["@nimbus-dev/sdk"]).toBe("^3.0.0");
+    expect(pkg.dependencies["@nimbus-dev/sdk"]).toBe("^4.0.0");
   });
 
   it("gives a standalone spec with no search tool the same floor", () => {
     const pkg = JSON.parse(emitPackageJson(plainSpec, "standalone", "MIT").content);
-    expect(pkg.dependencies["@nimbus-dev/sdk"]).toBe("^3.0.0");
+    expect(pkg.dependencies["@nimbus-dev/sdk"]).toBe("^4.0.0");
   });
 
   it("leaves the servers floor at ^2.3.0 regardless of search", () => {
