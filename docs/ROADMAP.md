@@ -991,7 +991,7 @@ alone.
   the emitter can write something the deriver will not read, which is the asymmetry every other
   entry here exists to make visible.
 - **Multi-file connectors.** The servers target now emits `src/server.ts` and `src/tools.ts`
-  (Stage H); `--standalone` emits one source file. For the earlier measurements, the
+  (Stage H); `--standalone` keeps the server and its tools in `src/server.ts`. For the earlier measurements, the
   [Stage E bullet](#stage-e--the-corpus-tail-) carries the count, why the since-retired `bun run reach` labelled these
   `frame:tools-in-second-file` rather than as import blockers, and which stage of the deriver
   applies the label.

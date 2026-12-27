@@ -93,16 +93,16 @@ member).
 **What it would actually cost.** More than one function, and the scope is worth stating
 precisely rather than rounding to "small":
 
-- The connect site is **not** a single function. `tail()` (now in
-  `src/emit/server/server-files/glue.ts`, for the standalone target only) writes
-  the transport construction and connect for `hand-rolled` and `rest-kit` at both targets — four
-  of the six emitted shapes. It returns `undefined` for `read-only-kit`. At the standalone
-  target that style's connect is written a few functions away, by `renderRunReadOnlyGlue()`. At
-  the **monorepo** target (today's `servers` target) it is not written by this repository at all: the
-  emitted server imports `runReadOnlyMcpConnector` from `../../shared/` (`../../../shared/` now), and that module constructs and
-  connects the transport itself. So five of the six shapes are reachable from here, and the
-  sixth — `read-only-kit` × the servers target — is reachable only through a change in Nimbus. That
-  sixth is not a corner case: it is the style
+- The connect site is **not** a single function. At the standalone target `tail()`
+  (`src/emit/server/server-files/glue.ts`) writes the transport construction and connect for
+  `hand-rolled` and `rest-kit`; it returns `undefined` for `read-only-kit`, whose connect is
+  written a few functions away, by `renderRunReadOnlyGlue()`. At the `servers` target this
+  repository writes none of the three: the emitted bootstrap imports `createConnectorServer` or
+  `runReadOnlyMcpConnector` from `../../../shared/`, and those modules in nimbus-mcp-servers
+  construct and connect the transport themselves. So three of the six emitted shapes are reachable
+  from here, and the other three only through a change there. (When this was written it was five of
+  the six: `tail()` also wrote two styles at what was then the monorepo target.) The remainder is
+  not a corner case: it includes the style
   [Stage D](./ROADMAP.md#stage-d--the-read-only-kit-style-and-search-tools-x) was built for.
 - The transport cannot stay zero-argument. A handshake consumes bytes off stdin, and the peer's
   hello and its first request commonly arrive in one read, so the template hands its transport
