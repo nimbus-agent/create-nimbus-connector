@@ -3,7 +3,9 @@
 import { describe, expect, it } from "bun:test";
 import { read, type Workflow } from "../support/workflows.ts";
 
-const cla = Bun.YAML.parse(read(".github/workflows/cla.yml")) as Workflow;
+const cla = Bun.YAML.parse(read(".github/workflows/cla.yml")) as Workflow & {
+  env: { CLA_ALLOWLIST: string };
+};
 
 describe("the CLA workflow", () => {
   const mintStep = (cla.jobs["cla-assistant"]?.steps ?? []).find((s) =>
@@ -68,6 +70,25 @@ describe("the CLA workflow", () => {
       "`cla-assistant` is a required status check on main — renaming the job renames the " +
         "required context and blocks every pull request until the ruleset is edited to match",
     ).toContain("cla-assistant");
+  });
+
+  it("exempts our bots, and nobody whose login merely contains `bot`", () => {
+    // The action's own matching (checkAllowList.ts at the pinned SHA): exact, or an UNANCHORED
+    // pattern for an entry with `*`.
+    const exempt = (login: string): boolean =>
+      cla.env.CLA_ALLOWLIST.split(",").some((entry) =>
+        entry.includes("*")
+          ? new RegExp(
+              entry
+                .split("*")
+                .map((part) => part.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"))
+                .join(".*"),
+            ).test(login)
+          : entry === login,
+      );
+    const bots = ["nimbus-release-bot[bot]", "dependabot[bot]", "github-actions[bot]"];
+    expect([...bots, "asafgolombek", "claude"].filter((login) => !exempt(login))).toEqual([]);
+    expect(["robot", "talbot", "bottega", "bot", "someone"].filter(exempt)).toEqual([]);
   });
 
   it("cannot skip the required job on a pull request", () => {

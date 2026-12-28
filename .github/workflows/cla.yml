@@ -19,17 +19,14 @@ permissions: {}
 # each entry, replaces `*` with `.*`, and calls `new RegExp(pattern).test(name)` — an
 # unanchored test — against `committer.login || committer.name` (graphql.ts). So `bot*`
 # becomes /bot.*/ and exempts any committer whose name merely CONTAINS "bot", `robot`
-# included. That over-exemption is real and is accepted here rather than fixed blind:
+# included. That entry stood here until the name was read off real release PRs: #188, #180
+# and #170 here, and nimbus-sdk #41, the one release that failed without `bot*`, all carry
+# `nimbus-release-bot[bot]`, and Dependabot's carry `dependabot[bot]`. nimbus-sdk #41 failed
+# because its list then held no entry for bots at all, not even `*[bot]`.
 #
-# PR #39 removed the `bot*` entry, reasoning that GitHub App logins are suffixed
-# (`nimbus-release-bot[bot]`) so a prefix glob could never match. Release PR #35 had passed
-# with `bot*` present and release PR #41 failed without it, nothing else changed — so some
-# release-bot commit is reaching this filter under a name that `*[bot]` and the two literal
-# entries do not cover, and only the containment match caught it. Both forms stay until
-# someone reads that name off a real release PR; removing `bot*` on the reasoning above has
-# already been tried once and it broke the release.
+# `*[bot]` becomes /.*\[bot\]/, which covers them, and no person's login can hold brackets.
 env:
-  CLA_ALLOWLIST: 'bot*,*[bot],nimbus-release-bot[bot],asafgolombek,claude'
+  CLA_ALLOWLIST: '*[bot],asafgolombek,claude'
 
 # Keyed by head SHA for push events, so two commits pushed in quick succession do not
 # contend: previously both shared one group, and on PR #38 the newer commit's run was
