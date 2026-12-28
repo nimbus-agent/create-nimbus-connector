@@ -25,16 +25,21 @@ function documents(): string[] {
     .filter((l) => existsSync(join(repoRoot, l)));
 }
 
-/** The text without fenced code blocks, where neither a `#` line nor a `](` is Markdown. */
+/**
+ * The text without fenced code blocks, where neither a `#` line nor a `](` is Markdown.
+ *
+ * A fence with text after it does not close a block, and a line of backticks with more backticks
+ * after it is a code span, so it does not open one.
+ */
 function outsideFences(markdown: string): string {
   let fence: string | undefined;
   const kept: string[] = [];
-  for (const line of markdown.split("\n")) {
-    const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
-    if (fence === undefined && mark !== undefined) fence = mark;
-    else if (fence !== undefined) {
-      if (mark?.startsWith(fence)) fence = undefined;
-    } else kept.push(line);
+  for (const line of markdown.split(/\r?\n/)) {
+    const [, mark = "", rest = ""] = /^\s*(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
+    if (fence !== undefined) {
+      if (mark.startsWith(fence) && rest.trim() === "") fence = undefined;
+    } else if (mark !== "" && !(mark.startsWith("`") && rest.includes("`"))) fence = mark;
+    else kept.push(line);
   }
   return kept.join("\n");
 }
@@ -57,11 +62,14 @@ function headingAnchors(markdown: string): Set<string> {
   return anchors;
 }
 
-/** Link targets that point inside the repository: no scheme, and not inside a code span. */
+/**
+ * Link targets that point inside the repository: no scheme, and not inside a code span. Both ways
+ * to write one count: `[text](target)`, and the `[label]: target` line of a reference link.
+ */
 function relativeLinks(markdown: string): string[] {
   const prose = outsideFences(markdown).replaceAll(/(`+)(?!`)[^\n]*?\1/g, "`code`");
-  return [...prose.matchAll(/]\(([^)\s]+)\)/g)]
-    .map(([, href]) => href!)
+  return [...prose.matchAll(/]\(([^)\s]+)\)|^ {0,3}\[[^\]]+\]:\s*<?([^\s>]+)/gm)]
+    .map(([, inline, reference]) => inline ?? reference!)
     .filter((href) => !/^[a-z][a-z0-9+.-]*:/i.test(href));
 }
 
@@ -98,5 +106,24 @@ describe("relative links in the Markdown documents", () => {
       "docs/README.md: ./NOPE.md names no file",
       "docs/README.md: ./ROADMAP.md#no-such-heading names no heading of docs/ROADMAP.md",
     ]);
+  });
+
+  it("reads the target of a reference link", () => {
+    const sample = ["[a][gone] [b][here]", "", "[gone]: ./NOPE.md", "[here]: <./ROADMAP.md>"];
+    expect(brokenLinks("docs/README.md", sample.join("\n"))).toEqual([
+      "docs/README.md: ./NOPE.md names no file",
+    ]);
+  });
+
+  it.each([
+    ["a fence with text after it", ["```text", "```not-a-close", "```"]],
+    ["a shorter fence inside", ["````md", "```", "````"]],
+    ["a code span of three backticks", ["```code``` is a span"]],
+  ])("still reads a link that follows %s", (_name, before) => {
+    expect(relativeLinks([...before, "[a](./NOPE.md)"].join("\n"))).toEqual(["./NOPE.md"]);
+  });
+
+  it("does not read a link inside a fenced block", () => {
+    expect(relativeLinks(["~~~", "[a](./NOPE.md)", "~~~"].join("\n"))).toEqual([]);
   });
 });
