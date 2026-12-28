@@ -3,25 +3,9 @@
 import { describe, expect, it } from "bun:test";
 import { renderWriteHelper } from "../../../../src/emit/server/fetch-helper.ts";
 import { renderHandRolledTools } from "../../../../src/emit/server/tools-hand.ts";
-import { parseSpecSansWriteSafety } from "../../../support/write-safety.ts";
+import { handRolledSpec as spec } from "../../../support/hand-rolled-spec.ts";
 
 describe("hand-rolled write support", () => {
-  const spec = (tools: unknown[]) =>
-    parseSpecSansWriteSafety({
-      name: "zz",
-      title: "Zz",
-      displayName: "Zz",
-      description: "d.",
-      serviceLabel: "Zz",
-      style: "hand-rolled",
-      network: ["api.zz.test"],
-      syncInterval: 300,
-      minNimbusVersion: "0.2.0",
-      env: [{ vars: ["ZZ_TOKEN"], local: "headers", bindings: ["t"], auth: "bearer" }],
-      fetchHelper: { local: "zzGet", base: "https://api.zz.test", headers: "headers" },
-      tools,
-    });
-
   it("emits NO write helper for a read-only spec — this is what keeps the 6/6 fixtures byte-identical", () => {
     expect(renderWriteHelper(spec([{ name: "a", description: "A.", path: "/a" }]))).toBeUndefined();
   });

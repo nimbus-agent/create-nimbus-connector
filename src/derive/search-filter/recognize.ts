@@ -2,11 +2,11 @@
 
 import type { FieldEntry } from "../../spec.ts";
 import { type AstNode, parseModule } from "../ast.ts";
-import { blockerFor } from "../blockers.ts";
+import { blocked, blockerFor } from "../blockers.ts";
 import { createClaimSet } from "../claims.ts";
 import { matchOneFilter, matchTitleAlias } from "./filters.ts";
 import { expectedFilterNames, matchImports } from "./imports.ts";
-import { blocked, type FilterEntry, type SearchFilterDerivation } from "./result.ts";
+import type { FilterEntry, SearchFilterDerivation } from "./result.ts";
 
 /**
  * The inverse of `emitSearchFilter` (src/emit/search-filter.ts). `source` is `src/search-filter.ts`'s

@@ -6,6 +6,7 @@ import {
   parserUnavailableReason,
   parserUnavailableReasonFor,
 } from "../../src/derive/ast.ts";
+import { resolutionError } from "../support/resolution-error.ts";
 
 beforeAll(async () => {
   await initParser();
@@ -142,10 +143,6 @@ describe("parserUnavailableReasonFor", () => {
   // this diagnosis. These cover the diagnosis itself, in-process, because the subprocess form
   // cannot: Bun does not instrument child processes, so every branch below would read as
   // uncovered while being, in fact, exercised.
-  function resolutionError(code: string, extra: Record<string, unknown>): unknown {
-    return Object.assign(new Error("Cannot find module 'x' from '/y'"), { code, ...extra });
-  }
-
   it("accepts the MODULE_NOT_FOUND spelling as well as ERR_MODULE_NOT_FOUND", () => {
     const reason = parserUnavailableReasonFor(
       resolutionError("MODULE_NOT_FOUND", { specifier: "@babel/parser" }),

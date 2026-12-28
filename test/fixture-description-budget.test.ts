@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { rawFixture, realConnectorFixtures } from "./support/fixtures.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -23,19 +24,9 @@ type Spec = {
   readonly tools?: ReadonlyArray<{ readonly description?: string }>;
 };
 
-/** The real-connector fixtures: the non-`zz` `fixtures/*.spec.json`, the same set the write-tool gate uses. */
-function realConnectorFixtures(): string[] {
-  return readdirSync(join(ROOT, "fixtures"))
-    .filter((f) => f.endsWith(".spec.json"))
-    .map((f) => f.slice(0, -".spec.json".length))
-    .filter((k) => !k.startsWith("zz"))
-    .sort();
-}
-
 /** Every description string the carve-out covers: the spec's own, plus each tool's. */
 function describedCharacters(fixture: string): number {
-  const raw = readFileSync(join(ROOT, "fixtures", `${fixture}.spec.json`), "utf8");
-  const spec = JSON.parse(raw) as Spec;
+  const spec = rawFixture(fixture) as Spec;
   let n = spec.description?.length ?? 0;
   for (const tool of spec.tools ?? []) n += tool.description?.length ?? 0;
   return n;

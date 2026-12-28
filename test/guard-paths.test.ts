@@ -4,8 +4,6 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { deriveManifest } from "../src/derive/manifest.ts";
 import { renderCliTool } from "../src/emit/server/cli.ts";
 import {
@@ -14,17 +12,13 @@ import {
   genericNextSteps,
   planNextSteps,
 } from "../src/next-steps.ts";
-import { type ConnectorSpec, fetchHelperOf, parseSpec } from "../src/spec.ts";
-
-const fixture = (name: string): ConnectorSpec =>
-  parseSpec(
-    JSON.parse(readFileSync(join(import.meta.dir, "..", "fixtures", `${name}.spec.json`), "utf8")),
-  );
+import { fetchHelperOf } from "../src/spec.ts";
+import { specFixture } from "./support/fixtures.ts";
 
 const unformatted = (src: string): string => src;
 
 describe("the printed steps for a cli connector", () => {
-  const spec = fixture("zzcli");
+  const spec = specFixture("zzcli");
   const binary = spec.cli?.command[0];
 
   it("names both CLI lists when there is no checkout to read", () => {
@@ -54,7 +48,7 @@ describe("guards against a spec that skipped parseSpec", () => {
   });
 
   it('renderCliTool refuses a tool with no "command"', () => {
-    const spec = fixture("zzcli");
+    const spec = specFixture("zzcli");
     const tool = { ...spec.tools[0]!, command: undefined };
     expect(() => renderCliTool(spec, tool, true)).toThrow(
       `${tool.name}: a "cli" tool needs "command" and the connector's "cli"`,

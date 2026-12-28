@@ -19,6 +19,11 @@ export type Blocker = { kind: string; detail: string; line: number; file?: strin
 
 const MAX_DETAIL = 100;
 
+/** A refusal with one blocker that names no line of its own. */
+export function blocked(kind: string, detail: string): { ok: false; blockers: Blocker[] } {
+  return { ok: false, blockers: [{ kind, detail, line: 0 }] };
+}
+
 function calleeKind(callee: AstNode | undefined, prefix: string): string | undefined {
   if (callee === undefined) return undefined;
   const name = labelName(callee);

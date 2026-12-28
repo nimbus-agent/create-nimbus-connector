@@ -1,6 +1,4 @@
 import { beforeAll, describe, expect, it } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { initParser } from "../../src/derive/ast.ts";
 import { deriveSpec } from "../../src/derive/index.ts";
 import { generate } from "../../src/emit/index.ts";
@@ -8,6 +6,7 @@ import { formatAll, initFormatter } from "../../src/format.ts";
 import { parseSpec } from "../../src/spec.ts";
 import { displayPath } from "../../src/types.ts";
 import { writeSafety } from "../support/derivation.ts";
+import { fixtureNames, rawFixture } from "../support/fixtures.ts";
 
 /**
  * ## What this file does NOT cover
@@ -281,17 +280,6 @@ const PARTIAL_ROUND_TRIP: Record<string, PartialGap> = {};
  * reason it existed: three successive versions of its prose described gaps that had already closed.
  */
 
-/**
- * The fixture's spec as its AUTHOR wrote it — raw, not `parseSpec`'d, so a field the schema would
- * default is absent rather than filled in. `PARTIAL_ROUND_TRIP`'s `unrecovered` reads the field
- * it names from here rather than carrying a literal, so an entry cannot go on asserting against a
- * value the fixture no longer holds.
- */
-function fixtureSpec(name: string): Record<string, unknown> {
-  const specPath = join(import.meta.dir, "..", "..", "fixtures", `${name}.spec.json`);
-  return JSON.parse(readFileSync(specPath, "utf8")) as Record<string, unknown>;
-}
-
 type Target = "servers" | "standalone";
 
 /** Every path a spec emits, keyed to its content — the full file set, not just server.ts. */
@@ -318,11 +306,15 @@ beforeAll(async () => {
  * put back, where every file must match. That second pass is what turns "one file moves" into
  * "exactly these spec fields are unrecoverable, and nothing else about this fixture is wrong",
  * which is the claim `gap.reason` actually makes.
+ *
+ * `raw` is the fixture as its author wrote it. `gap.unrecovered` names fields to read from it
+ * rather than carrying their values, so an entry cannot go on asserting against a value the
+ * fixture no longer holds.
  */
 function checkReEmission(
   name: string,
   gap?: PartialGap,
-  raw: Record<string, unknown> = fixtureSpec(name),
+  raw: Record<string, unknown> = rawFixture(name),
   target: Target = targetFor(name),
 ): void {
   const files = emitToMap(raw, target);
@@ -385,10 +377,7 @@ describe("deriveSpec round-trips this repository's own output", () => {
   // an unlisted fixture is a gap nobody can see. Fail loudly rather than silently
   // skipping one added later.
   it("accounts for every fixture in fixtures/", () => {
-    const names = readdirSync(join(import.meta.dir, "..", "..", "fixtures"))
-      .filter((f) => f.endsWith(".spec.json"))
-      .map((f) => f.replace(".spec.json", ""))
-      .sort();
+    const names = fixtureNames();
     const listed = [...ROUND_TRIP, ...Object.keys(PARTIAL_ROUND_TRIP)];
     expect(names.filter((n) => !listed.includes(n))).toEqual([]);
     expect(listed.filter((n) => !names.includes(n))).toEqual([]);
@@ -401,10 +390,7 @@ describe("deriveSpec round-trips this repository's own output", () => {
   // nothing else is. A declaring fixture missing from it would throw in generate() rather than skip,
   // but one that stopped declaring would silently lose its servers round trip without this.
   it("names every standalone-only fixture — exactly the ones that declare contractVersions", () => {
-    const names = readdirSync(join(import.meta.dir, "..", "..", "fixtures"))
-      .filter((f) => f.endsWith(".spec.json"))
-      .map((f) => f.replace(".spec.json", ""));
-    const declaring = names.filter((n) => fixtureSpec(n)["contractVersions"] !== undefined).sort();
+    const declaring = fixtureNames().filter((n) => rawFixture(n)["contractVersions"] !== undefined);
     expect(declaring).toEqual([...STANDALONE_ONLY].sort());
     expect(declaring).toEqual(["zzhandshake"]);
   });
@@ -438,7 +424,7 @@ const HANDSHAKE_STYLES: Record<string, string> = {
 describe("the contract-version handshake round-trips in every style", () => {
   for (const [style, base] of Object.entries(HANDSHAKE_STYLES)) {
     it(`re-emits byte-identical standalone output for ${base} + contractVersions (${style})`, () => {
-      const raw: Record<string, unknown> = { ...fixtureSpec(base), contractVersions: ["1"] };
+      const raw: Record<string, unknown> = { ...rawFixture(base), contractVersions: ["1"] };
       expect(raw["style"]).toBe(style);
       checkReEmission(base, undefined, raw, "standalone");
     });

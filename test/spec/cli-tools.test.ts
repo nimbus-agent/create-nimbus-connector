@@ -1,17 +1,11 @@
 /** parseSpec's rules for `impl: cli` tools and the connector's `cli` block. */
 
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { parseSpec } from "../../src/spec.ts";
+import { rawFixture } from "../support/fixtures.ts";
 
 describe("cli tools — impl: cli, the cli block, command, flags and preState.command", () => {
-  const FIXTURES_DIR = join(import.meta.dir, "..", "..", "fixtures");
-  const base = (name: "zzcli" | "zzcliwrite" | "zzcliproject"): Record<string, unknown> =>
-    JSON.parse(readFileSync(join(FIXTURES_DIR, `${name}.spec.json`), "utf8")) as Record<
-      string,
-      unknown
-    >;
+  const base = (name: "zzcli" | "zzcliwrite" | "zzcliproject") => rawFixture(name);
   /** zzcli with its first tool (zzcli_list) replaced by `edit`'s result. */
   const withListTool = (edit: (t: Record<string, unknown>) => Record<string, unknown>) => {
     const s = base("zzcli");

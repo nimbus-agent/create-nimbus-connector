@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { emitManifest } from "../../src/emit/manifest.ts";
+import { fixtureNames, specFixture } from "../support/fixtures.ts";
+import { handRolledSpec } from "../support/hand-rolled-spec.ts";
 import { parseSpecSansWriteSafety } from "../support/write-safety.ts";
 
 const spec = parseSpecSansWriteSafety({
@@ -35,24 +37,8 @@ describe("emitManifest", () => {
   });
 });
 
-const hitlSpec = (tools: unknown[]) =>
-  parseSpecSansWriteSafety({
-    name: "zz",
-    title: "Zz",
-    displayName: "Zz",
-    description: "d.",
-    serviceLabel: "Zz",
-    style: "hand-rolled",
-    network: ["api.zz.test"],
-    syncInterval: 300,
-    minNimbusVersion: "0.2.0",
-    env: [{ vars: ["ZZ_TOKEN"], local: "headers", bindings: ["t"], auth: "bearer" }],
-    fetchHelper: { local: "zzGet", base: "https://api.zz.test", headers: "headers" },
-    tools,
-  });
-
 const hitl = (tools: unknown[]) =>
-  JSON.parse(emitManifest(hitlSpec(tools)).content).hitlRequired as string[];
+  JSON.parse(emitManifest(handRolledSpec(tools)).content).hitlRequired as string[];
 
 describe("hitlRequired", () => {
   it("is empty for a read-only connector", () => {
@@ -161,16 +147,13 @@ describe("contractVersions", () => {
 
   // Every fixture but the one written to declare it: a fixture that grew the field by accident
   // would silently become standalone-only, and the fixture that declares it must still emit it.
-  it("is in exactly the manifest of the fixture that declares it, zzhandshake", async () => {
-    const { readdirSync, readFileSync } = await import("node:fs");
-    const { parseSpec: parse } = await import("../../src/spec.ts");
-    const dir = new URL("../../fixtures/", import.meta.url);
-    const names = readdirSync(dir).filter((f) => f.endsWith(".spec.json"));
+  it("is in exactly the manifest of the fixture that declares it, zzhandshake", () => {
+    const names = fixtureNames();
     expect(names.length).toBeGreaterThan(0);
-    const carrying = names.filter((n) => {
-      const emitted = emitManifest(parse(JSON.parse(readFileSync(new URL(n, dir), "utf8"))));
+    const carrying = names.filter((name) => {
+      const emitted = emitManifest(specFixture(name));
       return Object.hasOwn(JSON.parse(emitted.content), "contractVersions");
     });
-    expect(carrying).toEqual(["zzhandshake.spec.json"]);
+    expect(carrying).toEqual(["zzhandshake"]);
   });
 });

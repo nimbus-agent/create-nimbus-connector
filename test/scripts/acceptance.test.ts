@@ -21,12 +21,8 @@ import {
   toolNamesMismatch,
   unexpectedChanges,
 } from "../../scripts/_lib/acceptance-plan.ts";
-import { type ConnectorSpec, parseSpec } from "../../src/spec.ts";
-
-const fixture = async (name: string): Promise<ConnectorSpec> =>
-  parseSpec(
-    JSON.parse(await Bun.file(`${import.meta.dir}/../../fixtures/${name}.spec.json`).text()),
-  );
+import type { ConnectorSpec } from "../../src/spec.ts";
+import { fixtureNames, specFixture } from "../support/fixtures.ts";
 
 describe("planFixtures", () => {
   it("refuses an empty fixture list, which would pass while checking nothing", () => {
@@ -34,7 +30,7 @@ describe("planFixtures", () => {
   });
 
   it("renames a fixture whose id is an existing connectors/<id> directory", async () => {
-    const specs = [await fixture("newrelic"), await fixture("zzwrite")];
+    const specs = [specFixture("newrelic"), specFixture("zzwrite")];
     const plan = planFixtures(new Set(["newrelic"]), new Set(), specs);
     expect(plan.map((p) => p.id)).toEqual(["newrelic-gen", "zzwrite"]);
     expect(plan[0]?.spec.name).toBe("newrelic-gen");
@@ -46,25 +42,25 @@ describe("planFixtures", () => {
   it("renames on the export key alone, with no directory present", async () => {
     // A key with no directory is a half-removed connector; generating into it would collide on
     // the exports edit, which the CLI refuses without --force.
-    const plan = planFixtures(new Set(), new Set(["./newrelic"]), [await fixture("newrelic")]);
+    const plan = planFixtures(new Set(), new Set(["./newrelic"]), [specFixture("newrelic")]);
     expect(plan.map((p) => p.id)).toEqual(["newrelic-gen"]);
   });
 
   it("keeps every fixture, in order, and never two with one id", async () => {
-    const specs = [await fixture("zzwrite"), await fixture("newrelic"), await fixture("datadog")];
+    const specs = [specFixture("zzwrite"), specFixture("newrelic"), specFixture("datadog")];
     const plan = planFixtures(new Set(["newrelic", "datadog"]), new Set(), specs);
     expect(plan.map((p) => p.id)).toEqual(["zzwrite", "newrelic-gen", "datadog-gen"]);
   });
 
   it("refuses when the renamed id collides too, rather than overwriting", async () => {
-    const spec = await fixture("newrelic");
+    const spec = specFixture("newrelic");
     expect(() => planFixtures(new Set(["newrelic", "newrelic-gen"]), new Set(), [spec])).toThrow(
       /newrelic-gen/,
     );
   });
 
   it("refuses two fixtures that plan to the same id", async () => {
-    const spec = await fixture("zzwrite");
+    const spec = specFixture("zzwrite");
     expect(() => planFixtures(new Set(), new Set(), [spec, spec])).toThrow(/zzwrite/);
   });
 });
@@ -411,11 +407,9 @@ describe("countEditProblem", () => {
 });
 
 describe("serversEligible", () => {
-  it("drops zzhandshake by name, with the note the gate prints, and keeps every other fixture in order", async () => {
+  it("drops zzhandshake by name, with the note the gate prints, and keeps every other fixture in order", () => {
     const names = ["newrelic", "zzhandshake", "zzwrite"];
-    const fixtures = await Promise.all(
-      names.map(async (name) => ({ name, spec: await fixture(name) })),
-    );
+    const fixtures = names.map((name) => ({ name, spec: specFixture(name) }));
     const { eligible, notes } = serversEligible(fixtures);
     expect(eligible.map((f) => f.name)).toEqual(["newrelic", "zzwrite"]);
     // The record passes through whole, so the raw spec stays paired with its parsed one.
@@ -426,22 +420,19 @@ describe("serversEligible", () => {
   });
 
   it("prints no note when every fixture is eligible", async () => {
-    const { eligible, notes } = serversEligible([{ spec: await fixture("newrelic") }]);
+    const { eligible, notes } = serversEligible([{ spec: specFixture("newrelic") }]);
     expect(eligible).toHaveLength(1);
     expect(notes).toEqual([]);
   });
 
   it("refuses a run left with nothing, which would pass while checking nothing", async () => {
-    const only = [{ spec: await fixture("zzhandshake") }];
+    const only = [{ spec: specFixture("zzhandshake") }];
     expect(() => serversEligible(only)).toThrow(/no servers-eligible fixtures/);
   });
 
-  it("is the only fixture the gate drops: exactly zzhandshake declares contractVersions", async () => {
-    const { readdirSync } = await import("node:fs");
-    const all = readdirSync(`${import.meta.dir}/../../fixtures`)
-      .filter((f) => f.endsWith(".spec.json"))
-      .map((f) => f.replace(".spec.json", ""));
-    const specs = await Promise.all(all.map(async (name) => ({ name, spec: await fixture(name) })));
+  it("is the only fixture the gate drops: exactly zzhandshake declares contractVersions", () => {
+    const all = fixtureNames();
+    const specs = all.map((name) => ({ name, spec: specFixture(name) }));
     const kept = new Set(serversEligible(specs).eligible.map((f) => f.name));
     expect(all.filter((n) => !kept.has(n))).toEqual(["zzhandshake"]);
   });

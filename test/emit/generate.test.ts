@@ -1,12 +1,11 @@
 import { beforeAll, describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { initParser, parseModule } from "../../src/derive/ast.ts";
 import { type Bootstrap, recognizeBootstrap } from "../../src/derive/server/bootstrap.ts";
 import { generate } from "../../src/emit/index.ts";
 import { formatAll, initFormatter } from "../../src/format.ts";
 import { parseSpec } from "../../src/spec.ts";
 import { displayPath } from "../../src/types.ts";
+import { specFixture } from "../support/fixtures.ts";
 
 const spec = parseSpec({
   name: "newrelic",
@@ -317,11 +316,6 @@ describe("generate target", () => {
   });
 });
 
-function fixture(name: string): ReturnType<typeof parseSpec> {
-  const path = join(import.meta.dir, "..", "..", "fixtures", `${name}.spec.json`);
-  return parseSpec(JSON.parse(readFileSync(path, "utf8")));
-}
-
 function file(spec: ReturnType<typeof parseSpec>, path: string): string {
   const found = generate(spec).find((f) => displayPath(f.path) === path);
   if (found === undefined) throw new Error(`no ${path} emitted`);
@@ -337,7 +331,7 @@ function bootstrapOf(spec: ReturnType<typeof parseSpec>): Bootstrap | undefined 
 }
 
 describe("servers target (the nimbus-mcp-servers layout)", () => {
-  const newrelicSpec = fixture("newrelic");
+  const newrelicSpec = specFixture("newrelic");
 
   it("servers target emits server.ts and tools.ts", () => {
     const paths = generate(newrelicSpec).map((f) => displayPath(f.path));
@@ -346,7 +340,7 @@ describe("servers target (the nimbus-mcp-servers layout)", () => {
   });
 
   it("bootstrap is the imports, the server, the register call and the start, per style", () => {
-    for (const s of [newrelicSpec, fixture("discord"), fixture("mercury")]) {
+    for (const s of [newrelicSpec, specFixture("discord"), specFixture("mercury")]) {
       expect(bootstrapOf(s)).toEqual({
         name: s.name,
         register: `register${s.title.replaceAll(/[^A-Za-z0-9]/g, "")}Tools`,
@@ -366,7 +360,7 @@ describe("servers target (the nimbus-mcp-servers layout)", () => {
   });
 
   it("hyphenated id", () => {
-    const meet = fixture("google-meet");
+    const meet = specFixture("google-meet");
     const src = file(meet, "src/tools.ts");
     expect(src).toContain("export const GOOGLE_MEET_TOOL_NAMES = [");
     expect(src).toContain("export function registerGoogleMeetTools(");
@@ -375,14 +369,14 @@ describe("servers target (the nimbus-mcp-servers layout)", () => {
 
   it("no pre-move paths", () => {
     for (const name of ["newrelic", "discord", "mercury", "zzsearch", "zzsearchstub"]) {
-      const files = generate(fixture(name));
+      const files = generate(specFixture(name));
       for (const f of files) {
         expect(f.content).not.toMatch(/(?<!\.\.\/)\.\.\/\.\.\/shared\//);
         expect(f.content).not.toContain("../../../tsconfig.base.json");
       }
-      const tsconfig = JSON.parse(file(fixture(name), "tsconfig.json")) as { extends: string };
+      const tsconfig = JSON.parse(file(specFixture(name), "tsconfig.json")) as { extends: string };
       expect(tsconfig.extends).toBe("../../tsconfig.base.json");
-      const pkg = JSON.parse(file(fixture(name), "package.json")) as { private: boolean };
+      const pkg = JSON.parse(file(specFixture(name), "package.json")) as { private: boolean };
       expect(pkg.private).toBe(true);
     }
   });
@@ -390,10 +384,7 @@ describe("servers target (the nimbus-mcp-servers layout)", () => {
 
 describe("a cli spec on the standalone target", () => {
   it("is refused by name, pointing at the target that can build it", () => {
-    const raw = JSON.parse(
-      readFileSync(join(import.meta.dir, "..", "..", "fixtures", "zzcli.spec.json"), "utf8"),
-    ) as unknown;
-    const cli = parseSpec(raw);
+    const cli = specFixture("zzcli");
     expect(() => generate(cli, { target: "standalone" })).toThrow(
       /zzcli declares "cli", which the standalone target cannot build/,
     );

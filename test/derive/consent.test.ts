@@ -15,7 +15,8 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import { initParser } from "../../src/derive/ast.ts";
 import { initFormatter } from "../../src/format.ts";
-import { emit, fixture, writeSafety } from "../support/derivation.ts";
+import { emit, writeSafety } from "../support/derivation.ts";
+import { rawFixture } from "../support/fixtures.ts";
 import { ARCHIVE, blockersAfter, derive, readOnlyKitWrite } from "./consent/consent-derivation.ts";
 
 beforeAll(async () => {
@@ -93,24 +94,24 @@ describe("recovers the write-safety fields of shapes no fixture carries", () => 
   });
 
   it("a hand-rolled write stub beside the zzwrite tools", () => {
-    const raw = fixture("zzwrite");
+    const raw = rawFixture("zzwrite");
     roundTrip({ ...raw, tools: [...(raw.tools as unknown[]), stub("zzwrite", "write")] });
   });
 
   it("a rest-kit write stub beside the zzwriterest tools", () => {
-    const raw = fixture("zzwriterest");
+    const raw = rawFixture("zzwriterest");
     roundTrip({ ...raw, tools: [...(raw.tools as unknown[]), stub("zzwriterest", "write")] });
   });
 
   it("an all-write rest-kit connector, which builds no read factory", () => {
-    const raw = fixture("zzwriterest");
+    const raw = rawFixture("zzwriterest");
     roundTrip({ ...raw, tools: (raw.tools as unknown[]).slice(1) });
   });
 
   it("a scope arg's default that only the config shows — a stub's handler reads no arg", () => {
     // The schema text never carries a default and the stub hoists nothing, so `?? "all"` in
     // scopeTargetOf is the one place this default exists in the module.
-    const raw = fixture("zzwrite");
+    const raw = rawFixture("zzwrite");
     const purge = {
       ...stub("zzwrite", "write"),
       args: { itemId: { type: "string", optional: true, default: "all" } },
@@ -119,12 +120,12 @@ describe("recovers the write-safety fields of shapes no fixture carries", () => 
   });
 
   it("a delete stub beside reads only, which takes the one effect the manifest wants", () => {
-    const raw = fixture("zzwrite");
+    const raw = rawFixture("zzwrite");
     roundTrip({ ...raw, tools: [(raw.tools as unknown[])[0], stub("zzwrite", "delete")] });
   });
 
   it("before-state paths reading a defaulted arg, a boolean arg and a |num wrapper", () => {
-    const raw = fixture("zzwrite");
+    const raw = rawFixture("zzwrite");
     const args = {
       region: { type: "string", optional: true, default: "eu" },
       deep: { type: "boolean", optional: true },
@@ -139,7 +140,7 @@ describe("recovers the write-safety fields of shapes no fixture carries", () => 
   });
 
   it("the same before-state path on rest-kit, whose read checks res.ok itself", () => {
-    const raw = fixture("zzwriterest");
+    const raw = rawFixture("zzwriterest");
     const args = { region: { type: "string", optional: true, default: "eu" } };
     const path = "/v1/${arg.region}/items/${arg.itemId|enc}";
     // The tool's own path reads `region` too. A rest-kit init callback inlines a body-only default
@@ -150,7 +151,7 @@ describe("recovers the write-safety fields of shapes no fixture carries", () => 
   });
 
   it("a static before-state path, read with no parameter, quoted or as a template", () => {
-    const raw = fixture("zzwrite");
+    const raw = rawFixture("zzwrite");
     const tools = [...(raw.tools as unknown[]), unrecoverable("zzwrite", "/v1/items/latest", {})];
     roundTrip({ ...raw, tools });
     // The template form is the connector's staticPathStyle, which the static before-state path is
@@ -163,7 +164,7 @@ describe("recovers the write-safety fields of shapes no fixture carries", () => 
   });
 
   it("a before-state path naming an env accessor", () => {
-    const raw = fixture("zzwriteonly");
+    const raw = rawFixture("zzwriteonly");
     const env = [
       ...(raw.env as unknown[]),
       { vars: ["ZZWRITEONLY_TENANT"], local: "tenant", bindings: ["t"], required: true },
@@ -178,14 +179,14 @@ describe("refuses every write-safety element in a form the emitter does not writ
   const ZZWRITEREST_CALLS = ["call:registerZzwriterestTool", "call:registerZzwriterestWriteTool"];
 
   it("a scopeTargetOf that reads its arg through anything but the bare member", () => {
-    const kinds = blockersAfter(fixture("zzwrite"), (t) =>
+    const kinds = blockersAfter(rawFixture("zzwrite"), (t) =>
       t.replace("value: args.itemId })", "value: String(args.itemId) })"),
     );
     expect(kinds).toEqual(ZZWRITE_CALLS);
   });
 
   it("a scopeTargetOf whose parameter is not `args`", () => {
-    const kinds = blockersAfter(fixture("zzwrite"), (t) =>
+    const kinds = blockersAfter(rawFixture("zzwrite"), (t) =>
       t.replace(
         'scopeTargetOf: (args) => ({ kind: "item", value: args.itemId })',
         'scopeTargetOf: (a) => ({ kind: "item", value: a.itemId })',
@@ -198,10 +199,10 @@ describe("refuses every write-safety element in a form the emitter does not writ
     // Dropped: the declared default is `"all"`, so the emitter writes `?? "all"` — reading the bare
     // member would re-emit the default this module does not carry.
     expect(
-      blockersAfter(fixture("zzwrite"), (t) => t.replace('args.scope ?? "all"', "args.scope")),
+      blockersAfter(rawFixture("zzwrite"), (t) => t.replace('args.scope ?? "all"', "args.scope")),
     ).toEqual(ZZWRITE_CALLS);
     expect(
-      blockersAfter(fixture("zzwrite"), (t) =>
+      blockersAfter(rawFixture("zzwrite"), (t) =>
         t.replace('args.scope ?? "all"', 'args.scope ?? "none"'),
       ),
     ).toEqual(ZZWRITE_CALLS);
@@ -211,12 +212,12 @@ describe("refuses every write-safety element in a form the emitter does not writ
     // `title` goes into the request body bare, so it has no default; a default the config alone
     // claims would re-emit a hoist the handler does not have.
     expect(
-      blockersAfter(fixture("zzwriteonly"), (t) =>
+      blockersAfter(rawFixture("zzwriteonly"), (t) =>
         t.replace("value: args.title })", 'value: args.title ?? "x" })'),
       ),
     ).toEqual(["call:registerWriteTool"]);
     // And a default `scopeValue` cannot write: a non-string one, on an arg no handler reads.
-    const raw = fixture("zzwrite");
+    const raw = rawFixture("zzwrite");
     const purge = {
       ...stub("zzwrite", "write"),
       args: { itemId: { type: "string", optional: true, default: "all" } },
@@ -228,7 +229,7 @@ describe("refuses every write-safety element in a form the emitter does not writ
   });
 
   it("a before-state path placeholder in no form renderPath writes", () => {
-    const kinds = blockersAfter(fixture("zzwrite"), (t) =>
+    const kinds = blockersAfter(rawFixture("zzwrite"), (t) =>
       t.replace(
         "zzwriteGet(`/v1/items/${encodeURIComponent(args.itemId)}`)",
         "zzwriteGet(`/v1/items/${escape(args.itemId)}`)",
@@ -240,7 +241,7 @@ describe("refuses every write-safety element in a form the emitter does not writ
   it("a configured write the manifest gives no effect", () => {
     // The manifest declares only "delete", so the configured POST has no effect to take — and
     // beside a consent registrar it cannot simply be left a read.
-    const files = emit(fixture("zzwrite"));
+    const files = emit(rawFixture("zzwrite"));
     const manifest = JSON.parse(files.get("nimbus.extension.json") ?? "{}") as Record<
       string,
       unknown
@@ -254,7 +255,7 @@ describe("refuses every write-safety element in a form the emitter does not writ
 
   it("a scopeTargetOf with its two members swapped, or an extra one", () => {
     expect(
-      blockersAfter(fixture("zzwrite"), (t) =>
+      blockersAfter(rawFixture("zzwrite"), (t) =>
         t.replace(
           '({ kind: "item", value: args.itemId })',
           '({ value: args.itemId, kind: "item" })',
@@ -262,7 +263,7 @@ describe("refuses every write-safety element in a form the emitter does not writ
       ),
     ).toEqual(ZZWRITE_CALLS);
     expect(
-      blockersAfter(fixture("zzwrite"), (t) =>
+      blockersAfter(rawFixture("zzwrite"), (t) =>
         t.replace(
           '({ kind: "item", value: args.itemId })',
           '({ kind: "item", value: args.itemId, x: 1 })',
@@ -272,14 +273,14 @@ describe("refuses every write-safety element in a form the emitter does not writ
   });
 
   it("a config literal with an extra member", () => {
-    const kinds = blockersAfter(fixture("zzwrite"), (t) =>
+    const kinds = blockersAfter(rawFixture("zzwrite"), (t) =>
       t.replace("recoverable: true,", "recoverable: true,\n      audited: true,"),
     );
     expect(kinds).toEqual(ZZWRITE_CALLS);
   });
 
   it("a config literal with its members reordered", () => {
-    const kinds = blockersAfter(fixture("zzwrite"), (t) =>
+    const kinds = blockersAfter(rawFixture("zzwrite"), (t) =>
       t.replace(
         'mutates: "item.create",\n      recoverable: true,',
         'recoverable: true,\n      mutates: "item.create",',
@@ -289,7 +290,7 @@ describe("refuses every write-safety element in a form the emitter does not writ
   });
 
   it("a config literal with a quoted key", () => {
-    const kinds = blockersAfter(fixture("zzwrite"), (t) =>
+    const kinds = blockersAfter(rawFixture("zzwrite"), (t) =>
       t.replace('mutates: "item.create"', '"mutates": "item.create"'),
     );
     expect(kinds).toEqual(ZZWRITE_CALLS);
@@ -297,12 +298,12 @@ describe("refuses every write-safety element in a form the emitter does not writ
 
   it("a recoverable write that captures a before-state, and an unrecoverable one that does not", () => {
     expect(
-      blockersAfter(fixture("zzwrite"), (t) =>
+      blockersAfter(rawFixture("zzwrite"), (t) =>
         t.replace("recoverable: false,", "recoverable: true,"),
       ),
     ).toEqual(ZZWRITE_CALLS);
     expect(
-      blockersAfter(fixture("zzwriteonly"), (t) =>
+      blockersAfter(rawFixture("zzwriteonly"), (t) =>
         t.replace("recoverable: true,", "recoverable: false,"),
       ),
     ).toEqual(["call:registerWriteTool"]);
@@ -310,13 +311,13 @@ describe("refuses every write-safety element in a form the emitter does not writ
 
   it("a hand-rolled capturePreState with a different body", () => {
     expect(
-      blockersAfter(fixture("zzwrite"), (t) =>
+      blockersAfter(rawFixture("zzwrite"), (t) =>
         t.replace("({\n        before:", "({\n        prior:"),
       ),
     ).toEqual(ZZWRITE_CALLS);
     // Not async, or through some function other than the read helper.
     expect(
-      blockersAfter(fixture("zzwrite"), (t) =>
+      blockersAfter(rawFixture("zzwrite"), (t) =>
         t.replace(
           "async (args) => ({\n        before: await zzwriteGet(",
           "(args) => ({\n        before: zzwriteGet(",
@@ -324,14 +325,14 @@ describe("refuses every write-safety element in a form the emitter does not writ
       ),
     ).toEqual(ZZWRITE_CALLS);
     expect(
-      blockersAfter(fixture("zzwrite"), (t) =>
+      blockersAfter(rawFixture("zzwrite"), (t) =>
         t.replace("before: await zzwriteGet(", "before: await zzwriteGetSend("),
       ),
     ).toEqual(ZZWRITE_CALLS);
   });
 
   it("a before-state path that reads a defaulted arg without its default", () => {
-    const raw = fixture("zzwrite");
+    const raw = rawFixture("zzwrite");
     const args = { region: { type: "string", optional: true, default: "eu" } };
     const tools = [
       ...(raw.tools as unknown[]),
@@ -344,7 +345,7 @@ describe("refuses every write-safety element in a form the emitter does not writ
   });
 
   it("a rest-kit capturePreState with a different body", () => {
-    const raw = fixture("zzwriterest");
+    const raw = rawFixture("zzwriterest");
     // The error message cut at another length.
     expect(blockersAfter(raw, (t) => t.replace("slice(0, 300)", "slice(0, 400)"))).toEqual(
       ZZWRITEREST_CALLS,

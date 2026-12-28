@@ -2,6 +2,7 @@
 
 import { capitalize, titleIdentifier } from "../../spec.ts";
 import { type AstNode, parseModule } from "../ast.ts";
+import { blocked } from "../blockers.ts";
 import { createClaimSet } from "../claims.ts";
 import type { ManifestFields } from "../manifest.ts";
 import {
@@ -13,7 +14,7 @@ import {
 import type { Frame } from "../server/frame.ts";
 import { kitImportMismatch } from "../server/kit-imports.ts";
 import { assemble } from "./by-style.ts";
-import { blocked, type Derivation, optional, type SourceFiles } from "./derivation.ts";
+import { type Derivation, optional, type SourceFiles } from "./derivation.ts";
 
 /** `register<X>Tools`, as `registerToolsFn` (src/emit/server/bootstrap.ts) builds it. */
 function registerToolsFor(title: string): string {

@@ -1,11 +1,10 @@
 /** Probes every string field of every spec with a marker and records which ones reach emitted source unquoted. */
 
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { generate } from "../../src/emit/index.ts";
 import { emitWiring } from "../../src/emit/wiring.ts";
 import { type ConnectorSpec, parseSpec } from "../../src/spec.ts";
 import type { GeneratedFile } from "../../src/types.ts";
+import { fixtureNames, rawFixture } from "../support/fixtures.ts";
 
 export const RAW_MARKER = 'Zq"Zq';
 
@@ -22,8 +21,6 @@ export const HAZARDS: readonly (readonly [string, string])[] = [
   ["an interpolation opener, whose expression is evaluated", "Zq${Zq"],
   ["a backslash, which escapes the character after it", "Zq\\Zq"],
 ];
-
-const FIXTURES = join(import.meta.dir, "..", "..", "fixtures");
 
 export type Leaf = { readonly path: readonly (string | number)[]; readonly value: string };
 
@@ -76,9 +73,7 @@ export function fileKind(path: readonly string[]): string {
   return joined.replace(/^[a-z0-9-]+-(sync|mapping)\.ts$/, "*-$1.ts");
 }
 
-export const specDocuments = readdirSync(FIXTURES)
-  .filter((f) => f.endsWith(".spec.json"))
-  .map((f) => ({ file: f, doc: JSON.parse(readFileSync(join(FIXTURES, f), "utf8")) as unknown }));
+export const specDocuments = fixtureNames().map((name) => ({ name, doc: rawFixture(name) }));
 
 /**
  * Every emitted file a spec produces, for both targets, plus the Gateway wiring when it has one.

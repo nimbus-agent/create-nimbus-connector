@@ -1,12 +1,9 @@
 import { beforeAll, describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { initParser } from "../../src/derive/ast.ts";
 import { deriveSpec } from "../../src/derive/index.ts";
-import { generate } from "../../src/emit/index.ts";
-import { formatAll, initFormatter } from "../../src/format.ts";
-import { parseSpec } from "../../src/spec.ts";
-import { displayPath } from "../../src/types.ts";
+import { initFormatter } from "../../src/format.ts";
+import { emit } from "../support/derivation.ts";
+import { rawFixture } from "../support/fixtures.ts";
 
 /**
  * Enum arguments, a query `map` over them, and a `pathWhen` guard carrying its own query, read
@@ -22,16 +19,6 @@ beforeAll(async () => {
   await initParser();
 });
 
-function fixture(name: string): Record<string, unknown> {
-  return JSON.parse(
-    readFileSync(join(import.meta.dir, "..", "..", "fixtures", `${name}.spec.json`), "utf8"),
-  );
-}
-
-function emitSpec(raw: unknown): Map<string, string> {
-  return new Map(formatAll(generate(parseSpec(raw))).map((f) => [displayPath(f.path), f.content]));
-}
-
 /**
  * A fixture's output. `<name>+hand` is that fixture with `fetchHelper.handWritten`, so a row can
  * reach the hand-written helpers' `new URL` query run, which a servers-target spec otherwise
@@ -39,11 +26,11 @@ function emitSpec(raw: unknown): Map<string, string> {
  */
 function emitted(name: string): Map<string, string> {
   const [base, hand] = name.split("+");
-  const spec = fixture(base!);
+  const spec = rawFixture(base!);
   if (hand === "hand") {
     spec["fetchHelper"] = { ...(spec["fetchHelper"] as object), handWritten: true };
   }
-  return emitSpec(spec);
+  return emit(spec);
 }
 
 function derive(files: Map<string, string>) {
@@ -90,7 +77,7 @@ describe("enum arguments and query maps, read back", () => {
   it("re-emits a ladder that mixes a plain guard with a query guard", () => {
     // The plain guard has no base prefix to take off while its neighbour does — the one ladder
     // shape no fixture has, since each fixture's ladder is all of one kind.
-    const spec = fixture("zzcond");
+    const spec = rawFixture("zzcond");
     const tools = spec["tools"] as Record<string, unknown>[];
     tools[1] = {
       ...tools[1],
@@ -100,11 +87,11 @@ describe("enum arguments and query maps, read back", () => {
         owner: { type: "string", optional: true },
       },
     };
-    const files = emitSpec(spec);
+    const files = emit(spec);
     const result = derive(files);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(emitSpec(result.spec)).toEqual(files);
+    expect(emit(result.spec)).toEqual(files);
   });
 
   it.each([

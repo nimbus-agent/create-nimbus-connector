@@ -1,12 +1,12 @@
 import { beforeAll, describe, expect, it } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { parse } from "@babel/parser";
 import { generate } from "../src/emit/index.ts";
 import { emitWiring } from "../src/emit/wiring.ts";
 import { formatAll, initFormatter } from "../src/format.ts";
 import { type ConnectorSpec, parseSpec } from "../src/spec.ts";
 import { RESERVED_IDENTIFIERS } from "../src/validate.ts";
+import { isNode } from "./support/babel-node.ts";
+import { fixtureNames, rawFixture } from "./support/fixtures.ts";
 
 /**
  * Every name the emitted code reads without declaring it — its FREE identifiers — checked
@@ -30,15 +30,6 @@ import { RESERVED_IDENTIFIERS } from "../src/validate.ts";
  * test/derive/ast.test.ts already makes ("@babel/parser cannot be made unresolvable in-process
  * in a repo that has it").
  */
-
-const FIXTURES = join(import.meta.dir, "..", "fixtures");
-
-/* eslint-disable-next-line -- structural walk over Babel nodes, which are untyped here. */
-type Node = Record<string, unknown> & { type: string };
-
-function isNode(value: unknown): value is Node {
-  return typeof value === "object" && value !== null && typeof (value as Node).type === "string";
-}
 
 /** Every name a binding pattern introduces. */
 function collectPattern(pattern: unknown, out: Set<string>): void {
@@ -279,7 +270,7 @@ const SYNTHETIC: readonly (readonly [string, unknown])[] = [
  * so an entry cannot drop out of a target unnoticed.
  */
 const STANDALONE_ONLY = new Set([
-  "zzhandshake.spec.json",
+  "zzhandshake",
   "contractVersions, standalone read-only-kit + search",
   "contractVersions, standalone hand-rolled",
 ]);
@@ -299,9 +290,9 @@ let sources: { readonly label: string; readonly free: ReadonlySet<string> }[] = 
 
 beforeAll(async () => {
   await initFormatter();
-  const documents: (readonly [string, unknown])[] = readdirSync(FIXTURES)
-    .filter((f) => f.endsWith(".spec.json"))
-    .map((f) => [f, JSON.parse(readFileSync(join(FIXTURES, f), "utf8")) as unknown] as const);
+  const documents: (readonly [string, unknown])[] = fixtureNames().map(
+    (name) => [name, rawFixture(name)] as const,
+  );
 
   const out: { label: string; free: ReadonlySet<string> }[] = [];
   for (const [label, doc] of [...documents, ...SYNTHETIC]) {

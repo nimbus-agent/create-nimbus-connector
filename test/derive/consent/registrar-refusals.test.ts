@@ -3,7 +3,7 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import { initParser } from "../../../src/derive/ast.ts";
 import { initFormatter } from "../../../src/format.ts";
-import { fixture } from "../../support/derivation.ts";
+import { rawFixture } from "../../support/fixtures.ts";
 import { blockersAfter, readOnlyKitWrite } from "./consent-derivation.ts";
 
 beforeAll(async () => {
@@ -17,7 +17,7 @@ describe("refuses every write-safety element in a form the emitter does not writ
   it("a cast on a hand-rolled or rest-kit write connector's server", () => {
     for (const name of ["zzwrite", "zzwriterest"]) {
       expect(
-        blockersAfter(fixture(name), (t) =>
+        blockersAfter(rawFixture(name), (t) =>
           t.replace(
             "createWriteToolRegistrar(server, {",
             "createWriteToolRegistrar(server as ConsentServer, {",
@@ -40,17 +40,17 @@ describe("refuses every write-safety element in a form the emitter does not writ
 
   it("a write registrar whose connector or scope env is not the connector's own", () => {
     expect(
-      blockersAfter(fixture("zzwrite"), (t) =>
+      blockersAfter(rawFixture("zzwrite"), (t) =>
         t.replace('connector: "zzwrite"', 'connector: "other"'),
       ),
     ).toEqual(["frame:write-registrar"]);
     expect(
-      blockersAfter(fixture("zzwrite"), (t) =>
+      blockersAfter(rawFixture("zzwrite"), (t) =>
         t.replace("NIMBUS_MCP_ZZWRITE_WRITE_SCOPE", "ZZWRITE_WRITE_SCOPE"),
       ),
     ).toEqual(["frame:write-registrar"]);
     expect(
-      blockersAfter(fixture("zzwrite"), (t) =>
+      blockersAfter(rawFixture("zzwrite"), (t) =>
         t.replace('scopeKinds: ["item"],', 'scopeKinds: ["item"],\n    budget: 3,'),
       ),
     ).toEqual(["frame:write-registrar"]);
@@ -58,10 +58,12 @@ describe("refuses every write-safety element in a form the emitter does not writ
 
   it("a server typed without ConsentServer beside a write registrar, and with it beside none", () => {
     expect(
-      blockersAfter(fixture("zzwrite"), (t) => t.replace("server: ConsentServer & {", "server: {")),
+      blockersAfter(rawFixture("zzwrite"), (t) =>
+        t.replace("server: ConsentServer & {", "server: {"),
+      ),
     ).toEqual(["frame:register-signature"]);
     const readOnly = {
-      ...fixture("zzwrite"),
+      ...rawFixture("zzwrite"),
       writeScope: undefined,
       tools: [{ name: "zzwrite_item_list", description: "List items.", path: "/v1/items" }],
     };
@@ -76,7 +78,7 @@ describe("refuses every write-safety element in a form the emitter does not writ
     // parseSpec refuses both ("at least one scope kind", "more than once"), so no spec emits them.
     for (const kinds of ["[]", '["item", "item"]']) {
       expect(
-        blockersAfter(fixture("zzwrite"), (t) =>
+        blockersAfter(rawFixture("zzwrite"), (t) =>
           t.replace('scopeKinds: ["item"]', `scopeKinds: ${kinds}`),
         ),
       ).toEqual(["frame:write-registrar"]);
@@ -104,15 +106,15 @@ describe("refuses every write-safety element in a form the emitter does not writ
     // An extra name, a dropped `requireProcessEnv` (a before-state read still calls it), and the
     // registrar primitives on a connector that builds no plain registrar.
     expect(
-      blockersAfter(fixture("zzwriterest"), (t) =>
+      blockersAfter(rawFixture("zzwriterest"), (t) =>
         t.replace("makeRestWriteToolRegistrar,", "makeRestWriteToolRegistrar,\n  bogusExtra,"),
       ),
     ).toEqual(["kit-import-mismatch"]);
     expect(
-      blockersAfter(fixture("zzwriterest"), (t) => t.replace(/requireProcessEnv,?\s*/, "")),
+      blockersAfter(rawFixture("zzwriterest"), (t) => t.replace(/requireProcessEnv,?\s*/, "")),
     ).toEqual(["kit-import-mismatch"]);
     expect(
-      blockersAfter(fixture("zzwriteonly"), (t) =>
+      blockersAfter(rawFixture("zzwriteonly"), (t) =>
         t.replace(
           /import \{([^}]*)\} from "..\/..\/..\/shared\/mcp-tool-kit.ts"/,
           'import {$1, createZodToolRegistrar } from "../../../shared/mcp-tool-kit.ts"',
@@ -121,17 +123,17 @@ describe("refuses every write-safety element in a form the emitter does not writ
     ).toEqual(["kit-import-mismatch"]);
     // A name aliased differently, a kit imported as a type, or imported twice.
     expect(
-      blockersAfter(fixture("zzwrite"), (t) =>
+      blockersAfter(rawFixture("zzwrite"), (t) =>
         t.replace("mcpJsonResult as jsonResult,", "mcpJsonResult as json2,"),
       ),
     ).toContain("kit-import-mismatch");
     expect(
-      blockersAfter(fixture("zzwriterest"), (t) =>
+      blockersAfter(rawFixture("zzwriterest"), (t) =>
         t.replace("import {\n  makeRestToolRegistrar,", "import type {\n  makeRestToolRegistrar,"),
       ),
     ).toEqual(["kit-import-mismatch"]);
     expect(
-      blockersAfter(fixture("zzwrite"), (t) =>
+      blockersAfter(rawFixture("zzwrite"), (t) =>
         t.replace(
           'import { z } from "zod";',
           'import { z } from "zod";\nimport { requireProcessEnv } from "../../../shared/mcp-tool-kit.ts";',
@@ -142,7 +144,7 @@ describe("refuses every write-safety element in a form the emitter does not writ
 
   it("a consent import with an extra name", () => {
     expect(
-      blockersAfter(fixture("zzwrite"), (t) =>
+      blockersAfter(rawFixture("zzwrite"), (t) =>
         t.replace(
           "import { type ConsentServer, createWriteToolRegistrar }",
           "import { type ConsentServer, createWriteToolRegistrar, other }",
@@ -156,13 +158,15 @@ describe("refuses every write-safety element in a form the emitter does not writ
       ['({ kind: "item", value: args.itemId })', "({ kind: `item`, value: args.itemId })"],
       ['({ kind: "item", value: args.itemId })', '({ kind: "item", value: `${args.itemId}` })'],
     ] as const) {
-      expect(blockersAfter(fixture("zzwrite"), (t) => t.replace(from, to))).toEqual(ZZWRITE_CALLS);
+      expect(blockersAfter(rawFixture("zzwrite"), (t) => t.replace(from, to))).toEqual(
+        ZZWRITE_CALLS,
+      );
     }
   });
 
   it("a capturePreState with an extra member, or a block body", () => {
     expect(
-      blockersAfter(fixture("zzwrite"), (t) =>
+      blockersAfter(rawFixture("zzwrite"), (t) =>
         t.replace(
           "before: await zzwriteGet(`/v1/items/${encodeURIComponent(args.itemId)}`),",
           "before: await zzwriteGet(`/v1/items/${encodeURIComponent(args.itemId)}`),\n        at: 1,",
@@ -170,7 +174,7 @@ describe("refuses every write-safety element in a form the emitter does not writ
       ),
     ).toEqual(ZZWRITE_CALLS);
     expect(
-      blockersAfter(fixture("zzwrite"), (t) =>
+      blockersAfter(rawFixture("zzwrite"), (t) =>
         t.replace(
           "capturePreState: async (args) => ({\n        before: await zzwriteGet(`/v1/items/${encodeURIComponent(args.itemId)}`),\n      }),",
           "capturePreState: async (args) => {\n        return { before: await zzwriteGet(`/v1/items/${encodeURIComponent(args.itemId)}`) };\n      },",
@@ -181,7 +185,7 @@ describe("refuses every write-safety element in a form the emitter does not writ
 
   it("a consent import in any but the emitted form", () => {
     expect(
-      blockersAfter(fixture("zzwrite"), (t) =>
+      blockersAfter(rawFixture("zzwrite"), (t) =>
         t.replace(
           "import { type ConsentServer, createWriteToolRegistrar }",
           "import { createWriteToolRegistrar, type ConsentServer }",
@@ -191,7 +195,7 @@ describe("refuses every write-safety element in a form the emitter does not writ
   });
 
   it("a read registrar no read tool uses, beside the write registrar", () => {
-    const kinds = blockersAfter(fixture("zzwriteonly"), (t) =>
+    const kinds = blockersAfter(rawFixture("zzwriteonly"), (t) =>
       t.replace(
         "  const registerWriteTool =",
         "  const reg = createZodToolRegistrar(createRegisterSimpleTool(server));\n  const registerWriteTool =",
@@ -204,7 +208,7 @@ describe("refuses every write-safety element in a form the emitter does not writ
     // zzwrite_item_create re-registered through `reg`, its config dropped: beside the consent
     // registrar, only a configured tool can carry a write effect, so the manifest's "write" has
     // nowhere to go.
-    const kinds = blockersAfter(fixture("zzwrite"), (t) =>
+    const kinds = blockersAfter(rawFixture("zzwrite"), (t) =>
       t.replace(
         /registerWriteTool\(\n\s+"zzwrite_item_create",\n\s+\{[\s\S]*?\n\s+\},\n/,
         'reg(\n    "zzwrite_item_create",\n',
@@ -217,7 +221,7 @@ describe("refuses every write-safety element in a form the emitter does not writ
     // A read-only connector given the consent import, the ConsentServer parameter and the
     // registrar: everything the frame wants, and nothing that calls it.
     const readOnly = {
-      ...fixture("zzwrite"),
+      ...rawFixture("zzwrite"),
       writeScope: undefined,
       tools: [{ name: "zzwrite_item_list", description: "List items.", path: "/v1/items" }],
     };
@@ -268,7 +272,7 @@ describe("refuses every write-safety element in a form the emitter does not writ
   });
 
   it("a rest-kit write factory in any but the emitted form", () => {
-    const raw = fixture("zzwriterest");
+    const raw = rawFixture("zzwriterest");
     // Longhand, rather than the shorthand the emitter writes.
     expect(
       blockersAfter(raw, (t) =>
@@ -294,7 +298,7 @@ describe("refuses every write-safety element in a form the emitter does not writ
   });
 
   it("a rest-kit write factory whose name no title reproduces beside the read one", () => {
-    const raw = fixture("zzwriterest");
+    const raw = rawFixture("zzwriterest");
     const kinds = blockersAfter(raw, (t) =>
       t.replaceAll("registerZzwriterestWriteTool", "registerZzWriteTool"),
     );

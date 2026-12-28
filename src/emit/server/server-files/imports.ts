@@ -1,5 +1,6 @@
 /** The import block of each style and target. */
 
+import { byCodeUnit } from "../../../by-code-unit.ts";
 import { type ConnectorSpec, consentWriteTools } from "../../../spec.ts";
 import type { GenerateTarget } from "../../index.ts";
 import {
@@ -19,7 +20,6 @@ import {
 import { jsonApiImportNames } from "../fetch-helper.ts";
 import {
   biomeNamedImportOrder,
-  compareStrings,
   declaresHandshake,
   ENV_JSON_API,
   filterSpecifier,
@@ -65,7 +65,7 @@ function filterImport(spec: ConnectorSpec, target: GenerateTarget): string | und
 type RelativeImportBlock = { readonly from: string; readonly lines: readonly string[] };
 
 function sortedRelativeImportLines(blocks: readonly RelativeImportBlock[]): string[] {
-  return [...blocks].sort((a, b) => compareStrings(a.from, b.from)).flatMap((b) => b.lines);
+  return [...blocks].sort((a, b) => byCodeUnit(a.from, b.from)).flatMap((b) => b.lines);
 }
 
 /**

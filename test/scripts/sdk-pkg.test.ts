@@ -17,7 +17,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   assertLocalSdkBuilt,
@@ -27,14 +27,12 @@ import {
 } from "../../scripts/_lib/sdk-pkg.ts";
 import { generate } from "../../src/emit/index.ts";
 import { formatAll, initFormatter } from "../../src/format.ts";
-import { parseSpec } from "../../src/spec.ts";
 import { displayPath } from "../../src/types.ts";
+import { specFixture } from "../support/fixtures.ts";
 import { tempDirs } from "../support/tmp.ts";
 
 const tmp = tempDirs();
 afterAll(tmp.cleanup);
-
-const repoRoot = join(import.meta.dir, "..", "..");
 
 /** A directory that passes resolveSdkRoot's marker check (sdks/typescript/package.json). */
 function fakeSdkCheckout(): string {
@@ -162,10 +160,7 @@ describe("withLocalSdk", () => {
 
   /** The package.json the generator really emits for a fixture — the document the harnesses edit. */
   function emittedPackageJson(fixture: string): string {
-    const spec = parseSpec(
-      JSON.parse(readFileSync(join(repoRoot, "fixtures", `${fixture}.spec.json`), "utf8")),
-    );
-    const pkg = formatAll(generate(spec, { target: "standalone" })).find(
+    const pkg = formatAll(generate(specFixture(fixture), { target: "standalone" })).find(
       (f) => displayPath(f.path) === "package.json",
     );
     if (pkg === undefined) throw new Error(`${fixture} emitted no package.json`);

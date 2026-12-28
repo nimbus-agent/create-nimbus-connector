@@ -7,6 +7,7 @@ import {
   formatterUnavailableReasonFor,
   initFormatter,
 } from "../src/format.ts";
+import { resolutionError } from "./support/resolution-error.ts";
 
 beforeAll(async () => {
   await initFormatter();
@@ -158,10 +159,6 @@ describe("formatterUnavailableReasonFor", () => {
   // uncovered while being, in fact, exercised. Both layers are kept deliberately — deleting
   // the subprocess tests would leave the wiring unproven, and deleting these would leave the
   // branch table unable to show a regression in the misdiagnosis guard.
-  function resolutionError(code: string, extra: Record<string, unknown>): unknown {
-    return Object.assign(new Error("Cannot find module 'x' from '/y'"), { code, ...extra });
-  }
-
   it("says 'not installed' when the missing specifier is js-api itself", () => {
     const reason = formatterUnavailableReasonFor(
       resolutionError("ERR_MODULE_NOT_FOUND", { specifier: "@biomejs/js-api/nodejs" }),

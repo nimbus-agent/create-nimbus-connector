@@ -7,7 +7,7 @@
  */
 
 import { beforeAll, describe, expect, it } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initFormatter } from "../src/format.ts";
@@ -27,12 +27,8 @@ import {
   WRITE_SCOPE_DIR,
   WRITE_SCOPE_TABLE,
 } from "../src/next-steps.ts";
-import { type ConnectorSpec, parseSpec } from "../src/spec.ts";
-
-const fixture = (name: string): ConnectorSpec =>
-  parseSpec(
-    JSON.parse(readFileSync(join(import.meta.dir, "..", "fixtures", `${name}.spec.json`), "utf8")),
-  );
+import type { ConnectorSpec } from "../src/spec.ts";
+import { specFixture } from "./support/fixtures.ts";
 
 const GATES = [
   '  test("sees them", () => {',
@@ -115,7 +111,7 @@ describe("bumpConnectorCount", () => {
 });
 
 describe("planNextSteps for a read-only connector", () => {
-  const plan = planNextSteps(fixture("zzreadonly"), read, identity);
+  const plan = planNextSteps(specFixture("zzreadonly"), read, identity);
 
   it("bumps the count by one and the total and no-writes counts in the launcher doc", () => {
     expect(plan.manual).toEqual([]);
@@ -132,7 +128,7 @@ describe("planNextSteps for a read-only connector", () => {
 });
 
 describe("planNextSteps for a cli connector", () => {
-  const plan = planNextSteps(fixture("zzcli"), read, identity);
+  const plan = planNextSteps(specFixture("zzcli"), read, identity);
   const after = apply(FILES, plan.edits);
 
   it("lists it in CLI_BACKED with the binary its command line starts with", async () => {
@@ -171,12 +167,12 @@ describe("planNextSteps for a cli connector", () => {
       ...FILES,
       [CLI_GUARDS_TEST]: "const EXPECTED_SPAWNING = [...OTHERS];\n",
     };
-    const p = planNextSteps(fixture("zzcli"), (rel) => broken[rel], identity);
+    const p = planNextSteps(specFixture("zzcli"), (rel) => broken[rel], identity);
     expect(p.manual).toEqual([
       `${CLI_GUARDS_TEST}: add "zzcli" to EXPECTED_SPAWNING in sorted position.`,
     ]);
     const missing = planNextSteps(
-      fixture("zzcli"),
+      specFixture("zzcli"),
       (rel) => (rel === CLI_BACKED_LIST ? undefined : FILES[rel]),
       identity,
     );
@@ -184,14 +180,14 @@ describe("planNextSteps for a cli connector", () => {
   });
 
   it("prints neither edit for a connector with no cli tools", () => {
-    const files = planNextSteps(fixture("zzreadonly"), read, identity).edits.map((e) => e.file);
+    const files = planNextSteps(specFixture("zzreadonly"), read, identity).edits.map((e) => e.file);
     expect(files).not.toContain(CLI_BACKED_LIST);
     expect(files).not.toContain(CLI_GUARDS_TEST);
   });
 });
 
 describe("planNextSteps for a write connector", () => {
-  const spec = fixture("zzwrite");
+  const spec = specFixture("zzwrite");
   const plan = planNextSteps(spec, read, identity);
   const after = apply(FILES, plan.edits);
 
@@ -283,7 +279,7 @@ describe("planNextSteps for a write connector", () => {
 
 describe("a step that cannot be computed precisely is manual, never guessed", () => {
   it("names each file that is missing", () => {
-    const plan = planNextSteps(fixture("zzwrite"), () => undefined, identity);
+    const plan = planNextSteps(specFixture("zzwrite"), () => undefined, identity);
     expect(plan.edits).toEqual([]);
     const manual = plan.manual.join("\n");
     for (const f of [GATES_TEST, LAUNCHER_DOC, WRITE_SCOPE_TABLE]) expect(manual).toContain(f);
@@ -295,7 +291,7 @@ describe("a step that cannot be computed precisely is manual, never guessed", ()
       [LAUNCHER_DOC]: `${DOC}${DOC}`,
       [GATES_TEST]: `${GATES}${GATES}`,
     };
-    const plan = planNextSteps(fixture("zzreadonly"), (r) => twice[r], identity);
+    const plan = planNextSteps(specFixture("zzreadonly"), (r) => twice[r], identity);
     expect(plan.edits).toEqual([]);
     // The count, and both launcher-doc phrases a read-only connector moves.
     expect(plan.manual).toHaveLength(3);
@@ -307,20 +303,20 @@ describe("a step that cannot be computed precisely is manual, never guessed", ()
       [WRITE_SCOPE_TABLE]:
         'import { registerAppleTools } from "../../connectors/apple/src/tools.ts";\n',
     };
-    expect(planNextSteps(fixture("zzwrite"), (r) => noTable[r], identity).manual.join()).toContain(
-      "no single WORK_WRITES table",
-    );
+    expect(
+      planNextSteps(specFixture("zzwrite"), (r) => noTable[r], identity).manual.join(),
+    ).toContain("no single WORK_WRITES table");
     const noImports: Record<string, string> = {
       ...FILES,
       [WRITE_SCOPE_TABLE]: WRITE_SCOPE.replace(/^import .*connectors.*\n/gm, ""),
     };
     expect(
-      planNextSteps(fixture("zzwrite"), (r) => noImports[r], identity).manual.join(),
+      planNextSteps(specFixture("zzwrite"), (r) => noImports[r], identity).manual.join(),
     ).toContain("no ../../connectors import");
   });
 
   it("refuses a write tool with no scopeTarget or mutates to derive a case from", () => {
-    const spec = fixture("zzwrite");
+    const spec = specFixture("zzwrite");
     const tools = spec.tools.map((t) => (t.effect === "read" ? t : { ...t, mutates: undefined }));
     const plan = planNextSteps({ ...spec, tools } as ConnectorSpec, read, identity);
     expect(plan.manual.join()).toContain(WRITE_SCOPE_TABLE);
@@ -329,7 +325,7 @@ describe("a step that cannot be computed precisely is manual, never guessed", ()
 
 describe("render and parse", () => {
   it("round-trips every edit, and counts them in the header", () => {
-    const plan = planNextSteps(fixture("zzwrite"), read, identity);
+    const plan = planNextSteps(specFixture("zzwrite"), read, identity);
     const printed = renderNextSteps(plan);
     expect(printed).toContain(`next-step 1/${plan.edits.length}:`);
     const parsed = parseNextSteps(`Created x/\n${printed}\nmore output\n`);
@@ -340,14 +336,14 @@ describe("render and parse", () => {
   });
 
   it("carries manual steps through, so the gate can refuse them", () => {
-    const plan = planNextSteps(fixture("zzwrite"), () => undefined, identity);
+    const plan = planNextSteps(specFixture("zzwrite"), () => undefined, identity);
     const parsed = parseNextSteps(renderNextSteps(plan));
     expect(parsed.manual).toHaveLength(plan.manual.length);
     expect(parsed.manual.length).toBeGreaterThan(0);
   });
 
   it("refuses output whose step numbering has a gap or an unterminated block", () => {
-    const printed = renderNextSteps(planNextSteps(fixture("zzreadonly"), read, identity));
+    const printed = renderNextSteps(planNextSteps(specFixture("zzreadonly"), read, identity));
     const lines = printed.split("\n");
     const dropFirst = lines.filter((l) => !l.startsWith("next-step 1/")).join("\n");
     expect(() => parseNextSteps(dropFirst)).toThrow(/next-step/);
@@ -355,7 +351,7 @@ describe("render and parse", () => {
   });
 
   it("refuses output that stops before its declared step count", () => {
-    const printed = renderNextSteps(planNextSteps(fixture("zzreadonly"), read, identity));
+    const printed = renderNextSteps(planNextSteps(specFixture("zzreadonly"), read, identity));
     const cut = printed.slice(0, printed.lastIndexOf("next-step "));
     expect(() => parseNextSteps(cut)).toThrow(/count/);
   });
@@ -363,7 +359,7 @@ describe("render and parse", () => {
   it("says the edits must be applied before another connector is generated", () => {
     // Each count is read from the checkout and raised by one, so two connectors generated before
     // either's edits are applied would both print the same new number.
-    const printed = renderNextSteps(planNextSteps(fixture("zzreadonly"), read, identity));
+    const printed = renderNextSteps(planNextSteps(specFixture("zzreadonly"), read, identity));
     expect(printed).toContain("before generating another connector");
   });
 
@@ -374,7 +370,7 @@ describe("render and parse", () => {
 
 describe("genericNextSteps, with no checkout to compute from", () => {
   it("names every file, and the exact WORK_WRITES entry for a write connector", () => {
-    const text = genericNextSteps(fixture("zzwrite"), identity).join("\n");
+    const text = genericNextSteps(specFixture("zzwrite"), identity).join("\n");
     for (const f of [GATES_TEST, LAUNCHER_DOC, WRITE_SCOPE_TABLE]) expect(text).toContain(f);
     expect(text).toContain("registerZzwriteTools");
     expect(text).toContain('"item:scope-z"');
@@ -382,7 +378,7 @@ describe("genericNextSteps, with no checkout to compute from", () => {
   });
 
   it("leaves out the write-scope table for a read-only connector", () => {
-    const text = genericNextSteps(fixture("zzreadonly"), identity).join("\n");
+    const text = genericNextSteps(specFixture("zzreadonly"), identity).join("\n");
     expect(text).not.toContain(WRITE_SCOPE_TABLE);
     expect(text).toContain("<n> declare no mutating tools");
   });
@@ -390,7 +386,7 @@ describe("genericNextSteps, with no checkout to compute from", () => {
 
 describe("countEditPatterns, the shapes the gate checks a printed count edit against", () => {
   it("matches each count edit planNextSteps prints, old and new, whole", () => {
-    const plan = planNextSteps(fixture("zzwrite"), read, identity);
+    const plan = planNextSteps(specFixture("zzwrite"), read, identity);
     const counts = plan.edits.filter((e) => e.file !== WRITE_SCOPE_TABLE);
     expect(counts).toHaveLength(3);
     for (const e of counts) {
@@ -422,7 +418,7 @@ describe("planNextSteps for a replacement", () => {
   // and list the connector twice.
   for (const name of ["zzreadonly", "zzwrite"]) {
     it(`${name}: prints no edit, only the manual replacement step`, () => {
-      const spec = fixture(name);
+      const spec = specFixture(name);
       const plan = planNextSteps(spec, read, identity, { replacing: true });
       expect(plan.edits).toEqual([]);
       expect(plan.manual).toHaveLength(1);
@@ -441,14 +437,16 @@ describe("planNextSteps for a replacement", () => {
   // Whether the OLD connector spawned a CLI, and which binary, is not in the spec, so the step
   // names both CLI lists either way: kept in step with this binary, or emptied of the connector.
   it("asks a cli replacement to keep both CLI lists in step with its binary", () => {
-    const [step] = planNextSteps(fixture("zzcli"), read, identity, { replacing: true }).manual;
+    const [step] = planNextSteps(specFixture("zzcli"), read, identity, { replacing: true }).manual;
     expect(step).toContain(`It spawns zzctl: make sure ${CLI_BACKED_LIST}'s CLI_BACKED`);
     expect(step).toContain('["zzctl"] (replacing the binary there if it changed)');
     expect(step).toContain(`${CLI_GUARDS_TEST}'s EXPECTED_SPAWNING lists it`);
   });
 
   it("asks a replacement that spawns nothing to remove any CLI entries it had", () => {
-    const [step] = planNextSteps(fixture("zzreadonly"), read, identity, { replacing: true }).manual;
+    const [step] = planNextSteps(specFixture("zzreadonly"), read, identity, {
+      replacing: true,
+    }).manual;
     expect(step).toContain(
       `It spawns no CLI: if it did before, remove its entries from ${CLI_BACKED_LIST}'s CLI_BACKED`,
     );
@@ -457,7 +455,7 @@ describe("planNextSteps for a replacement", () => {
 
 describe("planNextSteps for a directory not named after the spec", () => {
   it("points the WORK_WRITES import at the directory the connector is really in", () => {
-    const plan = planNextSteps(fixture("zzwrite"), read, identity, { dir: "elsewhere" });
+    const plan = planNextSteps(specFixture("zzwrite"), read, identity, { dir: "elsewhere" });
     const after = apply(FILES, plan.edits)[WRITE_SCOPE_TABLE] as string;
     expect(after).toContain(
       'import { registerZzwriteTools } from "../../connectors/elsewhere/src/tools.ts";',
@@ -465,7 +463,7 @@ describe("planNextSteps for a directory not named after the spec", () => {
   });
 
   it("keys the WORK_WRITES entry by the directory, which the checkout holds equal to connectorDirs", () => {
-    const plan = planNextSteps(fixture("zzwrite"), read, identity, { dir: "elsewhere" });
+    const plan = planNextSteps(specFixture("zzwrite"), read, identity, { dir: "elsewhere" });
     const after = apply(FILES, plan.edits)[WRITE_SCOPE_TABLE] as string;
     expect(after).toMatch(/^ {2}elsewhere: \{$/m);
     expect(after).not.toMatch(/^ {2}zzwrite: \{$/m);

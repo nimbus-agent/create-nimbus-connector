@@ -1,5 +1,6 @@
 /** Which shared-kit names a server file imports, and the order Biome keeps them in. */
 
+import { byCodeUnit } from "../../../by-code-unit.ts";
 import type { ConnectorSpec, ToolSpec } from "../../../spec.ts";
 import type { GenerateTarget } from "../../index.ts";
 import { needsReadRegistrar } from "../consent.ts";
@@ -13,12 +14,6 @@ export const REST_TOOL_KIT = "../../../shared/rest-tool-kit.ts";
 export const ZOD_IMPORT = 'import { z } from "zod";';
 export const HANDSHAKE = "./handshake.js";
 export const HANDSHAKE_IMPORT = `import { openMcpInput } from "${HANDSHAKE}";`;
-
-/** Lexicographic order of two strings, as a `sort` comparator result. */
-export function compareStrings(a: string, b: string): number {
-  if (a < b) return -1;
-  return a > b ? 1 : 0;
-}
 
 /**
  * Whether src/server.ts connects through src/handshake.ts (src/emit/handshake.ts). Every caller
@@ -210,6 +205,6 @@ export function biomeNamedImportOrder(names: readonly string[]): string[] {
     const lb = kb.local.charAt(0).toLowerCase();
     if (la !== lb) return la < lb ? -1 : 1;
     if (ka.isType !== kb.isType) return ka.isType ? -1 : 1;
-    return compareStrings(ka.local, kb.local);
+    return byCodeUnit(ka.local, kb.local);
   });
 }

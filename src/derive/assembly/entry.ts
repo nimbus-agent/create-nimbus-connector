@@ -2,11 +2,12 @@
 
 import { capitalize, titleIdentifier } from "../../spec.ts";
 import { type AstNode, parseModule } from "../ast.ts";
+import { blocked } from "../blockers.ts";
 import { createClaimSet } from "../claims.ts";
 import { deriveManifest, type ManifestFields, MissingManifestKey } from "../manifest.ts";
 import { frameFailureKind, isStandaloneKitImport, recognizeFrame } from "../server/index.ts";
 import { assemble } from "./by-style.ts";
-import { blocked, type Derivation, type SourceFiles } from "./derivation.ts";
+import type { Derivation, SourceFiles } from "./derivation.ts";
 import { deriveServersSpec } from "./servers-target.ts";
 
 /**

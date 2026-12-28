@@ -1,8 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { emitReadme } from "../../src/emit/readme.ts";
 import { parseSpec } from "../../src/spec.ts";
+import { rawFixture } from "../support/fixtures.ts";
 
 const spec = parseSpec({
   name: "newrelic",
@@ -62,10 +61,10 @@ describe("emitReadme", () => {
   });
 
   it("names the write scope, which no write works without outside the gateway", () => {
-    const raw = JSON.parse(
-      readFileSync(join(import.meta.dir, "..", "..", "fixtures", "zzwrite.spec.json"), "utf8"),
-    ) as Record<string, unknown>;
-    const writes = parseSpec({ ...raw, writeScope: { kinds: ["item", "board"] } });
+    const writes = parseSpec({
+      ...rawFixture("zzwrite"),
+      writeScope: { kinds: ["item", "board"] },
+    });
     const md = emitReadme(writes, "servers").content;
     expect(md).toContain("export NIMBUS_MCP_ZZWRITE_WRITE_SCOPE=item:...,board:...\n```");
     expect(md).toContain("`NIMBUS_MCP_ZZWRITE_WRITE_SCOPE` lists what the write tools may change");

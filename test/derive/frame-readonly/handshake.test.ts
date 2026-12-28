@@ -1,17 +1,13 @@
 /** The read-only-kit frame's contract-version handshake. */
 
 import { beforeAll, describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { initParser, parseModule } from "../../../src/derive/ast.ts";
 import { createClaimSet } from "../../../src/derive/claims.ts";
 import { deriveSpec } from "../../../src/derive/index.ts";
 import { frameFailureKind, recognizeFrame } from "../../../src/derive/server/index.ts";
-import { generate } from "../../../src/emit/index.ts";
-import { formatAll, initFormatter } from "../../../src/format.ts";
-import { parseSpec } from "../../../src/spec.ts";
-import { displayPath } from "../../../src/types.ts";
-import { emitted, rewrite } from "../../support/standalone-server.ts";
+import { initFormatter } from "../../../src/format.ts";
+import { rawFixture } from "../../support/fixtures.ts";
+import { emitted, emittedStandalone, rewrite } from "../../support/standalone-server.ts";
 import { expectRejected, READ_ONLY } from "./read-only-module.ts";
 
 beforeAll(async () => {
@@ -21,17 +17,7 @@ beforeAll(async () => {
 
 /** zzreadonly with the handshake declared: the read-only-kit connect site, inside the inlined helper. */
 function handshakeReadOnly(): { server: string; manifest: string } {
-  const specPath = join(import.meta.dir, "..", "..", "..", "fixtures", "zzreadonly.spec.json");
-  const raw = JSON.parse(readFileSync(specPath, "utf8")) as Record<string, unknown>;
-  const files = formatAll(
-    generate(parseSpec({ ...raw, contractVersions: ["1"] }), { target: "standalone" }),
-  );
-  const read = (path: string): string => {
-    const file = files.find((f) => displayPath(f.path) === path);
-    if (file === undefined) throw new Error(`emitted no ${path}`);
-    return file.content;
-  };
-  return { server: read("src/server.ts"), manifest: read("nimbus.extension.json") };
+  return emittedStandalone({ ...rawFixture("zzreadonly"), contractVersions: ["1"] });
 }
 
 /**

@@ -3,31 +3,21 @@ import { type AstNode, initParser, parseModule } from "../../src/derive/ast.ts";
 import { deriveSpec } from "../../src/derive/index.ts";
 import { constDecl } from "../../src/derive/read.ts";
 import { recognizeBodyExpr } from "../../src/derive/server/body.ts";
-import { generate } from "../../src/emit/index.ts";
-import { formatAll, initFormatter } from "../../src/format.ts";
-import { displayPath } from "../../src/types.ts";
-import { parseSpecSansWriteSafety } from "../support/write-safety.ts";
+import { initFormatter } from "../../src/format.ts";
+import { emitServers, emittedFile } from "../support/servers-layout.ts";
 
 beforeAll(async () => {
   await initParser();
   await initFormatter();
 });
 
-/** Every file a raw spec emits, keyed by path — this repository's own emitter, not Nimbus. */
-function emit(raw: unknown): Map<string, string> {
-  const files = formatAll(generate(parseSpecSansWriteSafety(raw)));
-  return new Map(files.map((f) => [displayPath(f.path), f.content]));
-}
-
 /** `src/tools.ts` — on the servers target, the module every tool and helper is emitted into. */
 function toolsOf(raw: unknown): string {
-  const tools = emit(raw).get("src/tools.ts");
-  if (tools === undefined) throw new Error("no src/tools.ts emitted");
-  return tools;
+  return emittedFile(emitServers(raw), "src/tools.ts");
 }
 
 function derive(raw: unknown, mutate: (tools: string) => string = (s) => s) {
-  const files = emit(raw);
+  const files = emitServers(raw);
   const tools = mutate(files.get("src/tools.ts")!);
   return deriveSpec({
     server: files.get("src/server.ts")!,
@@ -245,11 +235,11 @@ describe("recognizeBodyExpr", () => {
   it("re-emits every file byte-identically", () => {
     // The other half of the claim: recovering the right `body` is worth nothing if the spec built
     // around it does not regenerate the connector.
-    const files = emit(ZZBODY_SPEC);
+    const files = emitServers(ZZBODY_SPEC);
     const derivation = derive(ZZBODY_SPEC);
     expect(derivation.ok).toBe(true);
     if (!derivation.ok) return;
-    const reEmitted = emit(derivation.spec);
+    const reEmitted = emitServers(derivation.spec);
     expect([...reEmitted.keys()].sort()).toEqual([...files.keys()].sort());
     for (const [path, content] of files) expect(reEmitted.get(path)).toBe(content);
   });
@@ -259,12 +249,12 @@ describe("recognizeBodyExpr", () => {
     // a POST whose relative search path reaches the sender.
     const { handWritten: _, ...fetchHelper } = ZZBODY_SPEC.fetchHelper;
     const spec = { ...ZZBODY_SPEC, fetchHelper };
-    const files = emit(spec);
+    const files = emitServers(spec);
     expect(files.get("src/tools.ts")).toContain('zzGetSend("POST", path, { note: p.note })');
     const derivation = derive(spec);
     expect(derivation.ok).toBe(true);
     if (!derivation.ok) return;
-    const reEmitted = emit(derivation.spec);
+    const reEmitted = emitServers(derivation.spec);
     expect([...reEmitted.keys()].sort()).toEqual([...files.keys()].sort());
     for (const [path, content] of files) expect(reEmitted.get(path)).toBe(content);
   });
@@ -372,7 +362,7 @@ describe("recognizeBodyExpr refuses what renderBodyExpr cannot write", () => {
       ),
     };
     expect(toolsOf(declared)).not.toBe(toolsOf(ZZBODY_SPEC));
-    expect(emit(derivation.spec).get("src/tools.ts")).toBe(toolsOf(declared));
+    expect(emitServers(derivation.spec).get("src/tools.ts")).toBe(toolsOf(declared));
   });
 });
 

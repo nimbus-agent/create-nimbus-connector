@@ -12,10 +12,8 @@ import {
 } from "../../../src/derive/read.ts";
 import { type ArgFields, recognizeArgs } from "../../../src/derive/server/args.ts";
 import { type HoistSection, splitHoists } from "../../../src/derive/server/hoists.ts";
-import { generate } from "../../../src/emit/index.ts";
-import { formatAll } from "../../../src/format.ts";
-import { parseSpec } from "../../../src/spec.ts";
-import { displayPath } from "../../../src/types.ts";
+import { emit } from "../../support/derivation.ts";
+import { emittedFile } from "../../support/servers-layout.ts";
 
 /**
  * One rest-kit connector exercising every query shape `renderQueryLines` (src/emit/server/
@@ -109,16 +107,11 @@ export const HAND_SPEC = {
   ],
 };
 
-export function emit(spec: unknown): Map<string, string> {
-  const files = formatAll(generate(parseSpec(spec)));
-  return new Map(files.map((f) => [displayPath(f.path), f.content]));
-}
+export { emit };
 
 /** `src/tools.ts` — on the servers target, the module every registration is emitted into. */
 export function emittedServer(spec: unknown): string {
-  const tools = emit(spec).get("src/tools.ts");
-  if (tools === undefined) throw new Error("no src/tools.ts emitted");
-  return tools;
+  return emittedFile(emit(spec), "src/tools.ts");
 }
 
 /**

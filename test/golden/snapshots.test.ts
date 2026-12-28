@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generate } from "../../src/emit/index.ts";
@@ -15,8 +15,8 @@ import {
   loadSnapshot,
   SNAPSHOT_TARGETS,
 } from "../../src/golden/snapshots.ts";
-import { parseSpec } from "../../src/spec.ts";
 import { displayPath } from "../../src/types.ts";
+import { specFixture } from "../support/fixtures.ts";
 
 describe("compareSnapshot", () => {
   it("reports nothing when the trees match", () => {
@@ -129,10 +129,7 @@ describe("generated write output vs. checked-in snapshots", () => {
 
     for (const name of names) {
       it(`matches the checked-in ${target} snapshot for ${name}`, () => {
-        const spec = parseSpec(
-          JSON.parse(readFileSync(join(fixturesDir, `${name}.spec.json`), "utf8")),
-        );
-        const files = formatAll(generate(spec, { target }));
+        const files = formatAll(generate(specFixture(name), { target }));
         const actual = new Map(files.map((f) => [displayPath(f.path), f.content]));
 
         // loadSnapshot throws if the directory is absent or empty — the non-emptiness

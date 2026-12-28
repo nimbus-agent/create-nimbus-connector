@@ -68,10 +68,6 @@ export type Derivation =
     }
   | { ok: false; blockers: Blocker[] };
 
-export function blocked(kind: string, detail: string): Derivation {
-  return { ok: false, blockers: [{ kind, detail, line: 0 }] };
-}
-
 /**
  * `{ <key>: <value> }` when the value is set, and nothing at all when it is not.
  *

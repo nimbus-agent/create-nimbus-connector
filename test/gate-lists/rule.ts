@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { GATES } from "../../scripts/_lib/preflight.ts";
+import { isYaml } from "../support/yaml-path.ts";
 
 // `fileURLToPath`, not `URL.pathname`, for the reason test/source-hygiene.test.ts's `repoRootFrom`
 // records: a pathname is percent-encoded, so a checkout under a path with a space in it would name
@@ -134,8 +135,6 @@ export function gateOrderIn(text: string): string[] {
   }
   return seen;
 }
-
-const isYaml = (path: string): boolean => path.endsWith(".yml") || path.endsWith(".yaml");
 
 /**
  * The Markdown task-list lines in a document — `- [ ]` and `- [x]`, and their `*` spellings.

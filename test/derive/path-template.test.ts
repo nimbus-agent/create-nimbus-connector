@@ -4,7 +4,7 @@ import { constDecl } from "../../src/derive/read.ts";
 import { type PathLocal, recognizePath } from "../../src/derive/server/path-template.ts";
 import { generate } from "../../src/emit/index.ts";
 import { formatAll, initFormatter } from "../../src/format.ts";
-import { parseSpec } from "../../src/spec.ts";
+import { specFixture } from "../support/fixtures.ts";
 
 beforeAll(async () => {
   await initParser();
@@ -201,7 +201,7 @@ describe("recognizePath", () => {
 
   it("recovers zzwrite_item_create's declared path from this repo's own real emitted output", async () => {
     await initFormatter();
-    const spec = parseSpec(JSON.parse(await Bun.file("fixtures/zzwrite.spec.json").text()));
+    const spec = specFixture("zzwrite");
     const file = formatAll(generate(spec)).find((f) => f.path.join("/") === "src/tools.ts")!;
     const tool = spec.tools.find((t) => t.name === "zzwrite_item_create")!;
     // Confirms the real emitted hoist is the default-value form (`p.scope ?? "all"`), not the
@@ -228,7 +228,7 @@ describe("recognizePath", () => {
     // node shape is out of this recognizer's stated scope (see the module docstring); this
     // test pins that the refusal is real and clean, not a crash or a silent wrong answer.
     await initFormatter();
-    const spec = parseSpec(JSON.parse(await Bun.file("fixtures/discord.spec.json").text()));
+    const spec = specFixture("discord");
     const file = formatAll(generate(spec)).find((f) => f.path.join("/") === "src/tools.ts")!;
     expect(file.content).toContain(
       "const u = new URL(`${DISCORD_API}/channels/${encodeURIComponent(parsed.channelId)}/messages`);",

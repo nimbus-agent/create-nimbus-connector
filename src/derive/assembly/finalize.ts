@@ -1,8 +1,9 @@
 /** The last pass over derived tools: effects, style votes and the final parse. */
 
 import type { StaticPathStyle } from "../../spec.ts";
+import { blocked } from "../blockers.ts";
 import type { SchemaShape } from "../server/args.ts";
-import { blocked, type Derivation } from "./derivation.ts";
+import type { Derivation } from "./derivation.ts";
 
 /**
  * `effect` is NOT uniquely recoverable, and this function does not pretend otherwise.

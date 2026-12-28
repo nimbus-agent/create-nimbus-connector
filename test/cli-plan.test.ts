@@ -27,6 +27,7 @@ import {
 import { initFormatter } from "../src/format.ts";
 import { NIMBUS_GATEWAY_MARKER, NIMBUS_GATEWAY_PACKAGE } from "../src/servers-root.ts";
 import { parseSpec } from "../src/spec.ts";
+import { rawFixture, specFixture } from "./support/fixtures.ts";
 import { tempDirs } from "./support/tmp.ts";
 
 const tmp = tempDirs();
@@ -43,9 +44,9 @@ const ROOT_PKG = [
   "",
 ].join("\n");
 
-const SPEC = parseSpec(JSON.parse(await Bun.file("fixtures/zzreadonly.spec.json").text()));
+const SPEC = specFixture("zzreadonly");
 const WIRED_SPEC = parseSpec({
-  ...JSON.parse(await Bun.file("fixtures/zzreadonly.spec.json").text()),
+  ...rawFixture("zzreadonly"),
   tools: [{ name: "zzreadonly_widget_list", description: "List widgets.", path: "/v1/widgets" }],
 });
 

@@ -25,6 +25,26 @@ export function emitServers(raw: unknown): Map<string, string> {
   return new Map(files.map((f) => [displayPath(f.path), f.content]));
 }
 
+/** One emitted file's text, by its path. Throws when it was not emitted. */
+export function emittedFile(files: ReadonlyMap<string, string>, path: string): string {
+  const content = files.get(path);
+  if (content === undefined) throw new Error(`no ${path} emitted`);
+  return content;
+}
+
+/** The three texts `deriveSpec` reads on the servers target, from a connector's emitted files. */
+export function emittedSources(files: ReadonlyMap<string, string>): {
+  server: string;
+  tools: string;
+  manifest: string;
+} {
+  return {
+    server: emittedFile(files, "src/server.ts"),
+    tools: emittedFile(files, "src/tools.ts"),
+    manifest: emittedFile(files, "nimbus.extension.json"),
+  };
+}
+
 /** The frame `deriveSpec` builds from a bootstrap and a tools module. Throws when there is none. */
 export function serversFrame(
   server: string,

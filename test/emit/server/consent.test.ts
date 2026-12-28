@@ -1,10 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { emitBootstrap } from "../../../src/emit/server/bootstrap.ts";
 import { renderWriteRegistrar, renderWriteToolConfig } from "../../../src/emit/server/consent.ts";
 import { emitServer, emitTools } from "../../../src/emit/server/index.ts";
 import { type ConnectorSpec, parseSpec, type ToolSpec } from "../../../src/spec.ts";
+import { rawFixture, specFixture } from "../../support/fixtures.ts";
 
 /**
  * The servers target's write tools, registered through `createWriteToolRegistrar`.
@@ -13,19 +12,6 @@ import { type ConnectorSpec, parseSpec, type ToolSpec } from "../../../src/spec.
  * strips exactly the fields under test. A write tool that came through that helper has no
  * `mutates` and no `writeScope`, so it cannot reach the consent path at all.
  */
-
-const FIXTURES = join(import.meta.dir, "..", "..", "..", "fixtures");
-
-function rawFixture(name: string): Record<string, unknown> {
-  return JSON.parse(readFileSync(join(FIXTURES, `${name}.spec.json`), "utf8")) as Record<
-    string,
-    unknown
-  >;
-}
-
-function fixture(name: string): ConnectorSpec {
-  return parseSpec(rawFixture(name));
-}
 
 function tool(spec: ConnectorSpec, name: string): ToolSpec {
   const t = spec.tools.find((x) => x.name === name);
@@ -68,7 +54,7 @@ const WRITE_FIXTURES = ["zzwrite", "zzwriteonly", "zzwriterest"] as const;
 
 describe("renderWriteRegistrar", () => {
   it("builds the consent registrar from the connector id, the scope env and the scope kinds", () => {
-    expect(renderWriteRegistrar(fixture("zzwrite"))).toBe(
+    expect(renderWriteRegistrar(specFixture("zzwrite"))).toBe(
       [
         "const registerWriteTool = createWriteToolRegistrar(server, {",
         '  connector: "zzwrite",',
@@ -91,7 +77,7 @@ describe("renderWriteRegistrar", () => {
   });
 
   it("passes the server uncast on hand-rolled and rest-kit, cast on read-only-kit", () => {
-    expect(renderWriteRegistrar(fixture("zzwriterest"))).toContain(
+    expect(renderWriteRegistrar(specFixture("zzwriterest"))).toContain(
       "createWriteToolRegistrar(server, {",
     );
     expect(renderWriteRegistrar(readOnlyKitWrite())).toContain(
@@ -100,13 +86,13 @@ describe("renderWriteRegistrar", () => {
   });
 
   it("is undefined for a connector with no write tool", () => {
-    expect(renderWriteRegistrar(fixture("newrelic"))).toBeUndefined();
+    expect(renderWriteRegistrar(specFixture("newrelic"))).toBeUndefined();
   });
 });
 
 describe("renderWriteToolConfig", () => {
   it("names the mutation, its recoverability and the scope target", () => {
-    const spec = fixture("zzwriteonly");
+    const spec = specFixture("zzwriteonly");
     expect(renderWriteToolConfig(spec, tool(spec, "zzwriteonly_item_create"))).toBe(
       [
         "{",
@@ -119,14 +105,14 @@ describe("renderWriteToolConfig", () => {
   });
 
   it("fills a defaulted scope arg with its default, as the handler does", () => {
-    const spec = fixture("zzwrite");
+    const spec = specFixture("zzwrite");
     expect(renderWriteToolConfig(spec, tool(spec, "zzwrite_item_create"))).toContain(
       '  scopeTargetOf: (args) => ({ kind: "item", value: args.scope ?? "all" }),',
     );
   });
 
   it("reads the before-state through the read helper on a hand-rolled connector", () => {
-    const spec = fixture("zzwrite");
+    const spec = specFixture("zzwrite");
     const out = renderWriteToolConfig(spec, tool(spec, "zzwrite_item_delete"));
     expect(out).toContain("  recoverable: false,");
     expect(out).toContain(
@@ -135,7 +121,7 @@ describe("renderWriteToolConfig", () => {
   });
 
   it("reads the before-state through the rest fetch on a rest-kit connector, and throws on !ok", () => {
-    const spec = fixture("zzwriterest");
+    const spec = specFixture("zzwriterest");
     const out = renderWriteToolConfig(spec, tool(spec, "zzwriterest_item_update"));
     expect(out).toContain(
       [
@@ -151,7 +137,7 @@ describe("renderWriteToolConfig", () => {
   });
 
   it("refuses a tool with no write-safety declarations rather than registering it unscoped", () => {
-    const spec = fixture("zzwrite");
+    const spec = specFixture("zzwrite");
     expect(() => renderWriteToolConfig(spec, tool(spec, "zzwrite_item_list"))).toThrow(
       /zzwrite_item_list: a write tool needs "mutates", "recoverable" and "scopeTarget"/,
     );
@@ -188,7 +174,7 @@ describe("renderWriteToolConfig", () => {
 describe("the servers target registers every write tool through the consent registrar", () => {
   for (const name of WRITE_FIXTURES) {
     it(`${name}: a write tool through the consent registrar, a read tool never`, () => {
-      const spec = fixture(name);
+      const spec = specFixture(name);
       const out = emitTools(spec).content;
       // rest-kit's write callee is the makeRestWriteToolRegistrar twin built over registerWriteTool.
       const rest = spec.style === "rest-kit";
@@ -208,22 +194,22 @@ describe("the servers target registers every write tool through the consent regi
     });
 
     it(`${name}: types the server as the corpus does, ConsentServer & { tool }`, () => {
-      expect(emitTools(fixture(name)).content).toContain(
+      expect(emitTools(specFixture(name)).content).toContain(
         "(server: ConsentServer & { tool: (...args: never) => unknown }): void {",
       );
     });
 
     it(`${name}: imports the consent kit and builds the registrar inside the register function`, () => {
-      const out = emitTools(fixture(name)).content;
+      const out = emitTools(specFixture(name)).content;
       expect(out).toContain(
         'import { type ConsentServer, createWriteToolRegistrar } from "../../../shared/consent-kit.ts";',
       );
-      expect(out).toContain(renderWriteRegistrar(fixture(name))!);
+      expect(out).toContain(renderWriteRegistrar(specFixture(name))!);
     });
   }
 
   it("passes the config second, then the description, schema and handler", () => {
-    const out = emitTools(fixture("zzwriteonly")).content;
+    const out = emitTools(specFixture("zzwriteonly")).content;
     expect(out).toContain(
       [
         "registerWriteTool(",
@@ -239,20 +225,20 @@ describe("the servers target registers every write tool through the consent regi
   });
 
   it("imports no consent kit, and keeps the structural server type, for a read-only connector", () => {
-    const out = emitTools(fixture("newrelic")).content;
+    const out = emitTools(specFixture("newrelic")).content;
     expect(out).not.toContain("consent-kit");
     expect(out).toContain("(server: { tool: (...args: never) => unknown }): void {");
   });
 
   it("builds no read registrar when every tool is a write", () => {
-    const out = emitTools(fixture("zzwriteonly")).content;
+    const out = emitTools(specFixture("zzwriteonly")).content;
     expect(out).not.toContain("const reg =");
     expect(out).not.toContain("createZodToolRegistrar");
     expect(out).not.toContain("createRegisterSimpleTool");
   });
 
   it("builds the rest-kit write registrar over registerWriteTool, as the corpus does", () => {
-    const out = emitTools(fixture("zzwriterest")).content;
+    const out = emitTools(specFixture("zzwriterest")).content;
     expect(out).toContain(
       [
         "const registerZzwriterestWriteTool = makeRestWriteToolRegistrar({",
@@ -430,7 +416,7 @@ describe("read-only-kit with a write tool", () => {
 describe("the standalone target is unchanged", () => {
   for (const name of WRITE_FIXTURES) {
     it(`${name}: no consent registrar — the SDK has no equivalent to register through`, () => {
-      const out = emitServer(fixture(name), "standalone").content;
+      const out = emitServer(specFixture(name), "standalone").content;
       expect(out).not.toContain("registerWriteTool");
       expect(out).not.toContain("consent-kit");
     });

@@ -1,5 +1,6 @@
 /** Holding the recognizers' answers against each other. */
 
+import { blocked } from "../blockers.ts";
 import type { EnvEntry } from "../server/env.ts";
 import type {
   FetchHelperFields,
@@ -8,7 +9,7 @@ import type {
 } from "../server/fetch-helper.ts";
 import type { SearchToolFields } from "../server/search.ts";
 import type { ToolFields } from "../server/tools-hand.ts";
-import { blocked, type Derivation } from "./derivation.ts";
+import type { Derivation } from "./derivation.ts";
 
 /** The `*-helper-mismatch` message. A function only so its two ternaries read at the top level rather than nested inside the guard that raises them. */
 function helperMismatchDetail(h: {

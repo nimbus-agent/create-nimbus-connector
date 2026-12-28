@@ -5,10 +5,9 @@
  * default there fails here instead of silently changing which imports the deriver expects.
  */
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { expectedKitImports } from "../../src/derive/server/kit-imports.ts";
 import { parseSpec } from "../../src/spec.ts";
+import { rawFixture } from "../support/fixtures.ts";
 
 const base = {
   name: "kitdefaults",
@@ -45,12 +44,11 @@ describe("expectedKitImports reads a raw spec the way parseSpec defaults it", ()
   // would differ from the parsed spec's.
   for (const fixture of ["zzwrite", "zzwriterest"]) {
     it(`reads an undefined effect as a read beside a write tool (${fixture})`, () => {
-      const raw = JSON.parse(
-        readFileSync(join(import.meta.dir, "..", "..", "fixtures", `${fixture}.spec.json`), "utf8"),
-      );
-      expect(raw.writeScope).toBeDefined();
-      expect(raw.tools.some((t: { effect?: string }) => t.effect === undefined)).toBe(true);
-      expect(raw.tools.some((t: { effect?: string }) => t.effect === "write")).toBe(true);
+      const raw = rawFixture(fixture);
+      const tools = raw["tools"] as { effect?: string }[];
+      expect(raw["writeScope"]).toBeDefined();
+      expect(tools.some((t) => t.effect === undefined)).toBe(true);
+      expect(tools.some((t) => t.effect === "write")).toBe(true);
       const parsed = parseSpec(raw);
       expect([...expectedKitImports(raw as never)]).toEqual([
         ...expectedKitImports(parsed as never),

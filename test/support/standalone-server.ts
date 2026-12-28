@@ -1,11 +1,10 @@
 /** A fixture's standalone server and manifest, and single-anchor surgery on them, for the frame tests. */
 import { expect } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { generate } from "../../src/emit/index.ts";
 import { formatAll } from "../../src/format.ts";
 import { parseSpec } from "../../src/spec.ts";
 import { displayPath } from "../../src/types.ts";
+import { rawFixture } from "./fixtures.ts";
 
 /**
  * One replacement, proving it fired EXACTLY once.
@@ -32,13 +31,18 @@ export function rewrite(source: string, from: string, to: string): string {
  * field, which a hand-written module would not.
  */
 export function emitted(name: string): { server: string; manifest: string } {
-  const specPath = join(import.meta.dir, "..", "..", "fixtures", `${name}.spec.json`);
-  const files = formatAll(
-    generate(parseSpec(JSON.parse(readFileSync(specPath, "utf8"))), { target: "standalone" }),
-  );
+  return emittedStandalone(rawFixture(name), `${name} `);
+}
+
+/**
+ * A raw spec's emitted standalone `src/server.ts` and `nimbus.extension.json`. `who` opens the
+ * message when one of them was not emitted.
+ */
+export function emittedStandalone(raw: unknown, who = ""): { server: string; manifest: string } {
+  const files = formatAll(generate(parseSpec(raw), { target: "standalone" }));
   const read = (path: string): string => {
     const file = files.find((f) => displayPath(f.path) === path);
-    if (file === undefined) throw new Error(`${name} emitted no ${path}`);
+    if (file === undefined) throw new Error(`${who}emitted no ${path}`);
     return file.content;
   };
   return { server: read("src/server.ts"), manifest: read("nimbus.extension.json") };

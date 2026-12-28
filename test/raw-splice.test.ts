@@ -15,6 +15,7 @@ import {
   withValueAt,
 } from "./raw-splice/census.ts";
 import { positionsReached, SCHEMA, stringPositions } from "./raw-splice/schema-positions.ts";
+import { rawFixture } from "./support/fixtures.ts";
 
 /**
  * The raw-splice census: which spec strings reach generated TypeScript UNQUOTED, derived from
@@ -99,7 +100,7 @@ describe("the raw-splice census", () => {
     // The probe's whole premise. `description` is spliced through JSON.stringify at every one of
     // its sites, so the marker must come back ESCAPED — if it came back verbatim the census would
     // be reporting every string field and its agreement with EXPECTED_CARRIERS would be luck.
-    const doc = specDocuments.find((s) => s.file === "zzreadonly.spec.json")!.doc as {
+    const doc = rawFixture("zzreadonly") as {
       tools: { description: string }[];
     };
     const poisoned = withValueAt(doc, ["tools", 0, "description"], RAW_MARKER);
@@ -127,7 +128,7 @@ describe("every carrier refuses every sequence that could break out of its const
   for (const [name, hazard] of HAZARDS) {
     it(`never delivers ${name}`, () => {
       const delivered: string[] = [];
-      for (const { file, doc } of specDocuments) {
+      for (const { name: fixture, doc } of specDocuments) {
         const leaves: Leaf[] = [];
         stringLeaves(doc, [], leaves);
         for (const leaf of leaves) {
@@ -142,7 +143,7 @@ describe("every carrier refuses every sequence that could break out of its const
             for (const f of files) {
               if (!f.path.at(-1)!.endsWith(".ts")) continue;
               if (f.content.includes(hazard)) {
-                delivered.push(`${file} ${fieldOf(leaf.path)} -> ${fileKind(f.path)}`);
+                delivered.push(`${fixture} ${fieldOf(leaf.path)} -> ${fileKind(f.path)}`);
               }
             }
           }
@@ -180,14 +181,15 @@ describe("every carrier refuses every sequence that could break out of its const
  * just been rewritten to remove the first.
  */
 describe("what the 30 fixtures put in a guarded field", () => {
-  function guardedValues(): { field: string; value: string; file: string }[] {
-    const out: { field: string; value: string; file: string }[] = [];
-    for (const { file, doc } of specDocuments) {
+  function guardedValues(): { field: string; value: string; fixture: string }[] {
+    const out: { field: string; value: string; fixture: string }[] = [];
+    for (const { name: fixture, doc } of specDocuments) {
       const leaves: Leaf[] = [];
       stringLeaves(doc, [], leaves);
       for (const leaf of leaves) {
         const field = fieldOf(leaf.path);
-        if (Object.hasOwn(EXPECTED_CARRIERS, field)) out.push({ field, value: leaf.value, file });
+        if (Object.hasOwn(EXPECTED_CARRIERS, field))
+          out.push({ field, value: leaf.value, fixture });
       }
     }
     return out;
@@ -203,9 +205,9 @@ describe("what the 30 fixtures put in a guarded field", () => {
   it("opens an interpolation only in the four fields whose disposition takes one", () => {
     // Not "how many occurrences" but "how many fixtures", which is the claim the docstring makes.
     const byField = new Map<string, Set<string>>();
-    for (const { field, value, file } of guardedValues()) {
+    for (const { field, value, fixture } of guardedValues()) {
       if (!value.includes("${")) continue;
-      byField.set(field, (byField.get(field) ?? new Set<string>()).add(file));
+      byField.set(field, (byField.get(field) ?? new Set<string>()).add(fixture));
     }
     const counts = Object.fromEntries([...byField].map(([f, s]) => [f, s.size]));
     // `undefined` is the disposition of the other four carriers, and none of them may appear.
@@ -283,7 +285,7 @@ describe("the census's coverage of the spec language", () => {
 
   for (const [field, patch] of Object.entries(PROBED_WITHOUT_A_FIXTURE)) {
     it(`probes "${field}", which no fixture sets, and finds it is not a carrier`, () => {
-      const base = specDocuments.find((s) => s.file === "zzreadonly.spec.json")!.doc as object;
+      const base = rawFixture("zzreadonly");
       const spec = parseSpec({ ...base, ...(patch(RAW_MARKER) as object) });
       const files = everyEmittedFile(spec);
       const ts = files.filter((f) => f.path.at(-1)!.endsWith(".ts"));
@@ -304,7 +306,7 @@ describe("the census's coverage of the spec language", () => {
 
   for (const [field, patch] of Object.entries(REFUSED_WITHOUT_A_FIXTURE)) {
     it(`probes "${field}", which no fixture sets, and finds parseSpec refuses the marker`, () => {
-      const base = specDocuments.find((s) => s.file === "zzreadonly.spec.json")!.doc as object;
+      const base = rawFixture("zzreadonly");
       // Asserting merely "throws" would pass for the wrong reason too — a patch malformed in some
       // OTHER way would throw just as loudly. The path segment pins the failure to the field this
       // entry claims to probe, so a future entry patching the wrong field, or one whose field

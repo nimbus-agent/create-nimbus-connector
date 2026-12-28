@@ -1,10 +1,9 @@
 /** parseSpec's write-safety fields: writeScope, mutates, recoverable, scopeTarget and preState. */
 
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { parseSpec } from "../../src/spec.ts";
 import { validateSpec } from "../../src/validate.ts";
+import { specFixture } from "../support/fixtures.ts";
 import { stageCBase } from "./minimal-spec.ts";
 
 /**
@@ -205,10 +204,7 @@ describe("write-safety fields", () => {
   });
 
   it.each(["zzwrite", "zzwriteonly", "zzwriterest"])("the %s fixture parses", (name) => {
-    const raw = JSON.parse(
-      readFileSync(join(import.meta.dir, "..", "..", "fixtures", `${name}.spec.json`), "utf8"),
-    );
-    const spec = parseSpec(raw);
+    const spec = specFixture(name);
     expect(() => validateSpec(spec)).not.toThrow();
     expect(spec.writeScope).toEqual({ kinds: ["item"] });
     const writes = spec.tools.filter((x) => x.effect !== "read");

@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import { initParser } from "../../src/derive/ast.ts";
 import { initFormatter } from "../../src/format.ts";
-import { derive, emit, fixture, kinds, roundTrips, swap } from "../support/derivation.ts";
+import { derive, emit, kinds, roundTrips, swap } from "../support/derivation.ts";
+import { rawFixture } from "../support/fixtures.ts";
 
 /**
  * The `cli` recognizers (src/derive/server/cli.ts) and the assembly that holds their evidence
@@ -24,7 +25,7 @@ describe("a cli connector that passes the process environment", () => {
   };
 
   it("round-trips a connector of reads with no env builder", () => {
-    const raw = withoutEnv(fixture("zzcliwrite"));
+    const raw = withoutEnv(rawFixture("zzcliwrite"));
     // Dropping `env` changes nothing the module carries but the two env expressions.
     const tools = emit(raw).get("src/tools.ts")!;
     expect(tools).toContain("runCliOkThrowing(");
@@ -35,31 +36,31 @@ describe("a cli connector that passes the process environment", () => {
 
 describe("a cli connector's module-scope parts", () => {
   it("refuses a runner whose empty result is neither {} nor []", () => {
-    const d = derive(fixture("zzcli"), swap("emptyResult: {},", "emptyResult: { none: true },"));
+    const d = derive(rawFixture("zzcli"), swap("emptyResult: {},", "emptyResult: { none: true },"));
     expect(kinds(d)).toContain("const-call:createCliJsonRunner");
   });
 
   it("refuses a runner whose argv is not words around the args spread", () => {
     const d = derive(
-      fixture("zzcli"),
+      rawFixture("zzcli"),
       swap('...args, "--output"', '...args, String(1), "--output"'),
     );
     expect(kinds(d)).toContain("const-call:createCliJsonRunner");
   });
 
   it("refuses an AWS env builder that is not the emitted one, text for text", () => {
-    const d = derive(fixture("zzcli"), swap("process.env[name]?.trim()", "process.env[name]"));
+    const d = derive(rawFixture("zzcli"), swap("process.env[name]?.trim()", "process.env[name]"));
     expect(d.ok).toBe(false);
   });
 
   it("refuses an AWS env builder the runner does not pass", () => {
-    const d = derive(fixture("zzcli"), swap("    env: awsCliEnv,\n", ""));
+    const d = derive(rawFixture("zzcli"), swap("    env: awsCliEnv,\n", ""));
     expect(kinds(d)).toEqual(["cli:env-mismatch"]);
   });
 
   it("refuses a read that runs through a runner other than the declared one", () => {
     const d = derive(
-      fixture("zzcli"),
+      rawFixture("zzcli"),
       swap(
         "return jsonResult(await zzctl(args));\n  });\n}",
         "return jsonResult(await other(args));\n  });\n}",
@@ -70,7 +71,7 @@ describe("a cli connector's module-scope parts", () => {
 
   it("refuses tools that disagree on the argument guard", () => {
     const d = derive(
-      fixture("zzcli"),
+      rawFixture("zzcli"),
       swap("z.object({ widgetId: awsCliArg })", "z.object({ widgetId: cliArg })"),
     );
     expect(kinds(d)).toEqual(["cli:guard-mismatch"]);
@@ -78,7 +79,7 @@ describe("a cli connector's module-scope parts", () => {
 
   it("refuses a tool mixing a guard with a bare z.string()", () => {
     const d = derive(
-      fixture("zzcli"),
+      rawFixture("zzcli"),
       swap("prefix: awsCliArg.optional()", "prefix: z.string().optional()"),
     );
     expect(d.ok).toBe(false);
@@ -86,7 +87,7 @@ describe("a cli connector's module-scope parts", () => {
 
   it("refuses a CLI kit import naming something the tools do not call for", () => {
     const d = derive(
-      fixture("zzcli"),
+      rawFixture("zzcli"),
       swap(
         'import { awsCliArg, createCliJsonRunner } from "../../../shared/cli-json-kit.ts";',
         'import { awsCliArg, createCliJsonRunner, gcloudEnv } from "../../../shared/cli-json-kit.ts";',
@@ -99,7 +100,7 @@ describe("a cli connector's module-scope parts", () => {
 describe("a cli tool's handler", () => {
   it("refuses a number arg passed to the argv without String(...)", () => {
     const d = derive(
-      fixture("zzcli"),
+      rawFixture("zzcli"),
       swap('args.push("--page-size", String(pageSize));', 'args.push("--page-size", pageSize);'),
     );
     expect(d.ok).toBe(false);
@@ -107,7 +108,7 @@ describe("a cli tool's handler", () => {
 
   it("refuses a statement between the argv and the tail that is not a flag line", () => {
     const d = derive(
-      fixture("zzcli"),
+      rawFixture("zzcli"),
       swap(
         'const args: string[] = ["describe-widget", p.widgetId];',
         'const args: string[] = ["describe-widget", p.widgetId];\n    args.reverse();',
@@ -118,7 +119,7 @@ describe("a cli tool's handler", () => {
 
   it("refuses a write that spawns a command line other than the runner's", () => {
     const d = derive(
-      fixture("zzcliwrite"),
+      rawFixture("zzcliwrite"),
       swap(
         'await runCliOkThrowing(["gcloud", "zzservice", ...args, "--format", "json"], gcloudEnv());\n      return jsonResult({ ok: true });\n    },\n  );\n\n  registerWriteTool(\n    "zzcliwrite_delete"',
         'await runCliOkThrowing(["gcloud", "zzservice", ...args, "--format", "yaml"], gcloudEnv());\n      return jsonResult({ ok: true });\n    },\n  );\n\n  registerWriteTool(\n    "zzcliwrite_delete"',
@@ -129,7 +130,7 @@ describe("a cli tool's handler", () => {
 
   it("refuses a write whose result is not { ok: true }", () => {
     const d = derive(
-      fixture("zzcliwrite"),
+      rawFixture("zzcliwrite"),
       swap("return jsonResult({ ok: true });", "return jsonResult({ ok: false });"),
     );
     expect(d.ok).toBe(false);
@@ -138,7 +139,7 @@ describe("a cli tool's handler", () => {
 
 describe("what the deriver fills in for a cli connector", () => {
   it("attributes write and delete across methodless cli writes, and reports the choice as ambiguous", () => {
-    const d = derive(fixture("zzcliwrite"));
+    const d = derive(rawFixture("zzcliwrite"));
     if (!d.ok) throw new Error(kinds(d).join(", "));
     const effects = (d.spec["tools"] as { name: string; effect?: string }[]).map((t) => [
       t.name,
@@ -153,7 +154,7 @@ describe("what the deriver fills in for a cli connector", () => {
   });
 
   it("round-trips a connector of recoverable cli writes, which declares no runner", () => {
-    const raw = fixture("zzcliwrite");
+    const raw = rawFixture("zzcliwrite");
     const tools = (raw["tools"] as { name: string }[]).filter(
       (t) => t.name === "zzcliwrite_restart",
     );
@@ -164,7 +165,7 @@ describe("what the deriver fills in for a cli connector", () => {
   });
 
   it("recovers a defaulted arg's default from a before-state command, the one place it is read", () => {
-    const raw = fixture("zzcliwrite");
+    const raw = rawFixture("zzcliwrite");
     const tools = (raw["tools"] as Record<string, unknown>[]).map((t) =>
       t["name"] !== "zzcliwrite_delete"
         ? t
@@ -196,7 +197,7 @@ describe("what the deriver fills in for a cli connector", () => {
   });
 
   it("round-trips a defaulted arg both the handler and the before-state command read", () => {
-    const raw = fixture("zzcliwrite");
+    const raw = rawFixture("zzcliwrite");
     const tools = (raw["tools"] as Record<string, unknown>[]).map((t) =>
       t["name"] !== "zzcliwrite_delete"
         ? t
@@ -240,7 +241,7 @@ describe("what the deriver fills in for a cli connector", () => {
   });
 
   it("round-trips a connector mixing cli and REST tools, with one service label for both", () => {
-    const raw = fixture("zzcli");
+    const raw = rawFixture("zzcli");
     const mixed = {
       ...raw,
       serviceLabel: "zzctl widgets",
@@ -255,7 +256,7 @@ describe("what the deriver fills in for a cli connector", () => {
   });
 
   it("refuses a guard on a REST tool's schema, which no REST renderer writes", () => {
-    const raw = fixture("zzcli");
+    const raw = rawFixture("zzcli");
     const mixed = {
       ...raw,
       serviceLabel: "zzctl widgets",
@@ -280,7 +281,7 @@ describe("what the deriver fills in for a cli connector", () => {
   });
 
   it("refuses a mixed connector whose runner label is not the fetch helper's service label", () => {
-    const raw = fixture("zzcli");
+    const raw = rawFixture("zzcli");
     const mixed = {
       ...raw,
       serviceLabel: "zzctl widgets",
@@ -299,25 +300,25 @@ describe("what the deriver fills in for a cli connector", () => {
 /** Review findings on #151: each a module the deriver used to claim and regenerate differently. */
 describe("cli reads that regenerate differently are refused", () => {
   it("keeps the whitespace inside the AWS env builder's string literals", () => {
-    const d = derive(fixture("zzcli"), swap('"AWS_PROFILE"', '"AWS_ PROFILE"'));
+    const d = derive(rawFixture("zzcli"), swap('"AWS_PROFILE"', '"AWS_ PROFILE"'));
     expect(d.ok).toBe(false);
   });
 
   it("reads a flag's value and guard only through the handler's own parameter", () => {
     const value = derive(
-      fixture("zzcli"),
+      rawFixture("zzcli"),
       swap('args.push("--name-prefix", p.prefix);', 'args.push("--name-prefix", args.prefix);'),
     );
     expect(value.ok).toBe(false);
     const guard = derive(
-      fixture("zzcli"),
+      rawFixture("zzcli"),
       swap("if (p.prefix !== undefined) {", "if (args.prefix !== undefined) {"),
     );
     expect(guard.ok).toBe(false);
   });
 
   it("reads a hoisted local only from the handler's own parameter", () => {
-    const raw = fixture("zzcliwrite");
+    const raw = rawFixture("zzcliwrite");
     const tools = (raw["tools"] as Record<string, unknown>[]).map((t) =>
       t["name"] !== "zzcliwrite_restart"
         ? t
@@ -344,7 +345,7 @@ describe("cli reads that regenerate differently are refused", () => {
 
   it("refuses a literal word spelled like an argument reference, in an argv or a before-state", () => {
     const handler = derive(
-      fixture("zzcliwrite"),
+      rawFixture("zzcliwrite"),
       swap(
         '["instances", "restart", p.instance]',
         '["instances", "restart", p.instance, "${arg.project}"]',
@@ -352,14 +353,14 @@ describe("cli reads that regenerate differently are refused", () => {
     );
     expect(handler.ok).toBe(false);
     const before = derive(
-      fixture("zzcliwrite"),
+      rawFixture("zzcliwrite"),
       swap('"--project", args.project])', '"--project", "${arg.project}"])'),
     );
     expect(before.ok).toBe(false);
   });
 
   it("refuses a bare before-state read of an arg a later read gives a default", () => {
-    const raw = fixture("zzcliwrite");
+    const raw = rawFixture("zzcliwrite");
     const tools = (raw["tools"] as Record<string, unknown>[]).map((t) =>
       t["name"] !== "zzcliwrite_delete"
         ? t
@@ -393,14 +394,14 @@ describe("cli reads that regenerate differently are refused", () => {
 
   it("requires the argv's string[] annotation the emitter writes", () => {
     const d = derive(
-      fixture("zzcli"),
+      rawFixture("zzcli"),
       swap('const args: string[] = ["describe-widget"', 'const args = ["describe-widget"'),
     );
     expect(d.ok).toBe(false);
   });
 
   it("gives delete to a sole cli write when a REST write carries write", () => {
-    const raw = fixture("zzcliwrite");
+    const raw = rawFixture("zzcliwrite");
     const spec = {
       ...raw,
       env: [{ vars: ["ZZ_TOKEN"], local: "authHeader", required: true, auth: "bearer" }],

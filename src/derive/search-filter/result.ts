@@ -30,7 +30,3 @@ export type SearchFilterResult = {
 export type SearchFilterDerivation =
   | { ok: true; result: SearchFilterResult }
   | { ok: false; blockers: Blocker[] };
-
-export function blocked(kind: string, detail: string): SearchFilterDerivation {
-  return { ok: false, blockers: [{ kind, detail, line: 0 }] };
-}

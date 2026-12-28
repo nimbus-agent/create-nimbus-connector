@@ -7,7 +7,8 @@ import { generate } from "../../../src/emit/index.ts";
 import { formatAll, initFormatter } from "../../../src/format.ts";
 import { parseSpec } from "../../../src/spec.ts";
 import { displayPath } from "../../../src/types.ts";
-import { derive, emit, fixture, kinds, roundTrips, swap } from "../../support/derivation.ts";
+import { derive, emit, kinds, roundTrips, swap } from "../../support/derivation.ts";
+import { rawFixture } from "../../support/fixtures.ts";
 import { BOTH } from "./shared-client-spec.ts";
 
 beforeAll(async () => {
@@ -40,7 +41,7 @@ describe("the review's three corner cases", () => {
   it("refuses an escaped ${env. in a base template's text, which the spec's base cannot say", () => {
     // The escape is the point: `\${env.siteHost}` is literal text in the URL, not an accessor call.
     const d = derive(
-      fixture("datadog"),
+      rawFixture("datadog"),
       swap(
         "base: () => `https://${siteHost()}`,",
         "base: () => `https://\\${env.siteHost}/${siteHost()}`,",
@@ -50,7 +51,7 @@ describe("the review's three corner cases", () => {
   });
 
   it("refuses the shared client in a standalone module, whose target has no such module", () => {
-    const sentry = parseSpec(fixture("sentry"));
+    const sentry = parseSpec(rawFixture("sentry"));
     const files = formatAll(generate(sentry, { target: "standalone" }));
     const get = (p: string) => files.find((f) => displayPath(f.path) === p)?.content;
     const server = get("src/server.ts")!;
@@ -81,7 +82,7 @@ describe("the shared client's query run, read back", () => {
     // zzquery: an unconditional entry, so `?` is written outright. zzcond: every entry guarded, so
     // the `qs` const and the conditional `?` — in the fallthrough and inside a `pathWhen` guard.
     for (const name of ["zzquery", "zzcond"]) {
-      const d = roundTrips(fixture(name));
+      const d = roundTrips(rawFixture(name));
       expect({ name, ok: d.ok }).toEqual({ name, ok: true });
       if (d.ok) expect(d.spec["fetchHelper"]).not.toHaveProperty("handWritten");
     }
@@ -155,7 +156,7 @@ describe("the shared client's query run, read back", () => {
       ": `&${qs}`}`;\n      return",
     ],
   ])("refuses %s", (_label, name, from, to) => {
-    expect(derive(fixture(name), swap(from, to)).ok).toBe(false);
+    expect(derive(rawFixture(name), swap(from, to)).ok).toBe(false);
   });
 });
 
@@ -165,10 +166,10 @@ describe("the shared client's env readers, read back", () => {
     // beside a two-var `headers` guard, whose one message no `requiredEnv` can say. (zendesk's basic
     // pair round-trips in test/derive/round-trip.test.ts, which supplies its search filter.)
     for (const name of ["sentry", "zzauthbasic", "datadog"]) {
-      const d = roundTrips(fixture(name));
+      const d = roundTrips(rawFixture(name));
       expect({ name, ok: d.ok }).toEqual({ name, ok: true });
     }
-    const datadog = emit(fixture("datadog")).get("src/tools.ts")!;
+    const datadog = emit(rawFixture("datadog")).get("src/tools.ts")!;
     expect(datadog).toContain('const s = optionalEnv("DD_SITE", "datadoghq.com");');
     expect(datadog).toContain('throw new Error("DD_API_KEY and DD_APP_KEY must be set");');
   });
@@ -227,12 +228,12 @@ describe("the shared client's env readers, read back", () => {
     ],
   ])("refuses %s", (_label, name, from, to) => {
     // Unedited, the same module derives — so the refusal is the edit's, not the fixture's.
-    expect(derive(fixture(name)).ok).toBe(true);
-    expect(derive(fixture(name), swap(from, to)).ok).toBe(false);
+    expect(derive(rawFixture(name)).ok).toBe(true);
+    expect(derive(rawFixture(name), swap(from, to)).ok).toBe(false);
   });
 
   it("refuses a kit reader in a module on the hand-written helpers", () => {
-    const sentry = fixture("sentry");
+    const sentry = rawFixture("sentry");
     const handWritten = {
       ...sentry,
       fetchHelper: { ...(sentry["fetchHelper"] as object), handWritten: true },

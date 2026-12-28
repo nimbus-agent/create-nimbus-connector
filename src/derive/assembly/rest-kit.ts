@@ -1,6 +1,7 @@
 /** Deriving a rest-kit connector. */
 
 import { capitalize } from "../../spec.ts";
+import { blocked } from "../blockers.ts";
 import type { ClaimSet } from "../claims.ts";
 import type { ManifestFields } from "../manifest.ts";
 import { recognizeRestFetchHelper } from "../server/fetch-helper.ts";
@@ -10,13 +11,7 @@ import {
   recognizeRestTools,
   recognizeRestWriteRegistrar,
 } from "../server/tools-rest.ts";
-import {
-  blocked,
-  type Derivation,
-  type ModuleSource,
-  moduleBlocker,
-  optional,
-} from "./derivation.ts";
+import { type Derivation, type ModuleSource, moduleBlocker, optional } from "./derivation.ts";
 import { finalizeTools } from "./finalize.ts";
 import { rebaseQueryTools } from "./rebase.ts";
 

@@ -17,24 +17,11 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-
-const repoRoot = join(import.meta.dir, "..");
-
-/** The non-`zz` `fixtures/*.spec.json`: the fixtures transcribed from real Nimbus connectors. */
-function realConnectorFixtures(): string[] {
-  return readdirSync(join(repoRoot, "fixtures"))
-    .filter((f) => f.endsWith(".spec.json"))
-    .map((f) => f.slice(0, -".spec.json".length))
-    .filter((name) => !name.startsWith("zz"))
-    .sort();
-}
+import { rawFixture, realConnectorFixtures } from "./support/fixtures.ts";
 
 /** Every tool in a fixture that is not a plain read — a `write` effect or a body-carrying method. */
 function writeTools(name: string): readonly string[] {
-  const raw = readFileSync(join(repoRoot, "fixtures", `${name}.spec.json`), "utf8");
-  const spec = JSON.parse(raw) as {
+  const spec = rawFixture(name) as {
     tools?: readonly { name?: string; effect?: string; method?: string }[];
   };
   return (spec.tools ?? [])

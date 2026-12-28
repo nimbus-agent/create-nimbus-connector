@@ -1,11 +1,10 @@
 /** validateSpec's rules for env bindings and for accessors nothing calls. */
 
 import { describe, expect, it } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { generate } from "../../src/emit/index.ts";
 import { authHeadersEntry, parseSpec, usesJsonApiKit } from "../../src/spec.ts";
 import { validateSpec } from "../../src/validate.ts";
+import { fixtureNames, specFixture } from "../support/fixtures.ts";
 
 /**
  * `bindings` had the injection guard (`identifierField()`, so no executable payload reaches the
@@ -249,16 +248,15 @@ describe("an env accessor nothing calls", () => {
  * if the rule credited a caller the emitter does not write, an uncalled function would slip by.
  */
 describe("the unused-accessor rule agrees with the emitter", () => {
-  const dir = join(import.meta.dir, "..", "..", "fixtures");
-  const fixtures = readdirSync(dir).filter((f) => f.endsWith(".spec.json"));
+  const fixtures = fixtureNames();
 
   it("finds fixtures with accessors at all", () => {
     expect(fixtures.length).toBeGreaterThan(20);
   });
 
-  for (const f of fixtures) {
-    it(`${f}: every accessor is called in the emitted source`, () => {
-      const spec = parseSpec(JSON.parse(readFileSync(join(dir, f), "utf8")));
+  for (const name of fixtures) {
+    it(`${name}: every accessor is called in the emitted source`, () => {
+      const spec = specFixture(name);
       if (spec.style === "rest-kit") return;
       const src = generate(spec)
         .filter((g) => g.path.at(-1)?.endsWith(".ts"))

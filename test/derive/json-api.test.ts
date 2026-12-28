@@ -3,7 +3,8 @@ import { initParser } from "../../src/derive/ast.ts";
 import { deriveSpec } from "../../src/derive/index.ts";
 import { initFormatter } from "../../src/format.ts";
 import { parseSpec, usesJsonApiKit } from "../../src/spec.ts";
-import { derive, emit, fixture, kinds, roundTrips, swap } from "../support/derivation.ts";
+import { derive, emit, kinds, roundTrips, swap } from "../support/derivation.ts";
+import { rawFixture } from "../support/fixtures.ts";
 import { BOTH } from "./json-api/shared-client-spec.ts";
 
 /**
@@ -35,21 +36,21 @@ describe("the shared JSON client on the servers target", () => {
   });
 
   it("writes the base as an arrow over its accessors when it is neither static nor one accessor", () => {
-    const datadog = emit(fixture("datadog")).get("src/tools.ts")!;
+    const datadog = emit(rawFixture("datadog")).get("src/tools.ts")!;
     expect(datadog).toContain("base: () => `https://${siteHost()}`,");
     // …and as the accessor itself when the base is exactly one, which sentry's is.
-    expect(emit(fixture("sentry")).get("src/tools.ts")!).toContain("base: apiRoot,");
+    expect(emit(rawFixture("sentry")).get("src/tools.ts")!).toContain("base: apiRoot,");
   });
 
   it("keeps the hand-written helpers for the three things the shared client cannot carry", () => {
     // grafana: normalizeLeadingSlash and jsonFallbackRaw; zzwrite: a client-credentials accessor.
     for (const name of ["grafana", "zzwrite"]) {
-      const spec = parseSpec(fixture(name));
+      const spec = parseSpec(rawFixture(name));
       expect({ name, uses: usesJsonApiKit(spec) }).toEqual({ name, uses: false });
-      expect(emit(fixture(name)).get("src/tools.ts")!).not.toContain("env-json-api");
+      expect(emit(rawFixture(name)).get("src/tools.ts")!).not.toContain("env-json-api");
     }
     // `handWritten` asks for them outright, and only the servers target ever wrote anything else.
-    const sentry = fixture("sentry");
+    const sentry = rawFixture("sentry");
     const handWritten = {
       ...sentry,
       fetchHelper: { ...(sentry["fetchHelper"] as object), handWritten: true },
@@ -58,7 +59,7 @@ describe("the shared JSON client on the servers target", () => {
   });
 
   it("keeps them for a path the shared client cannot carry beside a query", () => {
-    const zzquery = fixture("zzquery");
+    const zzquery = rawFixture("zzquery");
     const tools = zzquery["tools"] as Record<string, unknown>[];
     const withTool = (i: number, patch: Record<string, unknown>) =>
       parseSpec({ ...zzquery, tools: tools.map((t, j) => (j === i ? { ...t, ...patch } : t)) });
@@ -74,15 +75,15 @@ describe("the shared JSON client on the servers target", () => {
   });
 
   it("carries a query tool, as a relative path with the query string on the end", () => {
-    expect(usesJsonApiKit(parseSpec(fixture("zzquery")))).toBe(true);
-    const tools = emit(fixture("zzquery")).get("src/tools.ts")!;
+    expect(usesJsonApiKit(parseSpec(rawFixture("zzquery")))).toBe(true);
+    const tools = emit(rawFixture("zzquery")).get("src/tools.ts")!;
     expect(tools).toContain("const zzGet = createJsonGetter(");
     expect(tools).toContain("const path = `/v1/items?${search.toString()}`;");
     expect(tools).not.toContain("new URL(");
   });
 
   it("refuses handWritten on rest-kit, whose registrar has no hand-written helper to keep", () => {
-    const discord = fixture("discord");
+    const discord = rawFixture("discord");
     expect(() =>
       parseSpec({
         ...discord,
@@ -94,7 +95,7 @@ describe("the shared JSON client on the servers target", () => {
 
 describe("reading hand-written helpers back on the servers target", () => {
   it("records handWritten when the spec would otherwise select the shared client, and round-trips", () => {
-    const sentry = fixture("sentry");
+    const sentry = rawFixture("sentry");
     const handWritten = {
       ...sentry,
       fetchHelper: { ...(sentry["fetchHelper"] as object), handWritten: true },
@@ -105,7 +106,7 @@ describe("reading hand-written helpers back on the servers target", () => {
   });
 
   it("does not record it where the spec keeps the hand-written helpers anyway", () => {
-    const d = roundTrips(fixture("grafana"));
+    const d = roundTrips(rawFixture("grafana"));
     if (!d.ok) return;
     expect(d.spec["fetchHelper"]).not.toHaveProperty("handWritten");
   });
@@ -189,7 +190,7 @@ describe("a shared-client module that is not this generator's output is refused"
     // The getter is the shared client, but the tool builds the absolute `new URL` run the
     // hand-written helpers pass through and the shared client would prefix a second time. Built from
     // zzquery's hand-written output by swapping its read helper out.
-    const zzquery = fixture("zzquery");
+    const zzquery = rawFixture("zzquery");
     const files = emit({
       ...zzquery,
       fetchHelper: { ...(zzquery["fetchHelper"] as object), handWritten: true },

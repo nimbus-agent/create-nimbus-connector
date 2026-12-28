@@ -1,10 +1,9 @@
 /** The refusals that keep a spec string from becoming code where the emitter splices it unquoted. */
 
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { baseExpr } from "../../src/emit/server/fetch-helper.ts";
 import { type ConnectorSpec, parseSpec } from "../../src/spec.ts";
+import { rawFixture } from "../support/fixtures.ts";
 import { MINIMAL } from "./minimal-spec.ts";
 
 describe("strings the emitter splices raw into generated source", () => {
@@ -138,11 +137,8 @@ describe("strings the emitter splices raw into generated source", () => {
   it.each(["newrelic", "datadog", "grafana", "sentry"])(
     "leaves the byte-locked %s fixture parseable",
     (name) => {
-      const raw = readFileSync(
-        join(import.meta.dir, "..", "..", "fixtures", `${name}.spec.json`),
-        "utf8",
-      );
-      expect(() => parseSpec(JSON.parse(raw))).not.toThrow();
+      const raw = rawFixture(name);
+      expect(() => parseSpec(raw)).not.toThrow();
     },
   );
 

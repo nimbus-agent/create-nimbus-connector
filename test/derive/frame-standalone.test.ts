@@ -7,14 +7,13 @@
  * round trip these same fixtures already prove.
  */
 import { beforeAll, describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
 import { initParser, parseModule } from "../../src/derive/ast.ts";
 import { createClaimSet } from "../../src/derive/claims.ts";
 import { functionName, typeAliasName } from "../../src/derive/read.ts";
 import { frameFailureKind, recognizeFrame } from "../../src/derive/server/index.ts";
 import { generate } from "../../src/emit/index.ts";
 import { formatAll, initFormatter } from "../../src/format.ts";
-import { parseSpec } from "../../src/spec.ts";
+import { specFixture } from "../support/fixtures.ts";
 
 beforeAll(async () => {
   await initFormatter();
@@ -22,8 +21,7 @@ beforeAll(async () => {
 });
 
 function standaloneServer(fixture: string): string {
-  const raw = JSON.parse(readFileSync(`fixtures/${fixture}.spec.json`, "utf8"));
-  const files = formatAll(generate(parseSpec(raw), { target: "standalone" }));
+  const files = formatAll(generate(specFixture(fixture), { target: "standalone" }));
   return files.find((f) => f.path.join("/") === "src/server.ts")!.content;
 }
 

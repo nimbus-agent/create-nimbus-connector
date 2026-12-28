@@ -1,6 +1,7 @@
 /** Assembling a hand-rolled or read-only-kit spec from what was recognized. */
 
 import { type ConnectorSpec, usesJsonApiKit } from "../../spec.ts";
+import { blocked } from "../blockers.ts";
 import type { ClaimSet } from "../claims.ts";
 import type { ManifestFields } from "../manifest.ts";
 import { assembleCliBlock, type CliRunner } from "../server/cli.ts";
@@ -9,13 +10,7 @@ import type { Frame } from "../server/frame.ts";
 import type { SearchToolFields } from "../server/search.ts";
 import type { recognizeTools, ToolFields } from "../server/tools-hand.ts";
 import { crossCheckRecognizers } from "./cross-check.ts";
-import {
-  blocked,
-  type Derivation,
-  type ModuleSource,
-  moduleBlocker,
-  optional,
-} from "./derivation.ts";
+import { type Derivation, type ModuleSource, moduleBlocker, optional } from "./derivation.ts";
 import { finalizeTools } from "./finalize.ts";
 import { rebaseQueryTools } from "./rebase.ts";
 import {

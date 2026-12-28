@@ -1,19 +1,17 @@
 import { beforeAll, describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { parse } from "@babel/parser";
 import { generate } from "../../../src/emit/index.ts";
 import { formatAll, initFormatter } from "../../../src/format.ts";
 import { parseSpec } from "../../../src/spec.ts";
 import { displayPath } from "../../../src/types.ts";
+import { isNode, type Node } from "../../support/babel-node.ts";
+import { rawFixture } from "../../support/fixtures.ts";
 
 /**
  * The `env` a `cli` connector's runner and write spawns pass: one of three expressions, chosen by
  * `cli.env`. The two fixtures cover `aws` and `gcloud`; the default, `process`, adds nothing to
  * the environment and so has to be asserted by what is ABSENT.
  */
-
-const FIXTURES = join(import.meta.dir, "..", "..", "..", "fixtures");
 
 beforeAll(async () => {
   await initFormatter();
@@ -28,17 +26,8 @@ function toolsOf(raw: unknown): string {
 
 /** The number of write tools in a fixture: each emits exactly one write spawn. */
 function writeCountOf(name: string): number {
-  const raw = JSON.parse(readFileSync(join(FIXTURES, `${name}.spec.json`), "utf8"));
-  return (raw.tools as { mutates?: unknown }[]).filter((t) => t.mutates !== undefined).length;
-}
-
-type Node = { readonly type: string; readonly start: number; readonly end: number } & Record<
-  string,
-  unknown
->;
-
-function isNode(v: unknown): v is Node {
-  return typeof v === "object" && v !== null && typeof (v as { type?: unknown }).type === "string";
+  const tools = rawFixture(name)["tools"] as { mutates?: unknown }[];
+  return tools.filter((t) => t.mutates !== undefined).length;
 }
 
 /** Every node of the parsed file, depth first. */
@@ -87,8 +76,8 @@ function envWiringOf(tools: string): { runnerEnv: string | undefined; writeEnvs:
 }
 
 function fixtureWithEnv(name: string, env: string | undefined): unknown {
-  const raw = JSON.parse(readFileSync(join(FIXTURES, `${name}.spec.json`), "utf8"));
-  const { env: _env, ...cli } = raw.cli;
+  const raw = rawFixture(name);
+  const { env: _env, ...cli } = raw["cli"] as Record<string, unknown>;
   return { ...raw, cli: env === undefined ? cli : { ...cli, env } };
 }
 

@@ -1,12 +1,13 @@
 /** Real tsc over servers-target write tools, against stand-ins for the consent registrar. */
 
 import { afterAll, describe, expect, it } from "bun:test";
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { generate } from "../../../src/emit/index.ts";
 import { formatAll, initFormatter } from "../../../src/format.ts";
 import { run } from "../../../src/golden/run.ts";
 import { parseSpec } from "../../../src/spec.ts";
+import { rawFixture } from "../../support/fixtures.ts";
 import {
   BIOME_BIN,
   ENV_JSON_API_STANDIN,
@@ -161,8 +162,6 @@ describe("servers-target write tools typecheck against the consent registrar", (
       },
     ],
   };
-  const fixtureDoc = (name: string): unknown =>
-    JSON.parse(readFileSync(join(REPO_ROOT, "fixtures", `${name}.spec.json`), "utf8"));
   /**
    * zzwriterest with its tools replaced — the three rest-kit write shapes no fixture has: a write
    * whose URL is a query block, a write whose path and init callbacks read no arg (`body: {}`),
@@ -179,14 +178,13 @@ describe("servers-target write tools typecheck against the consent registrar", (
     args: { itemId: { type: "string", min: 1 } },
   };
   const restWith = (tools: unknown[]): unknown => {
-    const raw = fixtureDoc("zzwriterest") as { tools: unknown[] };
-    return { ...raw, tools };
+    return { ...rawFixture("zzwriterest"), tools };
   };
   const restList = { name: "zzwriterest_item_list", description: "List items.", path: "/v1/items" };
   const cases: [string, unknown][] = [
-    ["zzwrite", fixtureDoc("zzwrite")],
-    ["zzwriteonly", fixtureDoc("zzwriteonly")],
-    ["zzwriterest", fixtureDoc("zzwriterest")],
+    ["zzwrite", rawFixture("zzwrite")],
+    ["zzwriteonly", rawFixture("zzwriteonly")],
+    ["zzwriterest", rawFixture("zzwriterest")],
     ["zzrok", readOnlyKit],
     // A hand-rolled getter and sender sharing one `JsonApiConfig`, its `headers` a named env
     // accessor passed by reference — zzrok covers the inline-headers arrow.

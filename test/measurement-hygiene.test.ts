@@ -47,6 +47,7 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { isYaml } from "./support/yaml-path.ts";
 
 const repoRoot = join(import.meta.dir, "..");
 
@@ -123,8 +124,6 @@ const DECLARES_MEASUREMENT = /\b(?:re-)?measured\b/i;
 
 /** An ISO date, which is what makes a measurement re-runnable rather than merely asserted. */
 const ISO_DATE = /\b\d{4}-\d{2}-\d{2}\b/;
-
-const isYaml = (path: string): boolean => path.endsWith(".yml") || path.endsWith(".yaml");
 
 /**
  * The contiguous comment blocks in a source file, each as one string.

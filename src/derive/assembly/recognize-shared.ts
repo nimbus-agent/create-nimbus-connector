@@ -1,6 +1,7 @@
 /** Running the recognizers over a hand-rolled or read-only-kit server file. */
 
 import { type EnvSpec, inlinesAuthHeaders } from "../../spec.ts";
+import { blocked } from "../blockers.ts";
 import type { ClaimSet } from "../claims.ts";
 import { importSource } from "../read.ts";
 import {
@@ -21,7 +22,7 @@ import {
 import type { Frame } from "../server/frame.ts";
 import { claimSearchImports } from "../server/search.ts";
 import { recognizeTools } from "../server/tools-hand.ts";
-import { blocked, isSearchTool, type ModuleSource } from "./derivation.ts";
+import { isSearchTool, type ModuleSource } from "./derivation.ts";
 
 /**
  * Every query tool's `new URL(...)` was rendered with `baseExpr(spec)` (src/emit/server/

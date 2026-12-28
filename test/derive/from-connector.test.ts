@@ -14,6 +14,7 @@ import {
 import { generate } from "../../src/emit/index.ts";
 import { formatAll, initFormatter } from "../../src/format.ts";
 import { parseSpec, WRITE_SAFETY_PLACEHOLDER } from "../../src/spec.ts";
+import { rawFixture, specFixture } from "../support/fixtures.ts";
 import { tempDirs } from "../support/tmp.ts";
 
 /** A fixture spec as JSON: the shape these tests read fields off, never a validated spec. */
@@ -30,10 +31,7 @@ beforeAll(async () => {
 });
 
 async function emitInto(fixture: string, dir: string): Promise<void> {
-  const raw = JSON.parse(
-    await Bun.file(join(import.meta.dir, "..", "..", "fixtures", `${fixture}.spec.json`)).text(),
-  );
-  await writeFiles(formatAll(generate(parseSpec(raw))), dir);
+  await writeFiles(formatAll(generate(specFixture(fixture))), dir);
 }
 
 describe("deriveFromDirectory", () => {
@@ -159,10 +157,8 @@ describe("deriveFromDirectory", () => {
 
   it("needs no src/tools.ts for a standalone connector, which is one file", async () => {
     const dir = tmp.make("from-connector-");
-    const raw = JSON.parse(
-      await Bun.file(join(import.meta.dir, "..", "..", "fixtures", "zzscratch.spec.json")).text(),
-    );
-    await writeFiles(formatAll(generate(parseSpec(raw), { target: "standalone" })), dir);
+    const spec = specFixture("zzscratch");
+    await writeFiles(formatAll(generate(spec, { target: "standalone" })), dir);
     expect(await Bun.file(join(dir, "src", "tools.ts")).exists()).toBe(false);
 
     const result = await deriveFromDirectory(dir);
@@ -175,9 +171,7 @@ describe("deriveFromDirectory", () => {
   // only a label.
   async function emitStandalone(fixture: string): Promise<{ dir: string; raw: SpecJson }> {
     const dir = tmp.make("from-connector-");
-    const raw = JSON.parse(
-      await Bun.file(join(import.meta.dir, "..", "..", "fixtures", `${fixture}.spec.json`)).text(),
-    ) as SpecJson;
+    const raw = rawFixture(fixture) as SpecJson;
     await writeFiles(formatAll(generate(parseSpec(raw), { target: "standalone" })), dir);
     return { dir, raw };
   }

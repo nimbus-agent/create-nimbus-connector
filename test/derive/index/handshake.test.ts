@@ -5,6 +5,7 @@ import { initParser } from "../../../src/derive/ast.ts";
 import { deriveSpec } from "../../../src/derive/index.ts";
 import { generate } from "../../../src/emit/index.ts";
 import { formatAll, initFormatter } from "../../../src/format.ts";
+import { rawFixture } from "../../support/fixtures.ts";
 import { parseSpecSansWriteSafety } from "../../support/write-safety.ts";
 import { MANIFEST, pick, SERVER, TOOLS } from "./package-sources.ts";
 
@@ -20,12 +21,9 @@ beforeAll(async () => {
  * either disagreement is a module this generator cannot have written.
  */
 describe("deriveSpec holds the handshake against the manifest", () => {
-  const fixture = async (name: string): Promise<Record<string, unknown>> =>
-    JSON.parse(await Bun.file(`${import.meta.dir}/../../../fixtures/${name}.spec.json`).text());
-
-  async function emittedStandalone(name: string): Promise<{ server: string; manifest: string }> {
+  function emittedStandalone(name: string): { server: string; manifest: string } {
     const files = formatAll(
-      generate(parseSpecSansWriteSafety(await fixture(name)), { target: "standalone" }),
+      generate(parseSpecSansWriteSafety(rawFixture(name)), { target: "standalone" }),
     );
     return { server: pick(files, "src/server.ts"), manifest: pick(files, "nimbus.extension.json") };
   }
@@ -36,8 +34,8 @@ describe("deriveSpec holds the handshake against the manifest", () => {
     return JSON.stringify(rest, null, 2);
   }
 
-  it("blocks a server that handshakes under a manifest that declares no contractVersions", async () => {
-    const files = await emittedStandalone("zzhandshake");
+  it("blocks a server that handshakes under a manifest that declares no contractVersions", () => {
+    const files = emittedStandalone("zzhandshake");
     const result = deriveSpec({ ...files, manifest: withoutContractVersions(files.manifest) });
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -46,8 +44,8 @@ describe("deriveSpec holds the handshake against the manifest", () => {
     expect(result.blockers[0]?.detail).toContain("nimbus.extension.json");
   });
 
-  it("blocks a manifest that declares contractVersions over a server that never handshakes", async () => {
-    const files = await emittedStandalone("zzstandalone");
+  it("blocks a manifest that declares contractVersions over a server that never handshakes", () => {
+    const files = emittedStandalone("zzstandalone");
     const manifest = JSON.stringify({ ...JSON.parse(files.manifest), contractVersions: ["1"] });
     const result = deriveSpec({ ...files, manifest });
     expect(result.ok).toBe(false);

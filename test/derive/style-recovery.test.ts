@@ -1,6 +1,4 @@
 import { beforeAll, describe, expect, it } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { initParser, parseModule } from "../../src/derive/ast.ts";
 import { deriveSpec, voteArgsSchemaStyle, voteStaticPathStyle } from "../../src/derive/index.ts";
 import { recognizeArgs } from "../../src/derive/server/args.ts";
@@ -8,6 +6,9 @@ import { recognizePath } from "../../src/derive/server/path-template.ts";
 import { generate } from "../../src/emit/index.ts";
 import { formatAll, initFormatter } from "../../src/format.ts";
 import { type ConnectorSpec, parseSpec, registrarName } from "../../src/spec.ts";
+import { emit } from "../support/derivation.ts";
+import { fixtureNames, rawFixture } from "../support/fixtures.ts";
+import { emittedSources } from "../support/servers-layout.ts";
 
 beforeAll(async () => {
   await initFormatter();
@@ -19,17 +20,7 @@ beforeAll(async () => {
  * object — on the servers target every tool is in tools.ts, which is what the tests mutate.
  */
 function emitted(raw: unknown): { server: string; tools: string; manifest: string } {
-  const files = formatAll(generate(parseSpec(raw)));
-  const pick = (p: string): string => {
-    const f = files.find((x) => x.path.join("/") === p);
-    if (f === undefined) throw new Error(`no ${p} emitted`);
-    return f.content;
-  };
-  return {
-    server: pick("src/server.ts"),
-    tools: pick("src/tools.ts"),
-    manifest: pick("nimbus.extension.json"),
-  };
+  return emittedSources(emit(raw));
 }
 
 const BASE_SPEC = {
@@ -271,15 +262,6 @@ function collectStaticStyles(
   return styles;
 }
 
-const FIXTURES_DIR = join(import.meta.dir, "..", "..", "fixtures");
-
-function fixtureNames(): string[] {
-  return readdirSync(FIXTURES_DIR)
-    .filter((f) => f.endsWith(".spec.json"))
-    .map((f) => f.replace(".spec.json", ""))
-    .sort();
-}
-
 /**
  * Fixtures the servers target refuses because they declare `contractVersions`, by name — generated
  * for the standalone target instead, where the tools live in `src/server.ts`. The
@@ -296,17 +278,13 @@ function toolsModule(name: string): { target: "servers" | "standalone"; file: st
 
 describe("Step 6b: the vote's forced value re-emits byte-identical output for every fixture", () => {
   it("names every standalone-only fixture — exactly the ones that declare contractVersions", () => {
-    const declaring = fixtureNames().filter(
-      (n) =>
-        JSON.parse(readFileSync(join(FIXTURES_DIR, `${n}.spec.json`), "utf8")).contractVersions !==
-        undefined,
-    );
+    const declaring = fixtureNames().filter((n) => rawFixture(n)["contractVersions"] !== undefined);
     expect(declaring).toEqual([...STANDALONE_ONLY].sort());
   });
 
   for (const name of fixtureNames()) {
     it(`${name}: forcing argsSchemaStyle/staticPathStyle to the vote's value changes nothing`, async () => {
-      const raw = JSON.parse(readFileSync(join(FIXTURES_DIR, `${name}.spec.json`), "utf8"));
+      const raw = rawFixture(name);
       const spec = parseSpec(raw);
       const { target, file } = toolsModule(name);
       const original = formatAll(generate(spec, { target })).find((f) => f.path.join("/") === file);

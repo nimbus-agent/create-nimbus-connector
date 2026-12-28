@@ -3,23 +3,11 @@
  * that needs a different `derive` (another set of files, another assertion) keeps its own.
  */
 import { expect } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { type Derivation, deriveSpec } from "../../src/derive/index.ts";
 import { generate } from "../../src/emit/index.ts";
 import { formatAll } from "../../src/format.ts";
 import { parseSpec, WRITE_SAFETY_TOOL_FIELDS } from "../../src/spec.ts";
 import { displayPath } from "../../src/types.ts";
-
-const FIXTURES = join(import.meta.dir, "..", "..", "fixtures");
-
-/** A raw spec from `fixtures/`, by name. */
-export function fixture(name: string): Record<string, unknown> {
-  return JSON.parse(readFileSync(join(FIXTURES, `${name}.spec.json`), "utf8")) as Record<
-    string,
-    unknown
-  >;
-}
 
 /** Every file a raw spec emits, formatted, keyed by path. */
 export function emit(raw: unknown): Map<string, string> {

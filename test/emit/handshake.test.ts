@@ -1,16 +1,9 @@
 import { beforeAll, describe, expect, it } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { emitHandshake, renderHandshakeSource } from "../../src/emit/handshake.ts";
 import { generate } from "../../src/emit/index.ts";
 import { formatAll, initFormatter } from "../../src/format.ts";
-import { type ConnectorSpec, parseSpec } from "../../src/spec.ts";
-
-const FIXTURES = join(import.meta.dir, "..", "..", "fixtures");
-
-function fixture(name: string): ConnectorSpec {
-  return parseSpec(JSON.parse(readFileSync(join(FIXTURES, `${name}.spec.json`), "utf8")));
-}
+import type { ConnectorSpec } from "../../src/spec.ts";
+import { fixtureNames, specFixture } from "../support/fixtures.ts";
 
 /** One fixture per style, each a standalone-capable spec. */
 const BY_STYLE = {
@@ -20,7 +13,7 @@ const BY_STYLE = {
 } as const;
 
 function declaring(name: string): ConnectorSpec {
-  return { ...fixture(name), contractVersions: ["1"] };
+  return { ...specFixture(name), contractVersions: ["1"] };
 }
 
 function serverTs(spec: ConnectorSpec): string {
@@ -30,7 +23,7 @@ function serverTs(spec: ConnectorSpec): string {
 
 describe("emitHandshake", () => {
   it("emits nothing for a spec that does not declare contractVersions", () => {
-    expect(emitHandshake(fixture("zzreadonly"), "standalone")).toBeUndefined();
+    expect(emitHandshake(specFixture("zzreadonly"), "standalone")).toBeUndefined();
   });
 
   it("emits nothing for the servers target, which refuses the field in generate()", () => {
@@ -93,7 +86,7 @@ describe("emitHandshake", () => {
     const paths = (s: ConnectorSpec): string[] =>
       generate(s, { target: "standalone" }).map((f) => f.path.join("/"));
     expect(paths(declaring("zzreadonly"))).toContain("src/handshake.ts");
-    expect(paths(fixture("zzreadonly"))).not.toContain("src/handshake.ts");
+    expect(paths(specFixture("zzreadonly"))).not.toContain("src/handshake.ts");
   });
 });
 
@@ -122,17 +115,16 @@ describe("src/server.ts connects through the handshake's stream", () => {
 describe("a spec that does not declare contractVersions is untouched", () => {
   beforeAll(initFormatter);
 
-  const specs = readdirSync(FIXTURES)
-    .filter((f) => f.endsWith(".spec.json"))
-    .map((f) => [f, parseSpec(JSON.parse(readFileSync(join(FIXTURES, f), "utf8")))] as const)
+  const specs = fixtureNames()
+    .map((name) => [name, specFixture(name)] as const)
     .filter(([, s]) => s.contractVersions === undefined && s.cli === undefined);
 
   it("covers the fixture corpus", () => {
     expect(specs.length).toBeGreaterThan(20);
   });
 
-  for (const [file, spec] of specs) {
-    it(`${file}: no handshake.ts, no openMcpInput, the bare transport`, () => {
+  for (const [name, spec] of specs) {
+    it(`${name}: no handshake.ts, no openMcpInput, the bare transport`, () => {
       const files = formatAll(generate(spec, { target: "standalone" }));
       expect(files.map((f) => f.path.join("/"))).not.toContain("src/handshake.ts");
       const server = files.find((f) => f.path.join("/") === "src/server.ts")!.content;

@@ -1,10 +1,11 @@
 /** Attaching a search tool's filter to its tool. */
 
 import { capitalize } from "../../spec.ts";
+import { blocked } from "../blockers.ts";
 import { recognizeSearchFilter } from "../search-filter.ts";
 import type { SearchToolFields } from "../server/search.ts";
 import type { ToolFields } from "../server/tools-hand.ts";
-import { blocked, type Derivation, isSearchTool, optional } from "./derivation.ts";
+import { type Derivation, isSearchTool, optional } from "./derivation.ts";
 
 /**
  * The search half of the shared-style assembly: the filter file resolved against the search tools

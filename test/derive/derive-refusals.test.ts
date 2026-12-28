@@ -3,7 +3,8 @@ import { initParser } from "../../src/derive/ast.ts";
 import { type Derivation, deriveSpec } from "../../src/derive/index.ts";
 import { assembleCliBlock } from "../../src/derive/server/cli.ts";
 import { initFormatter } from "../../src/format.ts";
-import { emit, fixture, kinds } from "../support/derivation.ts";
+import { emit, kinds } from "../support/derivation.ts";
+import { rawFixture } from "../support/fixtures.ts";
 
 /**
  * Refusals and recoveries of the deriver that no other file reaches: each case changes ONE part of
@@ -38,18 +39,20 @@ function derive(raw: unknown, edit: (tools: string) => string): Derivation {
 
 describe("a cli runner's environment and read tail", () => {
   it("refuses a runner whose env is neither the AWS builder nor gcloud's", () => {
-    const d = derive(fixture("zzcli"), (t) => t.replace("env: awsCliEnv,", "env: otherEnv,"));
+    const d = derive(rawFixture("zzcli"), (t) => t.replace("env: awsCliEnv,", "env: otherEnv,"));
     expect(kinds(d)).toContain("const-call:createCliJsonRunner");
   });
 
   it("refuses a write that passes an env builder the emitter never writes", () => {
-    const d = derive(fixture("zzcliwrite"), (t) => t.replaceAll("gcloudEnv());", "otherEnv());"));
+    const d = derive(rawFixture("zzcliwrite"), (t) =>
+      t.replaceAll("gcloudEnv());", "otherEnv());"),
+    );
     expect(d.ok).toBe(false);
     expect(kinds(d)).toContain("call:registerWriteTool");
   });
 
   it("refuses a read that hands its runner more than the argv", () => {
-    const d = derive(fixture("zzcli"), (t) =>
+    const d = derive(rawFixture("zzcli"), (t) =>
       t.replace(
         "return jsonResult(await zzctl(args));\n  });\n}",
         "return jsonResult(await zzctl(args, args));\n  });\n}",
@@ -110,10 +113,10 @@ describe("assembleCliBlock", () => {
 
 describe("an AWS env builder with nothing to serve", () => {
   it("refuses a REST connector that declares one, as a cli runner no tool reads", () => {
-    const aws = emit(fixture("zzcli"))
+    const aws = emit(rawFixture("zzcli"))
       .get("src/tools.ts")!
       .match(/function awsCliEnv\(\)[\s\S]*?\n}\n/)![0];
-    const d = derive(fixture("zzquery"), (t) =>
+    const d = derive(rawFixture("zzquery"), (t) =>
       t.replace(/\nexport const /, `\n${aws}\nexport const `),
     );
     expect(d.ok).toBe(false);
@@ -132,7 +135,7 @@ describe("the fetch helper's form is the spec's to decide", () => {
   it("refuses a module on the shared JSON client whose spec would select the hand-written one", () => {
     // An absolute path is something the shared client would prefix with its base a second time,
     // so the spec this module derives to re-emits the hand-written helpers — not this module.
-    const d = derive(fixture("zzwriteonly"), (t) =>
+    const d = derive(rawFixture("zzwriteonly"), (t) =>
       t.replace('"/v1/items"', '"https://elsewhere.test/v1/items"'),
     );
     expect(kinds(d)).toEqual(["fetch-helper:json-api-mismatch"]);
@@ -142,7 +145,7 @@ describe("the fetch helper's form is the spec's to decide", () => {
 describe("a hand-written helper's query guards", () => {
   /** zzcond with `fetchHelper.handWritten`, so its guards' queries are `new URL(...)` runs. */
   function handWrittenCond(): Record<string, unknown> {
-    const spec = fixture("zzcond");
+    const spec = rawFixture("zzcond");
     spec["fetchHelper"] = { ...(spec["fetchHelper"] as object), handWritten: true };
     return spec;
   }
@@ -176,7 +179,7 @@ describe("a hand-written helper's query guards", () => {
 
 describe("the README's heading", () => {
   it("is adopted as the title, right after name, when the spec states none", () => {
-    const raw = fixture("zzreadonly");
+    const raw = rawFixture("zzreadonly");
     raw["name"] = "zz-readonly";
     (raw["env"] as { vars: string[] }[])[0]!.vars = ["ZZ_READONLY_TOKEN"];
     delete raw["title"];

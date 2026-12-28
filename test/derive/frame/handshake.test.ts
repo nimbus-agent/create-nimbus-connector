@@ -1,17 +1,13 @@
 /** recognizeFrame reading the contract-version handshake tail. */
 
 import { beforeAll, describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { initParser, parseModule } from "../../../src/derive/ast.ts";
 import { createClaimSet } from "../../../src/derive/claims.ts";
 import { deriveSpec } from "../../../src/derive/index.ts";
 import { frameFailureKind, recognizeFrame } from "../../../src/derive/server/index.ts";
-import { generate } from "../../../src/emit/index.ts";
-import { formatAll, initFormatter } from "../../../src/format.ts";
-import { parseSpec } from "../../../src/spec.ts";
-import { displayPath } from "../../../src/types.ts";
-import { emitted, rewrite } from "../../support/standalone-server.ts";
+import { initFormatter } from "../../../src/format.ts";
+import { rawFixture } from "../../support/fixtures.ts";
+import { emitted, emittedStandalone, rewrite } from "../../support/standalone-server.ts";
 import { FRAME } from "./frame-sources.ts";
 
 beforeAll(async () => {
@@ -19,29 +15,9 @@ beforeAll(async () => {
   await initParser();
 });
 
-/** A raw spec's emitted standalone `src/server.ts` and `nimbus.extension.json`. */
-function emittedRaw(raw: unknown): { server: string; manifest: string } {
-  const files = formatAll(generate(parseSpec(raw), { target: "standalone" }));
-  const read = (path: string): string => {
-    const file = files.find((f) => displayPath(f.path) === path);
-    if (file === undefined) throw new Error(`emitted no ${path}`);
-    return file.content;
-  };
-  return { server: read("src/server.ts"), manifest: read("nimbus.extension.json") };
-}
-
 /** zzstandalonehand with the handshake declared: the hand-rolled half of the two connect sites. */
 function handshakeHand(): { server: string; manifest: string } {
-  const specPath = join(
-    import.meta.dir,
-    "..",
-    "..",
-    "..",
-    "fixtures",
-    "zzstandalonehand.spec.json",
-  );
-  const raw = JSON.parse(readFileSync(specPath, "utf8")) as Record<string, unknown>;
-  return emittedRaw({ ...raw, contractVersions: ["1"] });
+  return emittedStandalone({ ...rawFixture("zzstandalonehand"), contractVersions: ["1"] });
 }
 
 const HANDSHAKE_TAIL = [
@@ -89,7 +65,7 @@ describe("recognizeFrame, the contract-version handshake tail", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.spec["contractVersions"]).toEqual(["1"]);
-    expect(emittedRaw(result.spec).server).toBe(files.server);
+    expect(emittedStandalone(result.spec).server).toBe(files.server);
   });
 
   const refused: [string, (s: string) => string][] = [
