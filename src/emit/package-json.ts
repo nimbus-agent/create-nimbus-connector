@@ -15,7 +15,7 @@ import type { GenerateTarget } from "./index.ts";
  */
 const SERVERS_DEPENDENCIES = {
   "@modelcontextprotocol/sdk": "1.32.2",
-  "@nimbus-dev/sdk": "^2.3.0",
+  "@nimbus-dev/sdk": "^4.2.0",
   zod: "^4.6.7",
 };
 
