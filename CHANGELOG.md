@@ -19,6 +19,13 @@ is written next to the step.
 
 *Nothing pending.*
 
+## [0.20.4](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.20.3...create-nimbus-connector-v0.20.4) (2026-12-28)
+
+
+### Bug Fixes
+
+* **emit:** the servers target asks for SDK 4.2, as nimbus-mcp-servers does ([#202](https://github.com/nimbus-agent/create-nimbus-connector/issues/202)) ([f8531da](https://github.com/nimbus-agent/create-nimbus-connector/commit/f8531da77d791b8691628432fdded97710a38b66))
+
 ## [0.20.3](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.20.2...create-nimbus-connector-v0.20.3) (2026-12-27)
 
 
