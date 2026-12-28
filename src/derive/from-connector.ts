@@ -375,7 +375,7 @@ export function renderBlockers(dir: string, blockers: readonly Blocker[]): strin
     `cannot read ${dir} into a spec. What stopped it:\n\n` +
     `${lines.join("\n")}\n\n` +
     "Each label names what stopped the read, most often a construct this generator's spec\n" +
-    "language does not model. See docs/ROADMAP.md's Known limitations for the ones that are\n" +
+    "language does not model. See docs/ROADMAP-LIMITATIONS.md for the ones that are\n" +
     "permanent."
   );
 }

@@ -140,7 +140,7 @@ function matchFieldsOfReturnType(node: AstNode | undefined): boolean {
 /**
  * `function fieldsOf(item: unknown): readonly string[] | null { const row = asObjectish(item);
  * if (row === undefined) { return null; } return [ <entries> ]; }` — the bespoke-extractor form,
- * pinned to every gap docs/ROADMAP.md's "Known limitations" records as the reason almost none of
+ * pinned to every gap docs/ROADMAP-LIMITATIONS.md's "Known limitations" records as the reason almost none of
  * the 26 expressible corpus files byte-match: the guard is always `asObjectish` (never
  * `asRecord`), the declaration is always a named `function` (never an arrow with a type
  * annotation), the function is always named exactly `fieldsOf`, and it carries no doc comment.
@@ -149,7 +149,7 @@ function matchFieldsOfReturnType(node: AstNode | undefined): boolean {
  * `function fieldsOf(item: unknown): readonly string[] | null` — the declaration HEAD, every part of
  * it pinned, and nothing about the body.
  *
- * Each clause is one of the gaps docs/ROADMAP.md's "Known limitations" records as the reason almost
+ * Each clause is one of the gaps docs/ROADMAP-LIMITATIONS.md's "Known limitations" records as the reason almost
  * none of the 26 expressible corpus files byte-match: the declaration is always a named `function`
  * (never an arrow with a type annotation), never `async`, always named exactly `fieldsOf`, and
  * carries no doc comment. Split from the body match below because these read only the node's

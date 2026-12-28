@@ -15,7 +15,7 @@ the same line as the choice. That is the reasoning behind the rule, not decorati
 only as good as the measurement under it. These are measurements of the corpus's *shape*, which is
 what [GOVERNANCE.md](./GOVERNANCE.md) asks to be recorded beside the choice; they are not the live
 regeneration counts, which belong only to
-[ROADMAP § The measured ceiling](./ROADMAP.md#the-measured-ceiling), a historical measurement.
+[ROADMAP § The measured ceiling](./ROADMAP-MEASUREMENTS.md#the-measured-ceiling), a historical measurement.
 
 ## Scope
 
@@ -170,8 +170,8 @@ argument any guard in the tool happens to test.
 
 **A guard narrows only the argument it names.** Any *other* optional argument interpolated into
 any path in the tool — the fallthrough `path`, or another guard's own path — must itself be
-guarded, or the generated package will not compile; see [ROADMAP.md's Known
-limitations](./ROADMAP.md#known-limitations) for the uncaught defect this leaves when it isn't.
+guarded, or the generated package will not compile; see [the roadmap's Known
+limitations](./ROADMAP-LIMITATIONS.md) for the uncaught defect this leaves when it isn't.
 
 **Rejected at parse time:**
 
@@ -487,7 +487,7 @@ accessor — `makeRestToolRegistrar` resolves the credential itself and writes i
 `Authorization` — so `authScheme`, `extraHeaders` and `tokenLocal` are **rejected at parse time**
 on `style: "rest-kit"` rather than accepted and dropped at emission. rest-kit's static-header seam
 is `fetchHelper.inlineHeaders`; it has no equivalent for a scheme word, which is a
-[recorded gap](./ROADMAP.md#known-limitations). The style's other env rules make that list
+[recorded gap](./ROADMAP-LIMITATIONS.md). The style's other env rules make that list
 exhaustive: a rest-kit connector already must declare exactly one `auth: "bearer"` single-var
 entry, and under that shape no other optional env field survives to be dropped.
 

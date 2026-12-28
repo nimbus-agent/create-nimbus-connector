@@ -54,7 +54,7 @@ export function emitHandshake(
  *   generator's `return()`, which queues behind the pending read (probed on Bun 1.4.5; `chunks.return()`,
  *   `process.stdin.destroy()` or `pause()` from a `close` listener do not help, since `close`
  *   waits too). Nothing emitted takes that path — the MCP SDK's `StdioServerTransport.close()`
- *   pauses its input and never destroys it — so the cost is ROADMAP's known limitation, not a
+ *   pauses its input and never destroys it — so the cost is a known limitation (ROADMAP-LIMITATIONS.md), not a
  *   hang: stdin is read until the gateway closes it.
  * - **Nothing else writes stdout first.** `performHandshake` writes the hello before it reads a
  *   byte; src/server.ts awaits this function before it builds a transport.

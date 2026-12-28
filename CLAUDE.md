@@ -295,15 +295,15 @@ tracked cites them. **Do not resurrect that directory and do not cite a document
 disk** — a citation to a file nobody can open is worse than none, because it reads as evidence.
 [`docs/README.md`](./docs/README.md)'s *Where the reasoning lives* is the map of where each kind
 of thing went. In short: what the generator cannot do and why is
-[`docs/ROADMAP.md`](./docs/ROADMAP.md)'s *Known limitations*; proposals measured and rejected are
-its *Considered and declined*; harness behaviour is
+[`docs/ROADMAP-LIMITATIONS.md`](./docs/ROADMAP-LIMITATIONS.md); proposals measured and rejected are
+in [`docs/ROADMAP-DECLINED.md`](./docs/ROADMAP-DECLINED.md); harness behaviour is
 [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md); what a green check proves is
 [`docs/TESTING.md`](./docs/TESTING.md); the deriver's vocabulary is
 [`docs/GLOSSARY.md`](./docs/GLOSSARY.md). Corpus measurements sit in
 [`docs/SPEC-RULES.md`](./docs/SPEC-RULES.md) next to the field they justify. **Do not restate live
 numbers** — `acceptance` and the test suite are the answer, and a document repeating one goes stale silently.
 
-The **one** exception is *The measured ceiling* in `docs/ROADMAP.md`, which is history: the corpus
+The **one** exception is *The measured ceiling* in `docs/ROADMAP-MEASUREMENTS.md`, which is history: the corpus
 regeneration counts as they were measured against the pre-move `packages/mcp-connectors` tree, with the
 date and the tree it carries. The harness that took them is retired, so nothing re-measures it; a number
 without a date and a tree is what the rule above forbids.

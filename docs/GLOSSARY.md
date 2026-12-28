@@ -79,7 +79,7 @@ exactly the printed edits and refuses any other.
 **Retired byte gates** — `diff:golden` (output against the real connector), `reach` (how far the
 deriver got on each real connector, in tiers) and the `expectations.json` / `reach-baseline.json`
 files that fed them. Deleted when the generator re-targeted nimbus-mcp-servers; see
-[ROADMAP](./ROADMAP.md) Stage H.
+[ROADMAP](./ROADMAP-SHIPPED.md#stage-h--re-target-nimbus-mcp-servers-x) Stage H.
 
 ## Reach and derivation
 
@@ -87,7 +87,7 @@ files that fed them. Deleted when the generator re-targeted nimbus-mcp-servers; 
 `src/tools.ts` and `nimbus.extension.json` back into a spec, or into named blockers.
 `--from-connector` is its front end. Its bar is this generator's own output; a live
 nimbus-mcp-servers connector in forms the generator never emits gets a blocker report (1 of 100
-derived without one, measured at `24ae1f0` on 2026-12-11; [Known limitations](./ROADMAP.md#known-limitations) has
+derived without one, measured at `24ae1f0` on 2026-12-11; [Known limitations](./ROADMAP-LIMITATIONS.md) has
 what stops them).
 
 **Blocker** — a statement the deriver could not claim. Under the **totality rule**, every
@@ -97,7 +97,7 @@ recognize, and silence reads as absence.
 
 **Tier** — (retired) how far the `reach` harness got with one connector: `blocked`, `emits`,
 `server-identical`, `all-identical`. It survives only in dated measurements in
-[ROADMAP § The measured ceiling](./ROADMAP.md#the-measured-ceiling), taken against the pre-move corpus.
+[ROADMAP § The measured ceiling](./ROADMAP-MEASUREMENTS.md#the-measured-ceiling), taken against the pre-move corpus.
 
 **Frame** — a connector's wiring shape: the `McpServer` construction, the registrar, the
 transport tail, and (for `read-only-kit`) the `runReadOnlyMcpConnector` entry. Recognized before
@@ -117,8 +117,8 @@ not write.
 Case 2 cannot manufacture a false match, because the comparison is real and runs
 regardless. It *can* manufacture a false derivation of a shape the emitter never writes. So a recognizer may claim a shape the emitter
 does not write **only when both hold**: the divergence is already recorded under
-[Known limitations](./ROADMAP.md#known-limitations) or
-[Considered and declined](./ROADMAP.md#considered-and-declined), **and** a test proves every spec
+[Known limitations](./ROADMAP-LIMITATIONS.md) or
+[Considered and declined](./ROADMAP-DECLINED.md#considered-and-declined), **and** a test proves every spec
 field recovered from that shape is correct. The second condition is what separates case 2 from a
 widened matcher, and it is not optional.
 

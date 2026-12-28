@@ -15,7 +15,7 @@ governs one question: **what the generator emits, and how we know it is right.**
   that answer wins over preference. "27 of 29 manifests write it collapsed" settles a formatting
   debate. Measure before arguing, and record the measurement next to the choice.
 - **A gap is documented, never hidden.** Where the generator cannot reproduce something, it says
-  so — a stub tool, an entry under [Known limitations](./ROADMAP.md#known-limitations), a
+  so — a stub tool, an entry under [Known limitations](./ROADMAP-LIMITATIONS.md), a
   `PARTIAL_ROUND_TRIP` entry. Weakening a check to make a failure disappear is the one thing that
   is never acceptable.
 - **No check that passes while asserting nothing.** A gate must state what it proves. A gate that
@@ -43,8 +43,8 @@ halfway through an emitter.
 
 State in the PR what you counted and how, what you decided, and what you decided *against*.
 Then put the durable half where it will still be read: a gap the generator cannot close goes
-under [Known limitations](./ROADMAP.md#known-limitations), a measured-and-rejected proposal
-under [Considered and declined](./ROADMAP.md#considered-and-declined), and a measurement that
+under [Known limitations](./ROADMAP-LIMITATIONS.md), a measured-and-rejected proposal
+under [Considered and declined](./ROADMAP-DECLINED.md#considered-and-declined), and a measurement that
 justifies a default goes in [SPEC-RULES.md](./SPEC-RULES.md) beside the field it justifies.
 
 Earlier stages produced long standalone design documents. **All of them have been retired** into

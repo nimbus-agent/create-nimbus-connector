@@ -160,7 +160,7 @@ export async function readSpecFile(specPath: string): Promise<unknown> {
  * The schema is generated from `ConnectorSpecSchema` and cannot carry its refinements — JSON
  * Schema has no way to express them — so a spec an editor calls valid can still be refused here.
  * That limit is stated in the schema document's own `description`, in docs/SPEC-RULES.md's
- * *Editor support* section (README.md's until the spec prose moved out of it) and in ROADMAP, and
+ * *Editor support* section (README.md's until the spec prose moved out of it) and in ROADMAP-LIMITATIONS, and
  * all three require the reader to already be looking. This is where they are not: they are looking
  * at a CLI that just refused a file their editor called clean, and nothing in `parseSpec`'s message
  * mentions a schema at all.

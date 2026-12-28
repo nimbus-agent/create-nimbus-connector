@@ -269,7 +269,7 @@ bunx create-nimbus-connector --from-connector connectors/my-service > my-service
 bootstrap, `tools.ts`, and the write-safety fields. A live nimbus-mcp-servers connector written in
 forms the generator never emits gets a blocker report rather than a spec: measured against
 nimbus-mcp-servers at `24ae1f0` on 2026-12-11, **1 of 100** live connectors derives without a blocker
-([ROADMAP § Known limitations](./ROADMAP.md#known-limitations) has what stops them). Expect a blocker
+([ROADMAP § Known limitations](./ROADMAP-LIMITATIONS.md) has what stops them). Expect a blocker
 report on anything you wrote by hand; `--partial` gives a draft to work from.
 
 This is an authoring aid, not a second output format: the printed JSON goes back through
@@ -278,7 +278,7 @@ other spec in this repo's `fixtures/`. **One field is recovered but not guarante
 worth knowing before you trust a derived spec unread: for `style: "rest-kit"`, `title` is
 recovered by inverting the registrar name, and that sanitization is many-to-one — a title with a
 space regenerates the same `src/server.ts` and a different `README.md`. Check `title` by eye;
-[ROADMAP.md's Known limitations](./ROADMAP.md#known-limitations) has the entry.
+[the roadmap's Known limitations](./ROADMAP-LIMITATIONS.md) has the entry.
 [`docs/LICENSING.md`](./LICENSING.md) is the full answer
 on what that is and is not — the short version is that running this against a checkout you
 already have is not vendoring, but a spec derived from a **real Nimbus connector** may never be
@@ -365,8 +365,8 @@ needed only to read an existing connector's source, not to generate one. Run
 `bun add @babel/parser` and try again.
 
 **`--from-connector` reports `cannot read <dir> into a spec`.** The directory uses a construct
-the spec language does not model. Each line names the construct; [ROADMAP.md's Known
-limitations](./ROADMAP.md#known-limitations) lists the ones that are permanent. Add `--partial`
+the spec language does not model. Each line names the construct; [the roadmap's Known
+limitations](./ROADMAP-LIMITATIONS.md) lists the ones that are permanent. Add `--partial`
 for a draft to work from instead of only the report.
 
 **The generated connector typechecks but a tool fails at runtime.** Credentials come from the

@@ -124,7 +124,7 @@ export function isRegistrarConst(node: AstNode, mcpVar: string): boolean {
  * Thirteen corpus connectors write it (`bitbucket`, `confluence`, `discord`, `github`, `gitlab`,
  * `google-meet`, `google-photos`, `jira`, `linear`, `notion`, `obsidian`, `slack`, `teams`),
  * hand-rolled and rest-kit alike; `wiring()` (src/emit/server/index.ts) writes only the nested
- * form, so a module in this one re-emits as the nested one — recorded in docs/ROADMAP.md's
+ * form, so a module in this one re-emits as the nested one — recorded in docs/ROADMAP-LIMITATIONS.md's
  * *Shape variance the emitter models one way*.
  *
  * The intermediate binding is a `const` in all 13, never a `function` declaration, so `constDecl`
@@ -179,7 +179,7 @@ export function splitRegistrarConsts(
  * Recorded at this length because the distinction has been established and lost twice. The
  * label-era docstring had six and noted it was found "by reading the source, not by assuming the
  * original three-axis count was complete"; the first rewrite quietly restated the bucket's four;
- * the restoration put six back and thereby lost the ten. docs/ROADMAP.md's *Shape variance the
+ * the restoration put six back and thereby lost the ten. docs/ROADMAP-LIMITATIONS.md's *Shape variance the
  * emitter models one way* states the "a connector may write both" relationship behind the six/four
  * gap. If you re-measure: `grep -rl "connect(new StdioServerTransport())" --include=server.ts` over
  * the pre-move `packages/mcp-connectors` is the ten; intersecting that with a

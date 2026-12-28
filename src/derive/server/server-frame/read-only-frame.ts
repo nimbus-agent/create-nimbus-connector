@@ -228,7 +228,7 @@ function namedReadOnlyEntry(statements: readonly AstNode[]): ReadOnlyEntry | und
  * accepted only when the strict one is absent, so no module that already recognized changes
  * meaning. The second shape is the NAMED registrar `namedReadOnlyEntry` above reads: three
  * top-level statements, ten corpus connectors, a construct `renderTools` never writes (recorded
- * in docs/ROADMAP.md's *Shape variance the emitter models one way*, so those connectors reach
+ * in docs/ROADMAP-LIMITATIONS.md's *Shape variance the emitter models one way*, so those connectors reach
  * `emits` and never `server-identical`). Both end in the same `Frame`, so the branch is about
  * FINDING the registration body, not about what happens after it.
  *

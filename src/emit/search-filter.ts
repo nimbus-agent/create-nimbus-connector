@@ -66,7 +66,7 @@ function renderEntry(e: FieldEntry): string {
  * derivable from the field list — nothing in a list of field names says which of the two
  * narrowings the connector chose, and they differ semantically (asObjectish admits arrays,
  * asRecord rejects them). It stays a documented difference rather than a spec knob: see
- * docs/ROADMAP.md's *Known limitations*, under "Expressible is not the same as
+ * docs/ROADMAP-LIMITATIONS.md's *Known limitations*, under "Expressible is not the same as
  * byte-identical".
  */
 function extractorFilter(tool: ToolSpec): string {

@@ -53,7 +53,7 @@ function inlinedTransport(mcpVar: string): (source: string) => string {
  *
  * Deep equality against the spec derived from the CANONICAL shape rather than a hand-listed set
  * of fields — the near miss recovers the same spec, field for field, with no opportunity to
- * forget one. Both axes are case 2 under docs/ROADMAP.md's *Shape variance the emitter models
+ * forget one. Both axes are case 2 under docs/ROADMAP-LIMITATIONS.md's *Shape variance the emitter models
  * one way* ("Wiring and tail idiom"): they are shapes `wiring()` and `tail()` never write, so
  * the since-retired `diff:golden` could not check this widening and these assertions are the whole
  * of what stands between a correct one and a wrong one.

@@ -13,6 +13,11 @@ package in the shape of a hand-written one.
 | Understand how it is built | [ARCHITECTURE.md](./ARCHITECTURE.md) |
 | Know what a green check actually proves | [TESTING.md](./TESTING.md) |
 | Know where it is going | [ROADMAP.md](./ROADMAP.md) |
+| Know what the generator cannot do | [ROADMAP-LIMITATIONS.md](./ROADMAP-LIMITATIONS.md) |
+| Read the corpus tail (Stage E), bullet by bullet | [ROADMAP-STAGE-E.md](./ROADMAP-STAGE-E.md) |
+| Read what stages F, G and H shipped, and which limitations were closed | [ROADMAP-SHIPPED.md](./ROADMAP-SHIPPED.md) |
+| Read how reach was measured (history) | [ROADMAP-MEASUREMENTS.md](./ROADMAP-MEASUREMENTS.md) |
+| Read what was not built, and why | [ROADMAP-DECLINED.md](./ROADMAP-DECLINED.md) |
 | Know why the org ships two scaffolders | [CONSOLIDATION.md](./CONSOLIDATION.md) — the division of labour, and the four preconditions that decided it |
 | Work on it with Claude Code | [CLAUDE.md](../CLAUDE.md) |
 | Look up a term | [GLOSSARY.md](./GLOSSARY.md) |
@@ -42,12 +47,12 @@ disagree, the code is authoritative.
 
 **Where each kind of thing went:**
 
-- **What the generator cannot do, and why** → [ROADMAP.md § Known limitations](./ROADMAP.md#known-limitations)
-- **Proposals measured and rejected** → [ROADMAP.md § Considered and declined](./ROADMAP.md#considered-and-declined),
+- **What the generator cannot do, and why** → [ROADMAP-LIMITATIONS.md](./ROADMAP-LIMITATIONS.md)
+- **Proposals measured and rejected** → [ROADMAP-DECLINED.md § Considered and declined](./ROADMAP-DECLINED.md#considered-and-declined),
   which now carries the `query` design's six declined alternatives and the search-filter entry
   design's three, each with the measurement that settled it
 - **How the (retired) corpus reach number was arrived at, and the three earlier counts that were wrong**
-  → [ROADMAP.md § Measuring reach](./ROADMAP.md#measuring-reach)
+  → [ROADMAP-MEASUREMENTS.md § Measuring reach](./ROADMAP-MEASUREMENTS.md#measuring-reach)
 - **How each harness works and what it proves** → [ARCHITECTURE.md § The verification layers](./ARCHITECTURE.md#the-verification-layers)
 - **Which emitted shape each check actually covers, and which gates can pass while asserting
   nothing** → [TESTING.md](./TESTING.md)
@@ -65,7 +70,7 @@ is the most dangerous thing in the repository (`scripts/_lib/preflight.ts`).
 **Live numbers are written down in exactly one place.** Fixture counts and pass rates move with
 the corpus; the tests and `bun run acceptance --servers-root <path>` are the answer, and a document
 restating one goes stale silently. The one sanctioned exception is
-[ROADMAP § The measured ceiling](./ROADMAP.md#the-measured-ceiling), which is history: it states
+[ROADMAP § The measured ceiling](./ROADMAP-MEASUREMENTS.md#the-measured-ceiling), which is history: it states
 the corpus regeneration counts on purpose, as measured against the pre-move `packages/mcp-connectors`
 tree, and earns it by carrying the date and that tree — see [CLAUDE.md](../CLAUDE.md), which defines the rule and this
 exception together. A number without those two is what the rule forbids.

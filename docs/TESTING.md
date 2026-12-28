@@ -248,7 +248,7 @@ deriver gets on each real connector, against `fixtures/reach-baseline.json`) and
 whether a connector survives where it now lives. The cost is real and worth stating: **nothing in
 this repository now tells you how far the deriver gets on a live nimbus-mcp-servers connector.**
 `--from-connector` is measured by hand: against nimbus-mcp-servers at `24ae1f0` on 2026-12-11,
-**1 of 100** live connectors derives without a blocker ([ROADMAP § Known limitations](./ROADMAP.md#known-limitations)
+**1 of 100** live connectors derives without a blocker ([ROADMAP § Known limitations](./ROADMAP-LIMITATIONS.md)
 has what stops them). That is a one-off measurement, not a gate.
 
 ### The target's `audit:tool-names` skips shapes silently
@@ -318,7 +318,7 @@ verified" means one thing on every machine.
 
 Recorded here rather than implied, because both are places where a green run means less than it
 looks like it does. They are also entered in
-[ROADMAP § Known limitations](./ROADMAP.md#known-limitations), under *What the byte gates did not
+[ROADMAP § Known limitations](./ROADMAP-LIMITATIONS.md), under *What the byte gates did not
 reach* (history), alongside a third — that `read-only-kit` × standalone is byte-compared nowhere, which is
 the last row of the matrix above stated as a limitation. That is the standing list; this is the
 measurement behind it.

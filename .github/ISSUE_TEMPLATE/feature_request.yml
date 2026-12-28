@@ -9,7 +9,7 @@ body:
         The Nimbus corpus is this project's backlog, so "connector X does Y and no spec can
         describe it" is the strongest form of request — it comes with its own acceptance test.
 
-        Check the [roadmap](https://github.com/nimbus-agent/create-nimbus-connector/blob/main/docs/ROADMAP.md)
+        Check the [known limitations](https://github.com/nimbus-agent/create-nimbus-connector/blob/main/docs/ROADMAP-LIMITATIONS.md)
         first; several known gaps are already listed there with the reason they are still open.
 
   - type: textarea

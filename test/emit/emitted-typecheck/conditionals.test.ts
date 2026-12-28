@@ -171,7 +171,7 @@ describe("a generated package with a conditional query parameter typechecks", ()
 
 describe("a generated package with a pathWhen guard ladder typechecks", () => {
   /**
-   * Closes the gap `docs/ROADMAP.md`'s *Known limitations* names under "An unguarded optional
+   * Closes the gap `docs/ROADMAP-LIMITATIONS.md`'s *Known limitations* names under "An unguarded optional
    * argument interpolated into a path emits a package that does not typecheck": that bullet's
    * own text says "No gate in the merge gate catches it" and names this exact fix — "a
    * read-only-kit x servers case in emitted-typecheck.test.ts — that path IS compiled". Before

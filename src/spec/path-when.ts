@@ -21,7 +21,7 @@ import { rawSplicedString } from "./raw-splice.ts";
  *
  * Deliberately NOT a general condition object. Every one of the twelve corpus connectors that
  * branches on an optional argument tests `=== undefined` and nothing else, and the single
- * compound guard (`semgrep`) means something a ladder cannot say — see docs/ROADMAP.md.
+ * compound guard (`semgrep`) means something a ladder cannot say.
  */
 export const PathWhenSchema = z.strictObject({
   absent: z.string().min(1),

@@ -143,7 +143,7 @@ import { writeSafety } from "../support/derivation.ts";
  * deriver failed to recover. `src/server.ts` differs by one statement's POSITION (the real
  * connector writes `const limit = p.limit ?? 50;` after its guard, `renderTool` writes every hoist
  * before the ladder); `README.md` is hand-written prose, the same gap mercury/zendesk/bitrise
- * carry. Both are recorded in docs/ROADMAP.md's Known limitations.
+ * carry. Both are recorded in docs/ROADMAP-LIMITATIONS.md.
  *
  * `intercom`/`lever` are Task 5's real-connector auth fixtures: `intercom` sets `extraHeaders`
  * (`env[].extraHeaders`, the value position) and `lever` sets `auth: "basic"` with a single "vars"
@@ -161,7 +161,7 @@ import { writeSafety } from "../support/derivation.ts";
  * (each field list ends in `{"tags":"objects"}`, which forces the extractor branch — see
  * `resolveKeyedShape`'s own docstring), and `validateSingleExtractor` (src/validate.ts) refuses
  * more than one such filter per connector. This is the documented, measured outcome, not a gap
- * nobody looked at — see that function's own docstring and docs/ROADMAP.md's *Bespoke field
+ * nobody looked at — see that function's own docstring and docs/ROADMAP-STAGE-E.md's *Bespoke field
  * extractors* bullet, which names readwise by corpus measurement as the one connector this
  * single-extractor rule alone keeps unreachable.
  *

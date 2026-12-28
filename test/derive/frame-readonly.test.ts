@@ -163,7 +163,7 @@ function namedRegistrarForm(source: string): string {
  * The named read-only registrar — `argocd`, `bigeye`, `flux`, `looker`, `mlflow`, `monte-carlo`,
  * `powerbi`, `snowflake`, `tableau`, `workday`.
  *
- * Case 2 under docs/ROADMAP.md's *Shape variance the emitter models one way*: `renderTools` writes
+ * Case 2 under docs/ROADMAP-LIMITATIONS.md's *Shape variance the emitter models one way*: `renderTools` writes
  * the inline `(reg) => { … }` arrow, so `emits` — never `server-identical` — is the best a
  * connector in this shape could reach. None of the ten reaches it: recognizing the frame carries
  * them PAST the frame, and they then block on statement-level constructs behind it. That is the

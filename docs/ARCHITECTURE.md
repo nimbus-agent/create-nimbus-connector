@@ -276,7 +276,7 @@ connectors and bucketed the result into tiers, with a baseline (`fixtures/reach-
 a hand-maintained expectations file (`fixtures/expectations.json`). Both read the pre-move
 `packages/mcp-connectors` tree, which Nimbus deleted on 2026-08-27, and the target's layout moved
 with it, so a byte match with that tree stopped being evidence a connector works. They are deleted
-together with their fixtures files; [ROADMAP](./ROADMAP.md) Stage H and the changelog record why.
+together with their fixtures files; [ROADMAP](./ROADMAP-SHIPPED.md#stage-h--re-target-nimbus-mcp-servers-x) Stage H and the changelog record why.
 
 ### 1a. `fixtures/snapshots/` and `fixtures/snapshots-servers/` — checked-in ground truth for the shapes no real connector has
 

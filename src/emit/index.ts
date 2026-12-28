@@ -55,8 +55,7 @@ export function generate(spec: ConnectorSpec, options: GenerateOptions = {}): Ge
   // handshakes with installed extensions and eval packages, never with a bundled
   // nimbus-mcp-servers connector, which runs in-process under its `__nimbus-connector` role: a
   // servers connector waiting for a hello would hang there. Dropping the field silently would
-  // emit a manifest promising a handshake, so it is refused by name (docs/ROADMAP.md, Known
-  // limitations).
+  // emit a manifest promising a handshake, so it is refused by name (docs/ROADMAP-LIMITATIONS.md).
   if (target === "servers" && spec.contractVersions !== undefined) {
     throw new Error(
       `${spec.name} declares "contractVersions", which the servers target cannot emit: the ` +

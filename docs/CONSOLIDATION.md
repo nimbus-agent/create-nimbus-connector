@@ -6,7 +6,7 @@ generator; `@nimbus-dev/create-connector` keeps `npm create` and Python; each li
 Neither is deprecated, and neither published entry point changes.
 
 This page is the four preconditions that retirement was gated on, kept as the record of how that
-was decided. [ROADMAP § Stage G](./ROADMAP.md#stage-g--consolidation-x) points here. Two of the
+was decided. [ROADMAP § Stage G](./ROADMAP-SHIPPED.md#stage-g--consolidation-x) points here. Two of the
 four were met (1, the handshake; 4, the `permissions` shape) and two settled the question against
 retirement (2, Python; 3, `npm create`).
 
@@ -15,7 +15,7 @@ retirement (2, Python; 3, `npm create`).
 Almost everything below is a statement about **another repository's internals**, which nothing
 in this repository can gate on. So each is recorded with the commit it was read at and the date
 it was read, in the manner of
-[ROADMAP § The measured ceiling](./ROADMAP.md#the-measured-ceiling). A cross-repo fact stated
+[ROADMAP § The measured ceiling](./ROADMAP-MEASUREMENTS.md#the-measured-ceiling). A cross-repo fact stated
 timelessly is a claim that will eventually be wrong and that no reader can falsify.
 
 | Repository | Read at | On |
@@ -30,7 +30,7 @@ timelessly is a claim that will eventually be wrong and that no reader can falsi
 Both checkouts were read locally and **not re-fetched** that day, so upstream may have moved
 past the commits named. **Every count of corpus connectors or manifests below is against that
 `packages/mcp-connectors` tree**, `94fd3623` — the same tree
-[The measured ceiling](./ROADMAP.md#the-measured-ceiling) was measured against, so the two pages
+[The measured ceiling](./ROADMAP-MEASUREMENTS.md#the-measured-ceiling) was measured against, so the two pages
 can be read together. Claims about *this* repository carry no date: they are checkable at HEAD,
 which is where they must stay true. Nothing was copied out of the Nimbus checkout — reading it
 to establish a fact is expected, transcribing it is not, and
@@ -44,7 +44,7 @@ statement as the record it is and carries a dated note where the fact has since 
 re-read moved the stated *reasons* under preconditions 2, 3 and 4; it moved none of the four
 *conclusions*. Corpus counts marked 2026-12-07 are counts of nimbus-mcp-servers' `connectors/`. This generator
 has since been re-targeted at nimbus-mcp-servers
-([ROADMAP Stage H](./ROADMAP.md#stage-h--re-target-nimbus-mcp-servers-x)); that changes the default
+([ROADMAP Stage H](./ROADMAP-SHIPPED.md#stage-h--re-target-nimbus-mcp-servers-x)); that changes the default
 target, not any of the four preconditions' dated facts.
 
 ## The two tools
@@ -152,7 +152,7 @@ before it connects MCP, in all three styles. A refusal writes one stderr line an
 through `process.exitCode`, never `process.exit`; bytes that arrive after the gateway's hello are
 replayed to MCP. A spec that does not declare the field emits no prologue and no hello. The servers
 target refuses a declaring spec by name, because its bootstrap is nimbus-mcp-servers' `shared/`
-(see [ROADMAP Known limitations](./ROADMAP.md#known-limitations)). `--from-connector` derives the
+(see [ROADMAP Known limitations](./ROADMAP-LIMITATIONS.md)). `--from-connector` derives the
 handshake back, and a manifest that disagrees with the server is a blocker. The fixture `zzhandshake`
 declares the field, and `standalone-acceptance` plays the gateway's side against it: the hello first,
 an `initialize` split mid-UTF-8, refusals that must exit 20, a BOM and CRLF that must be accepted, and
@@ -163,7 +163,7 @@ Re-read at Nimbus `e9f031d88`: the gateway handshakes only with an installed ext
 package, and a nimbus-mcp-servers connector is neither — it runs in-process under the gateway's
 `__nimbus-connector` role from a fixed registry, with no handshake, and is built into the gateway it
 would negotiate with. The generator refuses `contractVersions` on the servers target, naming
-`--standalone` ([ROADMAP Known limitations](./ROADMAP.md#known-limitations)). The SDK-side
+`--standalone` ([ROADMAP Known limitations](./ROADMAP-LIMITATIONS.md)). The SDK-side
 companion work was [precondition 4](#4-the-permissions-shape-fork--owned-by-neither-repository). Two companion
 nimbus-sdk changes landed alongside this one: RFC-0023, which states that an absent
 `contractVersions` means no handshake (settling the disagreement with §4 above in the host's

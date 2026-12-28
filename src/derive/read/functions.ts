@@ -55,7 +55,7 @@ export function identTypeAnnotation(node: AstNode | undefined): AstNode | undefi
  * Whether a node carries a leading comment — Babel attaches one to `leadingComments` when a
  * `/** … *\/` or `// …` immediately precedes it in source. Needed only to refuse a hand-written
  * extractor's doc comment (search-filter.ts's `fieldsOf`), which `emitSearchFilter` never
- * writes — see docs/ROADMAP.md's "Known limitations" on why that content gap, not a formatting
+ * writes — see docs/ROADMAP-LIMITATIONS.md's "Known limitations" on why that content gap, not a formatting
  * one, is one of the four reasons an expressible extractor still fails to byte-match.
  */
 export function hasLeadingComment(node: AstNode | undefined): boolean {

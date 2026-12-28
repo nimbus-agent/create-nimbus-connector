@@ -24,10 +24,10 @@
  * Here it comes from `presentsAGateList`: a document that names every gate in either half of
  * `GATES` is a gate list, whoever wrote it and whenever it arrived, and the enumeration sweeps
  * every tracked Markdown file and every tracked YAML comment block in the repository. Re-measured
- * 2026-08-09: exactly the eight in `CANONICAL` qualify, and the next closest miss is
- * `docs/ROADMAP.md`, which names five gates and no complete half. What this does **not** catch is
- * a new document listing a partial set — five of eight, say — which is a real residual hole and
- * the reason the halves are the threshold rather than a count.
+ * 2026-12-28: exactly the eight in `CANONICAL` qualify, and the next closest miss is `README.md`,
+ * which names five of the six gates but not `bun test --coverage`, so not every gate CI can run.
+ * What this does **not** catch is a new document listing a partial set like that one, which is a
+ * real residual hole and the reason the halves are the threshold rather than a count.
  *
  * Both halves of that measurement are re-derived on every run rather than trusted from here: the
  * `CANONICAL` half is asserted by *every document presenting a gate list is declared* below, so it
@@ -84,7 +84,7 @@
  * present a sequence. See `gatesMissingFromBlocks` for the per-document measurement.
  *
  * What remains open, deliberately: the partial-list hole above (`docs/RELEASING.md` is canonical
- * at two gates while `docs/ROADMAP.md` is not canonical at five, so no count threshold separates
+ * at two gates while `README.md` is not canonical at five, so no count threshold separates
  * them), and a gate named in the right document under the wrong heading.
  *
  * For YAML only comment lines count: a workflow's `run:` steps are it doing its job rather than

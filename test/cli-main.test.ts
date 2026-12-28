@@ -310,7 +310,7 @@ describe("CLI surface", () => {
    * The published JSON Schema's false green, stated where the user meets it.
    *
    * It is documented in the schema document's own `description`, in docs/SPEC-RULES.md's
-   * *Editor support* section and in ROADMAP — all three of which require the reader to already be
+   * *Editor support* section and in ROADMAP-LIMITATIONS — all three of which require the reader to already be
    * looking. The moment they are not looking is this one: the CLI has just refused a file their
    * editor called clean, and `parseSpec`'s message says nothing about a schema.
    */

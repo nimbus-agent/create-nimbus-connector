@@ -85,7 +85,7 @@ export function needsExtractor(filter: { fields?: readonly FieldEntry[] }): bool
  * join over a non-`tags` array, a numeric coercion, an alternate tag shape, or a conditional
  * search. Defining a local helper does NOT by itself put a file out of reach: a helper that
  * walks a nested path is exactly a `path` entry, which is why an earlier count said 9. See
- * ROADMAP's "Measuring reach" for the method.
+ * ROADMAP-MEASUREMENTS' "Measuring reach" for the method.
  */
 export const SearchFilterSchema = z
   .strictObject({

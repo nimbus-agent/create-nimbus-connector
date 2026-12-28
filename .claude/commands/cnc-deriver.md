@@ -21,10 +21,10 @@ two agree. It ships, and `--from-connector <dir>` is the same code pointed at a 
 `recoverable`, `scopeTarget`, `preState`). A live nimbus-mcp-servers connector written in forms
 the generator never emits gets a blocker report, not an approximation. Measured against
 nimbus-mcp-servers at `24ae1f0` (2026-12-11): **1 of 100** live connectors derives without a blocker;
-`docs/ROADMAP.md`'s *Known limitations* has what stops them, and the two bootstrap forms read as
+`docs/ROADMAP-LIMITATIONS.md`'s *Known limitations* has what stops them, and the two bootstrap forms read as
 case 2. That is the measurement, not a shortcoming of it: the byte-comparison corpus gates (`diff:golden` and the
 `reach` tier harness) that once told "how far the deriver gets on the real corpus" are retired,
-and the deriver is held to emit -> derive -> re-emit equality instead. `docs/ROADMAP.md`'s
+and the deriver is held to emit -> derive -> re-emit equality instead. `docs/ROADMAP-LIMITATIONS.md`'s
 *Known limitations* has what widening the bar would take.
 
 ## Layout

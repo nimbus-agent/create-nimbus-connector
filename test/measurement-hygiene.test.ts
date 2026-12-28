@@ -13,9 +13,9 @@
  *   invalidated both, one pull request later.
  *
  * Neither was caught by anything. `docs/ROADMAP.md`'s *How to read this* already states the rule
- * they broke — "**Each states its date, its tree, and the command that re-measures it.** A number
- * carrying those can be checked; one without them is what the rule above forbids" — and nothing
- * enforced it, which is how a rule stated in prose behaves.
+ * they broke — "**A measurement should state its date, its tree, and the command that re-measures
+ * it** — a number carrying those can be checked; one without them is what the rule above forbids"
+ * — and nothing enforced it, which is how a rule stated in prose behaves.
  *
  * ## What this proves, and the larger thing it does NOT
  *

@@ -27,8 +27,8 @@ things are true of it, and none of them is true of copying source into this repo
 - **The output is a description, not the source.** A `ConnectorSpec` names tool paths, HTTP
   methods, env vars and a handful of formulaic locals — the shape `src/emit/` needs to
   regenerate the file, not the file itself. It is markedly smaller and strictly less expressive
-  than what it was derived from; [ROADMAP.md's Known
-  limitations](./ROADMAP.md#known-limitations) is the standing list of real-corpus shapes no
+  than what it was derived from; [the roadmap's Known
+  limitations](./ROADMAP-LIMITATIONS.md) is the standing list of real-corpus shapes no
   spec can even describe.
 - **It is produced on the user's own machine, from a checkout they already have.** Pointing
   `--from-connector` at a directory is a local file read and an in-process parse — nothing is

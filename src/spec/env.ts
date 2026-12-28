@@ -275,7 +275,7 @@ export const EnvSchema = z
       '"authScheme" is only valid when auth is "bearer" — it names the scheme word in the ' +
       "Authorization value, and no other auth mode emits one",
   })
-  // A second spelling of the omitted form is the defect the ROADMAP's `tags: true` note
+  // A second spelling of the omitted form is the defect ROADMAP-DECLINED's `tags: true` note
   // records: two inputs, one output, and the shorter one gets trusted without being checked.
   // It also keeps the deriver total — recovering "Bearer " omits the field, and no other legal
   // input produces those bytes.

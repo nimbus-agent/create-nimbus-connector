@@ -24,7 +24,7 @@ import { blocked, type FilterEntry, type SearchFilterDerivation } from "./result
  *
  * `titleFragment` (folded into `spec.title` by the caller — index.ts's `deriveSharedStyleSpec`)
  * is checked against only ONE of `spec.title`'s two consumers here — the type alias itself — the
- * same shape docs/ROADMAP.md's "Known limitations" records as unsound for rest-kit's
+ * same shape docs/ROADMAP-LIMITATIONS.md's "Known limitations" records as unsound for rest-kit's
  * `recognizeRestTitle`: that recovery verifies the registrar-name round trip and leaves
  * `src/emit/readme.ts`'s independent use of `spec.title` unchecked, and because
  * `registrarNameFor` (src/spec.ts) is a LOSSY `replaceAll(/[^A-Za-z0-9]/g, "")`, a title that
