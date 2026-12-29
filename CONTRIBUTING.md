@@ -12,6 +12,8 @@ Anything concrete about *this* repository stays here as an issue: a generator th
 
 You will be asked to sign the [Individual CLA](https://github.com/nimbus-agent/.github/blob/main/CLA/ICLA.md) by commenting on your pull request. Contributing on behalf of an employer? See the [Corporate CLA](https://github.com/nimbus-agent/.github/blob/main/CLA/CCLA.md).
 
+The check also needs every commit to carry an e-mail address of a GitHub account that has signed, and the account that opens the pull request to have signed too.
+
 ## Setup
 
 **Bun only.** There is no Node, npm, or pnpm path through this project — not in `src/`, `scripts/`, `test/`, or the connectors it generates. The single exception is `release.yml`, which uses `npm publish --provenance` because that is the only way to attach a sigstore attestation, and it says so where it does it.

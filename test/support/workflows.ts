@@ -9,6 +9,7 @@ export const read = (path: string): string => readFileSync(join(repoRoot, path),
 /** A workflow step: exactly one of `run`/`uses`, plus the inputs we grade. */
 export type Step = {
   name?: string;
+  if?: string;
   uses?: string;
   run?: string;
   with?: Record<string, string>;
