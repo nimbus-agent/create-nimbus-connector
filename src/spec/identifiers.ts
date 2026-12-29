@@ -21,8 +21,9 @@ const IDENTIFIER_RE = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
  * two installed packages rather than typed out: every `createKeyword("…")` and
  * `createKeywordLike("…")` in `@babel/parser`'s lib, plus the `keyword`/`strict`/`strictBind`
  * tables in `@babel/helper-validator-identifier` — which is where `package`, `private`,
- * `protected`, `public`, `eval` and `arguments` come from, six words neither of the parser's own
- * keyword tables carries because strict mode, not the tokenizer, is what reserves them — plus
+ * `protected`, `public` and `eval` come from, five words neither of the parser's own keyword
+ * tables carries because strict mode, not the tokenizer, is what reserves them (`arguments` was
+ * the sixth until parser 8.1 listed it) — plus
  * twenty TypeScript type-space spellings added as controls. Each was then put through the real
  * generator in each of the ten identifier positions the spec language has, for both targets, and
  * the emitted files were handed to the real Biome. A word is here if and only if Biome refused to
@@ -30,7 +31,8 @@ const IDENTIFIER_RE = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
  *
  * **95 candidates, 48 of them here**, measured against @babel/parser 8.0.4 and
  * @babel/helper-validator-identifier 8.0.4 — the versions are stated because the count moves with
- * them, and a count with nothing to date it is what this repository's own rule forbids.
+ * them, and a count with nothing to date it is what this repository's own rule forbids. Parser
+ * 8.1.9 adds `struct` and `sync`, which parse in every declaration: 97 candidates, the same 48.
  * test/reserved-words.test.ts re-derives the answer on every run and asserts floors rather than
  * these numbers, so a version that adds a contextual keyword updates the rule instead of
  * failing it.

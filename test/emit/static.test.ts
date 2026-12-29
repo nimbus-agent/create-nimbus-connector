@@ -88,7 +88,7 @@ describe("emitPackageJson", () => {
   it("declares exactly the three connector dependencies", () => {
     const pkg = JSON.parse(emitPackageJson(spec, "servers").content);
     expect(pkg.dependencies).toEqual({
-      "@modelcontextprotocol/sdk": "1.32.2",
+      "@modelcontextprotocol/sdk": "1.32.3",
       "@nimbus-dev/sdk": "^4.2.0",
       zod: "^4.6.7",
     });
@@ -127,8 +127,8 @@ describe("standalone package.json", () => {
     // The two targets shared these literals, which held every standalone package on whatever
     // the corpus pinned. the since-retired diff:golden byte-locked the corpus side only, so only it
     // could lag; "declares exactly the three connector dependencies" above holds that side still.
-    expect(pkg().dependencies["@modelcontextprotocol/sdk"]).toBe("1.32.0");
-    expect(pkg().dependencies.zod).toBe("^4.6.5");
+    expect(pkg().dependencies["@modelcontextprotocol/sdk"]).toBe("1.32.3");
+    expect(pkg().dependencies.zod).toBe("^4.6.7");
     expect(Object.keys(pkg().dependencies)).toEqual(
       Object.keys(JSON.parse(emitPackageJson(spec, "servers").content).dependencies),
     );

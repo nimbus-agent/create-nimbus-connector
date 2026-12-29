@@ -14,7 +14,7 @@ import type { GenerateTarget } from "./index.ts";
  * root is a lockfile conflict, not a dependency update.
  */
 const SERVERS_DEPENDENCIES = {
-  "@modelcontextprotocol/sdk": "1.32.2",
+  "@modelcontextprotocol/sdk": "1.32.3",
   "@nimbus-dev/sdk": "^4.2.0",
   zod: "^4.6.7",
 };
@@ -50,9 +50,9 @@ const SERVERS_DEPENDENCIES = {
  * run once a newer major is published.
  */
 export const STANDALONE_DEPENDENCIES = {
-  "@modelcontextprotocol/sdk": "1.32.0",
+  "@modelcontextprotocol/sdk": "1.32.3",
   "@nimbus-dev/sdk": "^4.0.0",
-  zod: "^4.6.5",
+  zod: "^4.6.7",
 };
 
 /**
@@ -64,7 +64,7 @@ export const STANDALONE_DEPENDENCIES = {
  * what proves an emitted package still typechecks under it: no `bun test` compiles a standalone
  * `server.ts`.
  */
-const STANDALONE_TYPESCRIPT_RANGE = "^7.0.2";
+const STANDALONE_TYPESCRIPT_RANGE = "^7.1.2";
 
 /**
  * A servers-target connector declares the ranges of the checkout it is written into, because the

@@ -131,8 +131,7 @@ export function selectOperations(doc: OpenApiDocument, ids: readonly string[]): 
 }
 
 export type SelectedOperations =
-  | { ok: true; ops: readonly Operation[] }
-  | { ok: false; refusals: readonly Refusal[] };
+  { ok: true; ops: readonly Operation[] } | { ok: false; refusals: readonly Refusal[] };
 
 /**
  * Every reason a document could not become a spec, printed rather than thrown.

@@ -23,8 +23,7 @@ import type { QueryEntry } from "./set-calls.ts";
  * prevent, so it is spelled so that the misreading does not survive being written down.
  */
 export type BasePrefix =
-  | { kind: "literal"; leadingQuasi: string }
-  | { kind: "const"; name: string };
+  { kind: "literal"; leadingQuasi: string } | { kind: "const"; name: string };
 
 /**
  * A recognized query block. `path` still carries a `literal` base prefix (see `BasePrefix`); a

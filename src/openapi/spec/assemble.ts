@@ -11,8 +11,7 @@ import { derivedIdentifier, ENV_LOCAL, slugifyConnectorName } from "./identifier
 import { readServer } from "./server.ts";
 
 export type Assembled =
-  | { ok: true; spec: Record<string, unknown>; notes: string[] }
-  | { ok: false; refusals: Refusal[] };
+  { ok: true; spec: Record<string, unknown>; notes: string[] } | { ok: false; refusals: Refusal[] };
 
 /**
  * Everything the spec language requires that an OpenAPI document has no way to state.

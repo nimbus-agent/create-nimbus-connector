@@ -368,7 +368,7 @@ describe("formatAll", () => {
 
 describe("biomeVersion", () => {
   it("reports the resolved backend version", () => {
-    expect(biomeVersion()).toMatch(/^2\.5\./);
+    expect(biomeVersion()).toMatch(/^2\.6\./);
   });
 
   // The documented fallback, which nothing asserted. It is not cosmetic: the

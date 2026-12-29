@@ -28,5 +28,4 @@ export type SearchFilterResult = {
 };
 
 export type SearchFilterDerivation =
-  | { ok: true; result: SearchFilterResult }
-  | { ok: false; blockers: Blocker[] };
+  { ok: true; result: SearchFilterResult } | { ok: false; blockers: Blocker[] };
