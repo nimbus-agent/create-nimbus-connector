@@ -39,7 +39,7 @@ The `nimbus.extension.json` of a `--standalone` connector now has `credentials`,
 the connector reads (`ACME_TOKEN` of connector `acme` becomes `token`), and its README gives the steps:
 `nimbus extension install`, `approve` and `credential set`. Until now the README said to export the
 variables and register the connector. Nimbus does not pass those on, so every call answered "ACME_TOKEN
-is not set". The manifest no longer says `"author": "Nimbus"`, because the connector is yours.
+is not set". The manifest's `author` is now `TODO: your name` instead of `Nimbus`, because the connector is yours.
 **Regenerating a standalone connector changes its `nimbus.extension.json` and `README.md`.** The servers
 target is unchanged.
 

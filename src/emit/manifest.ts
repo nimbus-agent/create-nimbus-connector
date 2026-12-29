@@ -61,7 +61,8 @@ function collapseFilesystem(json: string, filesystem: NonNullable<ConnectorSpec[
 /**
  * `author` and `credentials` differ by target. A nimbus-mcp-servers connector is Nimbus's own and
  * gets its credentials from the gateway's table; a standalone one belongs to whoever generated it,
- * and only its manifest can ask for them. An absent `author` is accepted; a wrong one misleads.
+ * and only its manifest can ask for them. The SDK requires an `author`, and only
+ * that person knows the name, so it is a TODO like the ones `--from-openapi` leaves.
  */
 export function emitManifest(
   spec: ConnectorSpec,
@@ -73,7 +74,7 @@ export function emitManifest(
     displayName: spec.displayName,
     version: "0.1.0",
     description: spec.description,
-    ...(target === "servers" ? { author: "Nimbus" } : {}),
+    author: target === "servers" ? "Nimbus" : "TODO: your name",
     entrypoint: "dist/server.js",
     runtime: "bun",
     permissions: {

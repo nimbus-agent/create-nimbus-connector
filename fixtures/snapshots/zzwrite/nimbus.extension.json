@@ -3,6 +3,7 @@
   "displayName": "ZZ Write",
   "version": "0.1.0",
   "description": "Throwaway write-fixture connector, hand-rolled style with client-credentials auth. Exercises write and delete effects end to end.",
+  "author": "TODO: your name",
   "entrypoint": "dist/server.js",
   "runtime": "bun",
   "permissions": {

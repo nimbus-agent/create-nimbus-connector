@@ -3,6 +3,7 @@
   "displayName": "ZZ Write Only",
   "version": "0.1.0",
   "description": "Throwaway write-fixture connector whose only tool mutates. Exists so the acceptance run compiles a hand-rolled package that must NOT emit a read fetch helper.",
+  "author": "TODO: your name",
   "entrypoint": "dist/server.js",
   "runtime": "bun",
   "permissions": {

@@ -201,8 +201,8 @@ describe("a standalone manifest", () => {
     expect(credentials("NIMBUS_KEY", "NODE_KEY", "PATH", "LANG")).toBeUndefined();
   });
 
-  it("has no author, because the connector is not Nimbus's", () => {
-    expect(JSON.parse(emitManifest(spec, "standalone").content)).not.toHaveProperty("author");
+  it("leaves the author to fill in, because the connector is not Nimbus's", () => {
+    expect(JSON.parse(emitManifest(spec, "standalone").content).author).toBe("TODO: your name");
   });
 
   it("leaves the servers manifest without credentials", () => {
