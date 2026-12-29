@@ -24,6 +24,15 @@ variables that are passed on to it, or says that there are none. Until now it sa
 credentials, and nimbus-mcp-servers' own `bun run check` refused such a connector. **Regenerating one
 changes its `README.md`** and nothing else.
 
+### Generated connectors declare newer versions
+
+A standalone package now declares `@modelcontextprotocol/sdk` `1.32.3` (was `1.32.0`), `zod` `^4.6.7`
+(was `^4.6.5`), and for development `typescript` `^7.1.2` (was `^7.0.2`) and `@biomejs/biome`
+`^2.6.12` (was `^2.5.15`), with the `$schema` of its `biome.json` to match. For the servers target
+outside a checkout, `@modelcontextprotocol/sdk` moves from `1.32.2` to `1.32.3`, the version
+nimbus-mcp-servers declares. **Regenerating a connector changes its `package.json`**, and for a
+standalone package its `biome.json`; no generated source file changes.
+
 *Nothing pending.*
 
 ## [0.20.4](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.20.3...create-nimbus-connector-v0.20.4) (2026-12-28)
