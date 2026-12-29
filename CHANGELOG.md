@@ -17,6 +17,19 @@ section carries no `###` sub-heading and no bulleted entry. The gate runs before
 `npm publish`, because npm cannot unpublish after 72 hours; the recovery path when it fires
 is written next to the step.
 
+*Nothing pending.*
+
+## [0.20.5](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.20.4...create-nimbus-connector-v0.20.5) (2026-12-29)
+
+
+### Bug Fixes
+
+* an overridden path-level parameter no longer blocks its operation ([#211](https://github.com/nimbus-agent/create-nimbus-connector/issues/211)) ([b761903](https://github.com/nimbus-agent/create-nimbus-connector/commit/b7619036575abb95535359aa99ba0e646efb4c52))
+* defer OpenAPI reference resolution to selected operations ([#200](https://github.com/nimbus-agent/create-nimbus-connector/issues/200)) ([db66305](https://github.com/nimbus-agent/create-nimbus-connector/commit/db66305c9788b3ace0ee4b3ee903259ac04af72e))
+* **deps:** update the packages and the versions a generated connector declares ([#207](https://github.com/nimbus-agent/create-nimbus-connector/issues/207)) ([f01d586](https://github.com/nimbus-agent/create-nimbus-connector/commit/f01d58600876bf5a7453edc6180da0e80bc9e032))
+* **emit:** a standalone connector gets its credentials inside Nimbus ([#210](https://github.com/nimbus-agent/create-nimbus-connector/issues/210)) ([1f0ddad](https://github.com/nimbus-agent/create-nimbus-connector/commit/1f0ddad0aba55aa7cbf3ee8b9b215e29c72da316))
+* **emit:** the README of a command-line connector says how its tool signs in ([#206](https://github.com/nimbus-agent/create-nimbus-connector/issues/206)) ([0e28e63](https://github.com/nimbus-agent/create-nimbus-connector/commit/0e28e63f70ffb761af3e781bd30b64a1d1ef365c))
+
 ### The README of a connector that runs a command-line tool says how that tool signs in
 
 For the servers target, the README of a connector with `cli` tools now names the tool it runs and the
@@ -45,19 +58,6 @@ target is unchanged.
 
 A wrong connector name on the command line is refused at once, instead of after the first questions with
 an error about the base URL.
-
-*Nothing pending.*
-
-## [0.20.5](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.20.4...create-nimbus-connector-v0.20.5) (2026-12-29)
-
-
-### Bug Fixes
-
-* an overridden path-level parameter no longer blocks its operation ([#211](https://github.com/nimbus-agent/create-nimbus-connector/issues/211)) ([b761903](https://github.com/nimbus-agent/create-nimbus-connector/commit/b7619036575abb95535359aa99ba0e646efb4c52))
-* defer OpenAPI reference resolution to selected operations ([#200](https://github.com/nimbus-agent/create-nimbus-connector/issues/200)) ([db66305](https://github.com/nimbus-agent/create-nimbus-connector/commit/db66305c9788b3ace0ee4b3ee903259ac04af72e))
-* **deps:** update the packages and the versions a generated connector declares ([#207](https://github.com/nimbus-agent/create-nimbus-connector/issues/207)) ([f01d586](https://github.com/nimbus-agent/create-nimbus-connector/commit/f01d58600876bf5a7453edc6180da0e80bc9e032))
-* **emit:** a standalone connector gets its credentials inside Nimbus ([#210](https://github.com/nimbus-agent/create-nimbus-connector/issues/210)) ([1f0ddad](https://github.com/nimbus-agent/create-nimbus-connector/commit/1f0ddad0aba55aa7cbf3ee8b9b215e29c72da316))
-* **emit:** the README of a command-line connector says how its tool signs in ([#206](https://github.com/nimbus-agent/create-nimbus-connector/issues/206)) ([0e28e63](https://github.com/nimbus-agent/create-nimbus-connector/commit/0e28e63f70ffb761af3e781bd30b64a1d1ef365c))
 
 ## [0.20.4](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.20.3...create-nimbus-connector-v0.20.4) (2026-12-28)
 
