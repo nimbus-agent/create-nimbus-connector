@@ -116,7 +116,11 @@ describe("--from-openapi --list-operations", () => {
       );
       const listing = runCliBare(["--from-openapi", doc, "--list-operations"], dir);
       expect(listing.exitCode).toBe(0);
-      expect(listing.stdout).toContain("getWidget");
+      expect(listing.stdout.split("\n").map((line) => line.trim().split(/\s+/))).toEqual([
+        ["listWidgets", "GET", "/widgets"],
+        ["createWidget", "POST", "/widgets"],
+        ["getWidget", "GET", "/widgets/{widgetId}"],
+      ]);
       const valid = runCliBare(["--from-openapi", doc, "--op", "listWidgets"], dir);
       expect(valid.exitCode).toBe(0);
       expect(JSON.parse(valid.stdout).tools.map((tool: { name: string }) => tool.name)).toEqual([

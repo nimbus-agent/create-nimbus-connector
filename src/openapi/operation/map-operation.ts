@@ -5,7 +5,13 @@ import { type Operation, ReferenceResolutionError, resolveOperationField } from 
 import { type OpenApiDocument, OpenApiOperationDetailSchema } from "../schema.ts";
 import { claimArgument } from "./arg-names.ts";
 import { type Collected, issuesOf, type MappedOperation, note, refuse } from "./collected.ts";
-import { mapParameters, mergeParameters, queryEntry, readOwnParameters } from "./parameters.ts";
+import {
+  isOverridden,
+  mapParameters,
+  mergeParameters,
+  queryEntry,
+  readOwnParameters,
+} from "./parameters.ts";
 import { checkPathParameterAgreement, readPathVariables, renderSpecPath } from "./path.ts";
 import { mapBody } from "./request-body.ts";
 import type { ArgDecl } from "./scalar-schema.ts";
@@ -28,16 +34,22 @@ export function mapOperation(op: Operation, doc: OpenApiDocument): MappedOperati
     return { ok: false, refusals: c.refusals };
   }
 
-  const resolveField = (field: unknown): unknown => {
+  const resolveField = (field: unknown, deep = true): unknown => {
     try {
-      return resolveOperationField(field, doc);
+      return resolveOperationField(field, doc, deep);
     } catch (error) {
       if (!(error instanceof ReferenceResolutionError)) throw error;
       return refuse(c, error.kind, `${op.operationId}: ${error.detail}`);
     }
   };
-  const pathParameters = op.pathParameters.map(resolveField);
   const ownParameters = resolveField(detail.data.parameters);
+  // An overridden entry is replaced in the merge below, so a bad reference inside it is no
+  // reason to refuse the operation.
+  const pathParameters = op.pathParameters.map((entry) => {
+    const parameter = resolveField(entry, false);
+    if (parameter === undefined || isOverridden(parameter, ownParameters)) return parameter;
+    return resolveField(entry);
+  });
   const requestBody = resolveField(detail.data.requestBody);
   if (c.refusals.length > 0) return { ok: false, refusals: c.refusals };
 

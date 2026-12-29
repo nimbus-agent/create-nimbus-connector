@@ -212,8 +212,9 @@ export function resolveRefs(doc: unknown): unknown {
 /** Keep the raw document for pointers into fields normalized by the document schema. */
 const referenceRoots = new WeakMap<OpenApiDocument, Record<string, unknown>>();
 
-export function resolveOperationField(field: unknown, doc: OpenApiDocument): unknown {
-  return resolveNode(field, referenceRoots.get(doc) ?? doc, []);
+/** With `deep` false only the field's own reference is followed, not the ones inside it. */
+export function resolveOperationField(field: unknown, doc: OpenApiDocument, deep = true): unknown {
+  return resolveNode(field, referenceRoots.get(doc) ?? doc, [], deep);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

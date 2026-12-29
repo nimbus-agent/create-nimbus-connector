@@ -250,6 +250,56 @@ describe("resolveRefs", () => {
     expect(assembleSpec(doc, [op!])).toMatchObject({ ok: true });
   });
 
+  /** A path item whose `limit` parameter has a schema that is not there, and one GET beside it. */
+  function withDanglingPathParameter(own: readonly unknown[]) {
+    const doc = documentFor(
+      {
+        "/widgets": {
+          parameters: [{ $ref: "#/components/parameters/Limit" }],
+          get: { operationId: "listWidgets", parameters: own },
+        },
+      },
+      {
+        components: {
+          parameters: {
+            Limit: { name: "limit", in: "query", schema: { $ref: "#/components/schemas/Gone" } },
+          },
+        },
+      },
+    );
+    return mapOperation(listOperations(doc)[0]!, doc);
+  }
+
+  it("does not read the schema of a path-level parameter that the operation overrides", () => {
+    expect(
+      withDanglingPathParameter([{ name: "limit", in: "query", schema: { type: "string" } }]),
+    ).toMatchObject({
+      ok: true,
+      mapped: { tool: { args: { limit: { type: "string", optional: true } } } },
+    });
+  });
+
+  it("still refuses a path-level parameter that only shares its name with an own one", () => {
+    const mapped = withDanglingPathParameter([
+      { name: "limit", in: "header", schema: { type: "string" } },
+    ]);
+    expect(mapped).toMatchObject({
+      ok: false,
+      refusals: [{ kind: "$ref-dangling", detail: expect.stringContaining("Gone") }],
+    });
+  });
+
+  it("names a path-level reference that is not there once", () => {
+    const doc = documentFor({
+      "/widgets": {
+        parameters: [{ $ref: "#/components/parameters/Gone" }],
+        get: { operationId: "listWidgets" },
+      },
+    });
+    const mapped = mapOperation(listOperations(doc)[0]!, doc);
+    expect(mapped.ok ? [] : mapped.refusals.map((r) => r.kind)).toEqual(["$ref-dangling"]);
+  });
+
   it("leaves no $ref key behind anywhere in the resolved document", () => {
     const resolved = resolveRefs({
       components: { schemas: { Widget: { type: "object" } } },
