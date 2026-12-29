@@ -202,7 +202,8 @@ spec, or into named refusals. It is what `--from-openapi` runs, and it writes no
 ```text
 schema.ts     the zod boundary — the SUBSET of OpenAPI this tool reads, in loose objects so
               parameters, requestBody and vendor extensions survive the parse
-document.ts   text -> document: JSON or YAML, every internal $ref resolved, operations listed
+document.ts   text -> document: JSON or YAML, document-level $refs resolved, operations listed
+              (operation input references are resolved only when mapping selected operations)
 operation.ts  one operation -> one tool: path, method, args, query, body — or its refusals
               (operation/: one module per part of the request)
 spec.ts       document + selected operations -> a whole spec, with its placeholders

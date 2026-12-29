@@ -1,5 +1,7 @@
 /**
  * Reading an OpenAPI document into the shapes the rest of `src/openapi/` maps from.
+ * Resolve document-level references on load; defer selected operation inputs to the mapper.
+ * Unused components and response schemas are not traversed.
  *
  * This module is a sibling of `src/derive/`, not a copy of it. Both produce a connector spec and
  * both **refuse by name** rather than guess — but the deriver reads this generator's own emitted
@@ -49,7 +51,7 @@ export type Operation = {
   readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   readonly path: string;
   readonly summary?: string;
-  /** The operation object as read, refs already resolved — Task 2 maps from this. */
+  /** The operation object as read, with input references deferred until mapping. */
   readonly raw: unknown;
   /**
    * The PATH ITEM's `parameters` — the ones declared beside this operation rather than inside
@@ -128,41 +130,59 @@ function lookup(root: unknown, pointer: string): unknown {
   return node;
 }
 
+export class ReferenceResolutionError extends Error {
+  constructor(
+    readonly kind: string,
+    readonly detail: string,
+  ) {
+    super(`${kind}: ${detail}`);
+  }
+}
+
+function refuseReference(kind: string, detail: string): never {
+  throw new ReferenceResolutionError(kind, detail);
+}
+
 /**
  * `stack` is the chain of pointers currently being resolved on THIS branch, not a set of every
  * pointer ever seen. Two siblings referring to one schema is an ordinary document; a shared seen
  * set would call it circular and refuse it.
  */
-function resolveNode(node: unknown, root: unknown, stack: readonly string[]): unknown {
-  if (Array.isArray(node)) return node.map((child) => resolveNode(child, root, stack));
+function resolveNode(node: unknown, root: unknown, stack: readonly string[], deep = true): unknown {
+  if (Array.isArray(node))
+    return deep ? node.map((child) => resolveNode(child, root, stack)) : node;
   if (typeof node !== "object" || node === null) return node;
 
   const record = node as Record<string, unknown>;
   if ("$ref" in record) {
     const pointer = record["$ref"];
     if (typeof pointer !== "string") {
-      refuse("$ref-not-a-string", `a $ref must be a "#/..." pointer, found ${typeof pointer}.`);
+      refuseReference(
+        "$ref-not-a-string",
+        `a $ref must be a "#/..." pointer, found ${typeof pointer}.`,
+      );
     }
     if (!pointer.startsWith("#/")) {
-      refuse(
+      refuseReference(
         "$ref-not-internal",
         `${pointer} leaves this document. Only internal "#/..." references resolve — bundle the ` +
           "document first (for example with a $ref bundler) and pass the single-file result.",
       );
     }
     if (stack.includes(pointer)) {
-      refuse("$ref-circular", `${[...stack, pointer].join(" -> ")} returns to itself.`);
+      refuseReference("$ref-circular", `${[...stack, pointer].join(" -> ")} returns to itself.`);
     }
     const target = lookup(root, pointer);
     if (target === undefined) {
-      refuse("$ref-dangling", `${pointer} names a node this document does not contain.`);
+      refuseReference("$ref-dangling", `${pointer} names a node this document does not contain.`);
     }
-    return resolveNode(target, root, [...stack, pointer]);
+    return resolveNode(target, root, [...stack, pointer], deep);
   }
 
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(record)) out[key] = resolveNode(value, root, stack);
-  return out;
+  if (!deep) return record;
+  return Object.fromEntries(
+    Object.entries(record).map(([key, value]) => [key, resolveNode(value, root, stack)]),
+  );
 }
 
 /**
@@ -187,6 +207,41 @@ function resolveNode(node: unknown, root: unknown, stack: readonly string[]): un
  */
 export function resolveRefs(doc: unknown): unknown {
   return resolveNode(doc, doc, []);
+}
+
+/** Keep the raw document for pointers into fields normalized by the document schema. */
+const referenceRoots = new WeakMap<OpenApiDocument, Record<string, unknown>>();
+
+/** With `deep` false only the field's own reference is followed, not the ones inside it. */
+export function resolveOperationField(field: unknown, doc: OpenApiDocument, deep = true): unknown {
+  return resolveNode(field, referenceRoots.get(doc) ?? doc, [], deep);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Resolve only what document listing/assembly reads. A path item itself may be a reference,
+ * but its operations, parameters and bodies belong to the mapper, not to this traversal.
+ */
+function resolveDocumentReads(root: Record<string, unknown>): Record<string, unknown> {
+  const resolved = { ...root };
+  if ("servers" in root) resolved["servers"] = resolveNode(root["servers"], root, []);
+  const components = root["components"];
+  if (isRecord(components) && "securitySchemes" in components) {
+    resolved["components"] = {
+      ...components,
+      securitySchemes: resolveNode(components["securitySchemes"], root, []),
+    };
+  }
+  const paths = root["paths"];
+  if (isRecord(paths)) {
+    resolved["paths"] = Object.fromEntries(
+      Object.entries(paths).map(([path, item]) => [path, resolveNode(item, root, [], false)]),
+    );
+  }
+  return resolved;
 }
 
 /* ------------------------------------------------------------------------------------------ *
@@ -252,7 +307,7 @@ function assertSupportedVersion(root: Record<string, unknown>): void {
 }
 
 /**
- * Text → a validated document, with `$ref`s already resolved.
+ * Text → a validated document, with only document-level references resolved.
  *
  * The array check is not defensive padding: a multi-document YAML stream (`---` separated)
  * parses to an ARRAY, verified against the pinned Bun 1.4.5. Taking `[0]` would read half of a
@@ -285,15 +340,17 @@ export function loadDocument(text: string): LoadedDocument {
   if (typeof value !== "object" || value === null) {
     refuse("not-an-object", `the document root is ${value === null ? "null" : typeof value}.`);
   }
-  assertSupportedVersion(value as Record<string, unknown>);
+  const root = value as Record<string, unknown>;
+  assertSupportedVersion(root);
 
-  const parsed = OpenApiDocumentSchema.safeParse(resolveRefs(value));
+  const parsed = OpenApiDocumentSchema.safeParse(resolveDocumentReads(root));
   if (!parsed.success) {
     const issues = parsed.error.issues
       .map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`)
       .join("; ");
     refuse("document-shape", issues);
   }
+  referenceRoots.set(parsed.data, root);
   return { doc: parsed.data, source };
 }
 

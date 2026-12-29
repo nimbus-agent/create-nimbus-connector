@@ -1,11 +1,17 @@
 /** One operation to one tool, or every reason it cannot be one. */
 
 import { WRITE_SAFETY_PLACEHOLDER, WRITE_SAFETY_TOOL_FIELDS } from "../../spec.ts";
-import type { Operation } from "../document.ts";
+import { type Operation, ReferenceResolutionError, resolveOperationField } from "../document.ts";
 import { type OpenApiDocument, OpenApiOperationDetailSchema } from "../schema.ts";
 import { claimArgument } from "./arg-names.ts";
 import { type Collected, issuesOf, type MappedOperation, note, refuse } from "./collected.ts";
-import { mapParameters, mergeParameters, queryEntry, readOwnParameters } from "./parameters.ts";
+import {
+  isOverridden,
+  mapParameters,
+  mergeParameters,
+  queryEntry,
+  readOwnParameters,
+} from "./parameters.ts";
 import { checkPathParameterAgreement, readPathVariables, renderSpecPath } from "./path.ts";
 import { mapBody } from "./request-body.ts";
 import type { ArgDecl } from "./scalar-schema.ts";
@@ -14,12 +20,10 @@ import type { ArgDecl } from "./scalar-schema.ts";
  * One operation, as a tool object plus the notes a human needs to finish it — or every reason it
  * could not be mapped.
  *
- * `doc` is part of the interface Task 3 calls through and is deliberately not read: `loadDocument`
- * has already resolved every internal `$ref`, so a single operation carries everything its own
- * mapping needs. It is named with a leading underscore rather than dropped so the call site does
- * not have to change if a later mapping does need the document root.
+ * Resolve only this selected operation's parameters and body against the document root.
+ * Responses are never read by the mapper, even when they contain references.
  */
-export function mapOperation(op: Operation, _doc: OpenApiDocument): MappedOperation {
+export function mapOperation(op: Operation, doc: OpenApiDocument): MappedOperation {
   const c: Collected = { where: `${op.method} ${op.path}`, refusals: [], notes: [] };
 
   const detail = OpenApiOperationDetailSchema.safeParse(op.raw);
@@ -30,10 +34,29 @@ export function mapOperation(op: Operation, _doc: OpenApiDocument): MappedOperat
     return { ok: false, refusals: c.refusals };
   }
 
+  const resolveField = (field: unknown, deep = true): unknown => {
+    try {
+      return resolveOperationField(field, doc, deep);
+    } catch (error) {
+      if (!(error instanceof ReferenceResolutionError)) throw error;
+      return refuse(c, error.kind, `${op.operationId}: ${error.detail}`);
+    }
+  };
+  const ownParameters = resolveField(detail.data.parameters);
+  // An overridden entry is replaced in the merge below, so a bad reference inside it is no
+  // reason to refuse the operation.
+  const pathParameters = op.pathParameters.map((entry) => {
+    const parameter = resolveField(entry, false);
+    if (parameter === undefined || isOverridden(parameter, ownParameters)) return parameter;
+    return resolveField(entry);
+  });
+  const requestBody = resolveField(detail.data.requestBody);
+  if (c.refusals.length > 0) return { ok: false, refusals: c.refusals };
+
   const variables = readPathVariables(op.path, c);
-  const merged = mergeParameters(op.pathParameters, readOwnParameters(detail.data.parameters, c));
+  const merged = mergeParameters(pathParameters, readOwnParameters(ownParameters, c));
   const parameters = mapParameters(merged, c);
-  const properties = mapBody(detail.data.requestBody, op.method, c);
+  const properties = mapBody(requestBody, op.method, c);
   // Skipped when the path could not be read: the agreement check compares against the set of
   // variables the template names, and an unreadable template has no such set — only an absence
   // that would be reported as "the template never names it" about parameters that are correct.

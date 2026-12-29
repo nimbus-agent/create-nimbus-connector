@@ -93,9 +93,9 @@ describe("--from-openapi --list-operations", () => {
     });
   });
 
-  // The refusal that fails quietly if it is not made at resolution: a missing lookup yields
-  // undefined, which reaches a mapper as an absent field rather than an error.
-  it("exits 1 naming a dangling $ref, printing nothing to stdout", () => {
+  // Listing and independent operations remain available. Selecting the operation with a
+  // dangling input still refuses it before any partial spec can reach stdout.
+  it("lists operations and defers a dangling input $ref until selection", () => {
     withTempDir((dir) => {
       const doc = writeDoc(
         dir,
@@ -106,17 +106,35 @@ describe("--from-openapi --list-operations", () => {
           "          application/json:",
           "            schema:",
           '              $ref: "#/components/schemas/NoSuchThing"',
+          "components:",
+          "  securitySchemes:",
+          "    bearer:",
+          "      type: http",
+          "      scheme: bearer",
           "",
         ].join("\n"),
       );
+      const listing = runCliBare(["--from-openapi", doc, "--list-operations"], dir);
+      expect(listing.exitCode).toBe(0);
+      expect(listing.stdout.split("\n").map((line) => line.trim().split(/\s+/))).toEqual([
+        ["listWidgets", "GET", "/widgets"],
+        ["createWidget", "POST", "/widgets"],
+        ["getWidget", "GET", "/widgets/{widgetId}"],
+      ]);
+      const valid = runCliBare(["--from-openapi", doc, "--op", "listWidgets"], dir);
+      expect(valid.exitCode).toBe(0);
+      expect(JSON.parse(valid.stdout).tools.map((tool: { name: string }) => tool.name)).toEqual([
+        "listWidgets",
+      ]);
       const { exitCode, stdout, stderr } = runCliBare(
-        ["--from-openapi", doc, "--list-operations"],
+        ["--from-openapi", doc, "--op", "getWidget"],
         dir,
       );
       expect(exitCode).toBe(1);
       expect(stdout).toBe("");
       expect(stderr).toContain("$ref-dangling");
       expect(stderr).toContain("NoSuchThing");
+      expect(stderr).toContain("getWidget");
     });
   });
 

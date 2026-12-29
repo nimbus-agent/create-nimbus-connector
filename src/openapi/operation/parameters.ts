@@ -65,6 +65,16 @@ export function mergeParameters(pathLevel: readonly unknown[], own: readonly unk
   return merged;
 }
 
+/** Whether one of the operation's own parameters replaces this path-level one. */
+export function isOverridden(pathLevel: unknown, own: unknown): boolean {
+  const identity = parameterIdentity(pathLevel);
+  if (identity === undefined || !Array.isArray(own)) return false;
+  return own.some((parameter) => {
+    const other = parameterIdentity(parameter);
+    return other !== undefined && sameParameter(other, identity);
+  });
+}
+
 /** The operation's own `parameters`, or `[]` — a non-array is refused by shape, not coerced. */
 export function readOwnParameters(parameters: unknown, c: Collected): unknown[] {
   if (parameters === undefined) return [];

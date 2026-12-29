@@ -17,6 +17,10 @@
  *    naming the operation, so `--from-openapi` can print something a user can act on. The kinds:
  *
  *      operation-shape             an `Operation` whose `raw` is not an object
+ *      $ref-not-a-string           a `$ref` whose value is not text
+ *      $ref-not-internal           a `$ref` that leaves the document
+ *      $ref-circular               a `$ref` that returns to itself
+ *      $ref-dangling               a `$ref` to a node the document does not contain
  *      path-not-absolute           a path that does not begin with "/"
  *      path-templating             a templating form other than OpenAPI's `{name}`
  *      undeclared-path-parameter   a `{name}` in the path that no parameter declares

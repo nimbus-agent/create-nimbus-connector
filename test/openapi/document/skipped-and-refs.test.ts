@@ -7,6 +7,9 @@ import {
   loadDocument,
   resolveRefs,
 } from "../../../src/openapi/document.ts";
+import { mapOperation } from "../../../src/openapi/operation.ts";
+import { assembleSpec } from "../../../src/openapi/spec.ts";
+import { documentFor } from "../../support/openapi-doc.ts";
 import { YAML_DOC } from "./yaml-documents.ts";
 
 /**
@@ -50,12 +53,11 @@ const CIRCULAR_WIDGET_SCHEMA = [
   '          $ref: "#/components/schemas/Widget"',
 ];
 
-/** The resolved request-body schema of the operation `withRef` hangs its reference off. */
-function bodySchemaOf(doc: unknown): unknown {
-  const paths = (doc as { paths: Record<string, Record<string, Record<string, unknown>>> }).paths;
-  const op = paths["/widgets/{widgetId}"]?.["get"];
-  const body = op?.["requestBody"] as { content: Record<string, { schema: unknown }> } | undefined;
-  return body?.content["application/json"]?.schema;
+function mapSelected(text: string, id: string) {
+  const { doc } = loadDocument(text);
+  const operation = listOperations(doc).find((op) => op.operationId === id);
+  if (operation === undefined) throw new Error(`missing test operation: ${id}`);
+  return mapOperation(operation, doc);
 }
 
 /**
@@ -148,14 +150,154 @@ describe("listSkippedOperations", () => {
 });
 
 describe("resolveRefs", () => {
-  it("replaces an internal $ref with the node it names", () => {
-    const withWidget = withRef('"#/components/schemas/Widget"', WIDGET_SCHEMA);
-    expect(withWidget).not.toBe(YAML_DOC);
-    const { doc } = loadDocument(withWidget);
-    expect(bodySchemaOf(doc)).toEqual({
-      type: "object",
-      properties: { name: { type: "string" } },
+  it("resolves a selected request body's reference only when mapping", () => {
+    const doc = documentFor(
+      {
+        "/widgets": {
+          post: {
+            operationId: "createWidget",
+            requestBody: {
+              content: { "application/json": { schema: { $ref: "#/components/schemas/Widget" } } },
+            },
+          },
+        },
+      },
+      {
+        components: {
+          schemas: {
+            Widget: {
+              type: "object",
+              properties: { responses: { $ref: "#/components/schemas/Text" } },
+            },
+            Text: { type: "string" },
+          },
+        },
+      },
+    );
+    const mapped = mapOperation(listOperations(doc)[0]!, doc);
+    expect(mapped).toMatchObject({
+      ok: true,
+      mapped: { tool: { args: { responses: { type: "string", optional: true } } } },
     });
+  });
+
+  it("lists and generates an unrelated operation despite recursive schemas and external responses", () => {
+    const doc = documentFor(
+      {
+        "/widgets": {
+          get: { operationId: "listWidgets", responses: { "200": { $ref: "./response.yaml" } } },
+        },
+        "/tree": {
+          post: {
+            operationId: "createTree",
+            requestBody: {
+              content: { "application/json": { schema: { $ref: "#/components/schemas/Node" } } },
+            },
+          },
+        },
+      },
+      {
+        components: {
+          securitySchemes: { bearer: { type: "http", scheme: "bearer" } },
+          schemas: {
+            Node: {
+              type: "object",
+              properties: {
+                children: { type: "array", items: { $ref: "#/components/schemas/Node" } },
+              },
+            },
+          },
+        },
+      },
+    );
+    const operations = listOperations(doc);
+    expect(operations.map((op) => op.operationId)).toEqual(["listWidgets", "createTree"]);
+    expect(assembleSpec(doc, [operations[0]!])).toMatchObject({ ok: true });
+    expect(mapOperation(operations[1]!, doc)).toMatchObject({
+      ok: false,
+      refusals: [{ kind: "$ref-circular", detail: expect.stringContaining("POST /tree") }],
+    });
+    expect(mapOperation(operations[0]!, doc)).toMatchObject({ ok: true });
+  });
+
+  it("resolves path item, server, security scheme and path parameter references", () => {
+    const doc = documentFor(
+      { "/widgets/{widgetId}": { $ref: "#/components/pathItems/Widget" } },
+      {
+        servers: [{ $ref: "#/x-server" }],
+        "x-server": { url: "https://api.zzwidgets.test/v1" },
+        components: {
+          securitySchemes: { bearer: { $ref: "#/x-bearer" } },
+          pathItems: {
+            Widget: {
+              parameters: [{ $ref: "#/components/parameters/WidgetId" }],
+              get: { operationId: "getWidget", responses: { "200": { $ref: "./response.yaml" } } },
+            },
+          },
+          parameters: {
+            WidgetId: { name: "widgetId", in: "path", required: true, schema: { type: "string" } },
+          },
+        },
+        "x-bearer": { type: "http", scheme: "bearer" },
+      },
+    );
+    const [op] = listOperations(doc);
+    expect(op?.operationId).toBe("getWidget");
+    expect(mapOperation(op!, doc)).toMatchObject({
+      ok: true,
+      mapped: { tool: { args: { widgetId: { type: "string" } } } },
+    });
+    expect(assembleSpec(doc, [op!])).toMatchObject({ ok: true });
+  });
+
+  /** A path item whose `limit` parameter has a schema that is not there, and one GET beside it. */
+  function withDanglingPathParameter(own: readonly unknown[]) {
+    const doc = documentFor(
+      {
+        "/widgets": {
+          parameters: [{ $ref: "#/components/parameters/Limit" }],
+          get: { operationId: "listWidgets", parameters: own },
+        },
+      },
+      {
+        components: {
+          parameters: {
+            Limit: { name: "limit", in: "query", schema: { $ref: "#/components/schemas/Gone" } },
+          },
+        },
+      },
+    );
+    return mapOperation(listOperations(doc)[0]!, doc);
+  }
+
+  it("does not read the schema of a path-level parameter that the operation overrides", () => {
+    expect(
+      withDanglingPathParameter([{ name: "limit", in: "query", schema: { type: "string" } }]),
+    ).toMatchObject({
+      ok: true,
+      mapped: { tool: { args: { limit: { type: "string", optional: true } } } },
+    });
+  });
+
+  it("still refuses a path-level parameter that only shares its name with an own one", () => {
+    const mapped = withDanglingPathParameter([
+      { name: "limit", in: "header", schema: { type: "string" } },
+    ]);
+    expect(mapped).toMatchObject({
+      ok: false,
+      refusals: [{ kind: "$ref-dangling", detail: expect.stringContaining("Gone") }],
+    });
+  });
+
+  it("names a path-level reference that is not there once", () => {
+    const doc = documentFor({
+      "/widgets": {
+        parameters: [{ $ref: "#/components/parameters/Gone" }],
+        get: { operationId: "listWidgets" },
+      },
+    });
+    const mapped = mapOperation(listOperations(doc)[0]!, doc);
+    expect(mapped.ok ? [] : mapped.refusals.map((r) => r.kind)).toEqual(["$ref-dangling"]);
   });
 
   it("leaves no $ref key behind anywhere in the resolved document", () => {
@@ -181,21 +323,34 @@ describe("resolveRefs", () => {
   it("refuses an external $ref by name, naming the reference", () => {
     const external = withRef('"./other.yaml#/Widget"', WIDGET_SCHEMA);
     expect(external).not.toBe(YAML_DOC);
-    expect(() => loadDocument(external)).toThrow(/\$ref-not-internal/);
-    expect(() => loadDocument(external)).toThrow(/\.\/other\.yaml#\/Widget/);
+    expect(mapSelected(external, "getWidget")).toMatchObject({
+      ok: false,
+      refusals: [
+        { kind: "$ref-not-internal", detail: expect.stringContaining("./other.yaml#/Widget") },
+      ],
+    });
   });
 
   it("refuses a $ref whose value is not a string by name", () => {
     const notAString = withRef("42", WIDGET_SCHEMA);
     expect(notAString).not.toBe(YAML_DOC);
-    expect(() => loadDocument(notAString)).toThrow(/\$ref-not-a-string/);
+    expect(mapSelected(notAString, "getWidget")).toMatchObject({
+      ok: false,
+      refusals: [
+        { kind: "$ref-not-a-string", detail: expect.stringContaining("GET /widgets/{widgetId}") },
+      ],
+    });
   });
 
   it("refuses a circular $ref by name rather than recursing forever", () => {
     const circular = withRef('"#/components/schemas/Widget"', CIRCULAR_WIDGET_SCHEMA);
     expect(circular).not.toBe(YAML_DOC);
-    expect(() => loadDocument(circular)).toThrow(/\$ref-circular/);
-    expect(() => loadDocument(circular)).toThrow(/#\/components\/schemas\/Widget/);
+    expect(mapSelected(circular, "getWidget")).toMatchObject({
+      ok: false,
+      refusals: [
+        { kind: "$ref-circular", detail: expect.stringContaining("#/components/schemas/Widget") },
+      ],
+    });
   });
 
   /**
@@ -207,8 +362,10 @@ describe("resolveRefs", () => {
   it("refuses a dangling internal $ref by name, naming the reference that missed", () => {
     const dangling = withRef('"#/components/schemas/NoSuchThing"', WIDGET_SCHEMA);
     expect(dangling).not.toBe(YAML_DOC);
-    expect(() => loadDocument(dangling)).toThrow(/\$ref-dangling/);
-    expect(() => loadDocument(dangling)).toThrow(/NoSuchThing/);
+    expect(mapSelected(dangling, "getWidget")).toMatchObject({
+      ok: false,
+      refusals: [{ kind: "$ref-dangling", detail: expect.stringContaining("NoSuchThing") }],
+    });
   });
 
   it("does not mistake a resolved null for a dangling reference", () => {
