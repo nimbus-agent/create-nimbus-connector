@@ -1,5 +1,7 @@
 import type { ConnectorSpec } from "../spec.ts";
 import type { GeneratedFile } from "../types.ts";
+import { manifestCredentials } from "./credentials.ts";
+import type { GenerateTarget } from "./index.ts";
 
 /**
  * The corpus's capability order — NOT alphabetical.
@@ -56,13 +58,22 @@ function collapseFilesystem(json: string, filesystem: NonNullable<ConnectorSpec[
   return json.replace(expanded, () => `    "filesystem": ${JSON.stringify(filesystem)}`);
 }
 
-export function emitManifest(spec: ConnectorSpec): GeneratedFile {
+/**
+ * `author` and `credentials` differ by target. A nimbus-mcp-servers connector is Nimbus's own and
+ * gets its credentials from the gateway's table; a standalone one belongs to whoever generated it,
+ * and only its manifest can ask for them. An absent `author` is accepted; a wrong one misleads.
+ */
+export function emitManifest(
+  spec: ConnectorSpec,
+  target: GenerateTarget = "servers",
+): GeneratedFile {
+  const credentials = target === "standalone" ? manifestCredentials(spec) : {};
   const manifest = {
     id: spec.id,
     displayName: spec.displayName,
     version: "0.1.0",
     description: spec.description,
-    author: "Nimbus",
+    ...(target === "servers" ? { author: "Nimbus" } : {}),
     entrypoint: "dist/server.js",
     runtime: "bun",
     permissions: {
@@ -77,6 +88,7 @@ export function emitManifest(spec: ConnectorSpec): GeneratedFile {
     syncInterval: spec.syncInterval,
     // Spread so an undeclared field leaves the key out and every existing manifest unchanged.
     ...(spec.contractVersions === undefined ? {} : { contractVersions: spec.contractVersions }),
+    ...(Object.keys(credentials).length === 0 ? {} : { credentials }),
     minNimbusVersion: spec.minNimbusVersion,
   };
   const json = JSON.stringify(manifest, undefined, 2);

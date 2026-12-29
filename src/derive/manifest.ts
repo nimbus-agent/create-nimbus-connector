@@ -78,6 +78,8 @@ function reqStringArray(value: unknown, key: string): string[] {
  * `attributeEffects` in `src/derive/index.ts` for why matching it back to individual tools is a
  * separate, fallible step this function does not perform. `version`, `author`, `entrypoint` and
  * `runtime` remain emitter constants, unrecovered because the emitter never reads them back.
+ * `credentials` is not read either: the emitter computes it from the `env` entries, which are
+ * recovered from src/server.ts, so an edit of `credentials` by hand is not kept.
  */
 export function deriveManifest(json: string): ManifestFields {
   const m = JSON.parse(json) as Record<string, unknown>;

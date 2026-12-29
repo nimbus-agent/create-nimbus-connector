@@ -82,7 +82,7 @@ export function generate(spec: ConnectorSpec, options: GenerateOptions = {}): Ge
     })(),
     emitSandboxTest(),
     emitPackageJson(spec, target, license, options.ranges),
-    emitManifest(spec),
+    emitManifest(spec, target),
     emitTsconfig(target),
     emitReadme(spec, target, license),
     // Standalone only: a servers-target connector inherits the repository root's biome.json,

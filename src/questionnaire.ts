@@ -48,6 +48,11 @@ function askValidated(
 /** The schema's own rule, restated here so the prompt rejects what parseSpec would reject. */
 const CONNECTOR_NAME = /^[a-z0-9-]+$/;
 
+const nameProblem = (v: string): string | undefined =>
+  CONNECTOR_NAME.test(v.trim())
+    ? undefined
+    : `"${v}" is not lower-kebab-case — letters, digits and hyphens only, e.g. "acme-crm".`;
+
 const AUTH_KINDS: readonly AuthKind[] = ["bearer", "token", "basic"];
 
 /**
@@ -74,13 +79,12 @@ function normalizeAuthKind(raw: string): AuthKind | undefined {
  * the moment they can still be corrected.
  */
 export function runQuestionnaire(ask: Ask, seedName?: string): ConnectorSpec {
+  // A name from the command line cannot be asked for again, so a wrong one ends the run here
+  // instead of at the first question whose default is built from it.
+  const seedProblem = seedName === undefined ? undefined : nameProblem(seedName);
+  if (seedProblem !== undefined) throw new Error(`Connector name: ${seedProblem}`);
   const name =
-    seedName ??
-    askValidated(ask, "Connector name (lower-kebab-case)", "", (v) =>
-      CONNECTOR_NAME.test(v.trim())
-        ? undefined
-        : `"${v}" is not lower-kebab-case — letters, digits and hyphens only, e.g. "acme-crm".`,
-    ).trim();
+    seedName ?? askValidated(ask, "Connector name (lower-kebab-case)", "", nameProblem).trim();
 
   const nonEmpty = (label: string) => (v: string) =>
     v.trim() === "" ? `${label} cannot be empty.` : undefined;

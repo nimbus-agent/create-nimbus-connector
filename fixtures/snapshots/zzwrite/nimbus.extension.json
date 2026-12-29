@@ -3,7 +3,6 @@
   "displayName": "ZZ Write",
   "version": "0.1.0",
   "description": "Throwaway write-fixture connector, hand-rolled style with client-credentials auth. Exercises write and delete effects end to end.",
-  "author": "Nimbus",
   "entrypoint": "dist/server.js",
   "runtime": "bun",
   "permissions": {
@@ -11,5 +10,13 @@
   },
   "hitlRequired": ["write", "delete"],
   "syncInterval": 300,
+  "credentials": {
+    "client_id": {
+      "env": "ZZWRITE_CLIENT_ID"
+    },
+    "client_secret": {
+      "env": "ZZWRITE_CLIENT_SECRET"
+    }
+  },
   "minNimbusVersion": "0.2.0"
 }

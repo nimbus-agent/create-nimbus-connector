@@ -2,6 +2,7 @@ import { byCodeUnit } from "../by-code-unit.ts";
 import { DEFAULT_STANDALONE_LICENSE, defaultLicenseFor } from "../license.ts";
 import type { ConnectorSpec } from "../spec.ts";
 import type { GeneratedFile } from "../types.ts";
+import { manifestCredentials, undeclaredVariables } from "./credentials.ts";
 import type { GenerateTarget } from "./index.ts";
 import { AWS_ENV_VARS, cliTools } from "./server/cli.ts";
 import { writeScopeEnv } from "./server/consent.ts";
@@ -126,6 +127,40 @@ AGPL-3.0
 `;
 }
 
+/** `nimbus connector tools` takes the id Nimbus derives from the manifest's. */
+const extensionServiceId = (id: string): string =>
+  `ext_${id.toLowerCase().replaceAll(/[^a-z0-9]/g, "_")}`;
+
+/** The steps that let the connector run inside Nimbus, credentials included. */
+function nimbusSteps(spec: ConnectorSpec): string {
+  const names = Object.keys(manifestCredentials(spec));
+  const optional = spec.env
+    .filter((e) => e.default !== undefined)
+    .flatMap((e) => e.vars)
+    .sort(byCodeUnit);
+  const undeclared = undeclaredVariables(spec);
+  const list = (vars: readonly string[]): string => vars.map((v) => `\`${v}\``).join(", ");
+  const steps = [
+    "nimbus extension install .",
+    `nimbus extension approve ${spec.id}`,
+    ...names.map((name) => `nimbus extension credential set ${spec.id} ${name}`),
+    `nimbus connector tools ${extensionServiceId(spec.id)}`,
+  ];
+  return (
+    exportBlock(steps, "Install it in Nimbus, from this directory:") +
+    (names.length === 0
+      ? ""
+      : "Nimbus asks for each credential and keeps it in its Vault. It does not pass on the " +
+        "variables of your shell.\n\n") +
+    (optional.length === 0
+      ? ""
+      : `These have a default and may stay unset: ${list(optional)}.\n\n`) +
+    (undeclared.length === 0
+      ? ""
+      : `Nimbus does not accept these names, so they stay unset there: ${list(undeclared)}.\n\n`)
+  );
+}
+
 function standaloneReadme(spec: ConnectorSpec, t: string, license: string): string {
   // UNLICENSED means "no license granted", which is easy to ship by accident. Say what it
   // implies and how to change it rather than leaving a bare word under the heading.
@@ -138,7 +173,7 @@ function standaloneReadme(spec: ConnectorSpec, t: string, license: string): stri
   // from the environment.
   const credentials = exportBlock(
     spec.env.flatMap((e) => e.vars).map(exportLine),
-    "Set the credentials this connector reads from the environment:",
+    "To run it directly over stdio, set the variables it reads:",
   );
   return `# ${t} Connector
 
@@ -155,7 +190,7 @@ bun run build
 
 ## Quickstart
 
-${credentials}${credentials === "" ? "Register" : "Then register"} it with Nimbus, or run it directly over stdio:
+${nimbusSteps(spec)}${credentials}${credentials === "" ? "To run it directly over stdio:" : "Then start it:"}
 
 \`\`\`bash
 bun src/server.ts

@@ -45,6 +45,14 @@ describe("runQuestionnaire", () => {
     expect(spec.name).toBe("acme-crm");
   });
 
+  it("refuses a wrong name from the command line before the first question", () => {
+    const { ask, asked } = scripted([]);
+    expect(() => runQuestionnaire(ask, "Bad Name")).toThrow(
+      'Connector name: "Bad Name" is not lower-kebab-case',
+    );
+    expect(asked).toEqual([]);
+  });
+
   it("asks for the name when none was seeded, and trims it", () => {
     const { ask, asked } = scripted(["  acme  "]);
     expect(runQuestionnaire(ask).name).toBe("acme");

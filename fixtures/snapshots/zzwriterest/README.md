@@ -13,13 +13,24 @@ bun run build
 
 ## Quickstart
 
-Set the credentials this connector reads from the environment:
+Install it in Nimbus, from this directory:
+
+```bash
+nimbus extension install .
+nimbus extension approve com.nimbus.zzwriterest
+nimbus extension credential set com.nimbus.zzwriterest token
+nimbus connector tools ext_com_nimbus_zzwriterest
+```
+
+Nimbus asks for each credential and keeps it in its Vault. It does not pass on the variables of your shell.
+
+To run it directly over stdio, set the variables it reads:
 
 ```bash
 export ZZWRITEREST_TOKEN=...
 ```
 
-Then register it with Nimbus, or run it directly over stdio:
+Then start it:
 
 ```bash
 bun src/server.ts

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { emitReadme } from "../../src/emit/readme.ts";
 import { parseSpec } from "../../src/spec.ts";
-import { rawFixture } from "../support/fixtures.ts";
+import { rawFixture, specFixture } from "../support/fixtures.ts";
 
 const spec = parseSpec({
   name: "newrelic",
@@ -191,13 +191,36 @@ describe("standalone README", () => {
 
   it("names the credential env var the connector actually reads", () => {
     expect(md()).toContain("NEW_RELIC_API_KEY");
-    expect(md()).toContain("Set the credentials this connector reads from the environment:");
+    expect(md()).toContain("To run it directly over stdio, set the variables it reads:");
     expect(md()).toContain("export NEW_RELIC_API_KEY=...");
+  });
+
+  it("gives the steps that bring the credential into Nimbus", () => {
+    expect(md()).toContain(
+      [
+        "nimbus extension install .",
+        "nimbus extension approve com.nimbus.newrelic",
+        "nimbus extension credential set com.nimbus.newrelic new_relic_api_key",
+        "nimbus connector tools ext_com_nimbus_newrelic",
+      ].join("\n"),
+    );
+    expect(md()).toContain("It does not pass on the variables of your shell.");
+  });
+
+  it("names what may stay unset, and what Nimbus cannot pass on", () => {
+    const sentry = emitReadme(specFixture("sentry"), "standalone").content;
+    expect(sentry).toContain("These have a default and may stay unset: `SENTRY_URL`.");
+    const raw = JSON.parse(
+      JSON.stringify(rawFixture("sentry")).replaceAll("SENTRY_URL", "NODE_URL"),
+    );
+    expect(emitReadme(parseSpec(raw), "standalone").content).toContain(
+      "Nimbus does not accept these names, so they stay unset there: `NODE_URL`.",
+    );
   });
 
   it("omits the credential sentence and its fence when the spec reads no env vars", () => {
     // `env: []` with literal inlineHeaders passes validation, and previously produced
-    // "Set the credentials this connector reads from the environment:" above an empty
+    // its sentence about credentials above an empty
     // ```bash block.
     const envless = parseSpec({
       name: "acme",
@@ -213,10 +236,10 @@ describe("standalone README", () => {
       },
     });
     const out = emitReadme(envless, "standalone").content;
-    expect(out).not.toContain("Set the credentials");
+    expect(out).not.toContain("credential");
     expect(out).not.toContain("```bash\n```");
     expect(out).not.toMatch(/```bash\s*```/);
-    expect(out).toContain("Register it with Nimbus, or run it directly over stdio:");
+    expect(out).toContain("To run it directly over stdio:");
     // The Quickstart section still has content and the H2s are unchanged.
     expect(h2s(out)).toEqual(["what this is", "install", "quickstart", "see also", "license"]);
   });

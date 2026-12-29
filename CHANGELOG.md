@@ -33,6 +33,19 @@ outside a checkout, `@modelcontextprotocol/sdk` moves from `1.32.2` to `1.32.3`,
 nimbus-mcp-servers declares. **Regenerating a connector changes its `package.json`**, and for a
 standalone package its `biome.json`; no generated source file changes.
 
+### A standalone connector gets its credentials inside Nimbus
+
+The `nimbus.extension.json` of a `--standalone` connector now has `credentials`, one for each variable
+the connector reads (`ACME_TOKEN` of connector `acme` becomes `token`), and its README gives the steps:
+`nimbus extension install`, `approve` and `credential set`. Until now the README said to export the
+variables and register the connector. Nimbus does not pass those on, so every call answered "ACME_TOKEN
+is not set". The manifest no longer says `"author": "Nimbus"`, because the connector is yours.
+**Regenerating a standalone connector changes its `nimbus.extension.json` and `README.md`.** The servers
+target is unchanged.
+
+A wrong connector name on the command line is refused at once, instead of after the first questions with
+an error about the base URL.
+
 *Nothing pending.*
 
 ## [0.20.4](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.20.3...create-nimbus-connector-v0.20.4) (2026-12-28)

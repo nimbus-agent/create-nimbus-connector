@@ -3,7 +3,6 @@
   "displayName": "ZZ Write Only",
   "version": "0.1.0",
   "description": "Throwaway write-fixture connector whose only tool mutates. Exists so the acceptance run compiles a hand-rolled package that must NOT emit a read fetch helper.",
-  "author": "Nimbus",
   "entrypoint": "dist/server.js",
   "runtime": "bun",
   "permissions": {
@@ -11,5 +10,10 @@
   },
   "hitlRequired": ["write"],
   "syncInterval": 300,
+  "credentials": {
+    "token": {
+      "env": "ZZWRITEONLY_TOKEN"
+    }
+  },
   "minNimbusVersion": "0.2.0"
 }

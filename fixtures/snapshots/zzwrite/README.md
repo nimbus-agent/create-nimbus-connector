@@ -13,14 +13,26 @@ bun run build
 
 ## Quickstart
 
-Set the credentials this connector reads from the environment:
+Install it in Nimbus, from this directory:
+
+```bash
+nimbus extension install .
+nimbus extension approve com.nimbus.zzwrite
+nimbus extension credential set com.nimbus.zzwrite client_id
+nimbus extension credential set com.nimbus.zzwrite client_secret
+nimbus connector tools ext_com_nimbus_zzwrite
+```
+
+Nimbus asks for each credential and keeps it in its Vault. It does not pass on the variables of your shell.
+
+To run it directly over stdio, set the variables it reads:
 
 ```bash
 export ZZWRITE_CLIENT_ID=...
 export ZZWRITE_CLIENT_SECRET=...
 ```
 
-Then register it with Nimbus, or run it directly over stdio:
+Then start it:
 
 ```bash
 bun src/server.ts

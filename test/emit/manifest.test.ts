@@ -157,3 +157,55 @@ describe("contractVersions", () => {
     expect(carrying).toEqual(["zzhandshake"]);
   });
 });
+
+describe("a standalone manifest", () => {
+  const withVars = (...vars: string[]) =>
+    parseSpecSansWriteSafety({
+      name: "acme-crm",
+      displayName: "Acme",
+      description: "Acme.",
+      serviceLabel: "Acme",
+      style: "hand-rolled",
+      network: ["api.acme.com"],
+      env: vars.map((v, i) => ({ vars: [v], local: `v${i}`, bindings: [`b${i}`], required: true })),
+      fetchHelper: {
+        local: "acmeGet",
+        base: "https://api.acme.com",
+        inlineHeaders: Object.fromEntries(vars.map((_, i) => [`X-${i}`, `\${env.v${i}}`])),
+      },
+    });
+  const credentials = (...vars: string[]) =>
+    JSON.parse(emitManifest(withVars(...vars), "standalone").content).credentials;
+
+  it("declares each variable as a credential, without which Nimbus never passes it on", () => {
+    expect(credentials("ACME_CRM_TOKEN", "ACME_CRM_URL")).toEqual({
+      token: { env: "ACME_CRM_TOKEN" },
+      url: { env: "ACME_CRM_URL" },
+    });
+  });
+
+  it("gives the same manifest for another order of the variables", () => {
+    expect(JSON.stringify(credentials("B_KEY", "A_KEY"))).toBe(
+      JSON.stringify(credentials("A_KEY", "B_KEY")),
+    );
+  });
+
+  it("uses the full names when the short ones would meet", () => {
+    expect(credentials("ACME_CRM_TOKEN", "TOKEN")).toEqual({
+      acme_crm_token: { env: "ACME_CRM_TOKEN" },
+      token: { env: "TOKEN" },
+    });
+  });
+
+  it("leaves out what Nimbus refuses: its own prefixes and the variables of the system", () => {
+    expect(credentials("NIMBUS_KEY", "NODE_KEY", "PATH", "LANG")).toBeUndefined();
+  });
+
+  it("has no author, because the connector is not Nimbus's", () => {
+    expect(JSON.parse(emitManifest(spec, "standalone").content)).not.toHaveProperty("author");
+  });
+
+  it("leaves the servers manifest without credentials", () => {
+    expect(JSON.parse(emitManifest(spec).content)).not.toHaveProperty("credentials");
+  });
+});
