@@ -39,7 +39,7 @@ const ARGV = "args";
 const PARAM = "p";
 
 /** The four variables the AWS CLI reads its credentials and region from. */
-const AWS_ENV_VARS = [
+export const AWS_ENV_VARS = [
   "AWS_ACCESS_KEY_ID",
   "AWS_SECRET_ACCESS_KEY",
   "AWS_DEFAULT_REGION",

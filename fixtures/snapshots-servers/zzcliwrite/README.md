@@ -15,6 +15,8 @@ nimbus connector auth zzcliwrite
 nimbus ask "Summarize my recent activity in Zzcliwrite"
 ```
 
+The tools run `gcloud`, which uses its own sign-in, or the credential file that `CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE` names.
+
 To run it without the gateway, set the variables it reads:
 
 ```bash

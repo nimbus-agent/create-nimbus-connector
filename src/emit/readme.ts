@@ -3,6 +3,7 @@ import { DEFAULT_STANDALONE_LICENSE, defaultLicenseFor } from "../license.ts";
 import type { ConnectorSpec } from "../spec.ts";
 import type { GeneratedFile } from "../types.ts";
 import type { GenerateTarget } from "./index.ts";
+import { AWS_ENV_VARS, cliTools } from "./server/cli.ts";
 import { writeScopeEnv } from "./server/consent.ts";
 
 /**
@@ -48,6 +49,30 @@ function exportBlock(lines: readonly string[], lead: string): string {
 const exportLine = (name: string): string => `export ${name}=...`;
 
 /**
+ * How the command-line tool behind a `cli` connector signs in. The connector reads no credential
+ * itself, so without this its README said nothing about one, and nimbus-mcp-servers' tests refuse
+ * a README that leaves the reader without an answer. `GOOGLE_APPLICATION_CREDENTIALS` is passed on
+ * but not named: gcloud does not sign in with it.
+ */
+function cliSignIn(spec: ConnectorSpec): string {
+  const cli = spec.cli;
+  if (cli === undefined || cliTools(spec).length === 0) return "";
+  const runs = `The tools run \`${cli.command[0]}\`, which uses its own sign-in`;
+  if (cli.env === "aws") {
+    const names = AWS_ENV_VARS.map((name) => `\`${name}\``).join(", ");
+    return `${runs}. These variables are passed on to it when they are set: ${names}.\n\n`;
+  }
+  if (cli.env === "gcloud") {
+    const project =
+      cli.projectArgs === "gcloud"
+        ? " `GOOGLE_CLOUD_PROJECT` chooses the project; without it, the configured one is used."
+        : "";
+    return `${runs}, or the credential file that \`CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE\` names.${project}\n\n`;
+  }
+  return `${runs}. The connector reads no environment variable for it.\n\n`;
+}
+
+/**
  * nimbus-mcp-servers' own tests refuse a connector whose README does not name a variable its code
  * reads: outside the gateway, the README is the only place to learn it before the first error. The
  * names are sorted, because `--from-connector` recovers the variables but not the order of a spec.
@@ -89,7 +114,7 @@ nimbus connector auth ${spec.name}
 nimbus ask "Summarize my recent activity in ${t}"
 \`\`\`
 
-${variables}${scopeNote}## See also
+${cliSignIn(spec)}${variables}${scopeNote}## See also
 
 - [${t} Connector Documentation](https://nimbus-agent.dev/user-guide/connectors/)
 - [Nimbus Architecture Overview](https://nimbus-agent.dev/architecture-overview/)
