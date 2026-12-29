@@ -17,6 +17,13 @@ section carries no `###` sub-heading and no bulleted entry. The gate runs before
 `npm publish`, because npm cannot unpublish after 72 hours; the recovery path when it fires
 is written next to the step.
 
+### The README of a connector that runs a command-line tool says how that tool signs in
+
+For the servers target, the README of a connector with `cli` tools now names the tool it runs and the
+variables that are passed on to it, or says that there are none. Until now it said nothing about
+credentials, and nimbus-mcp-servers' own `bun run check` refused such a connector. **Regenerating one
+changes its `README.md`** and nothing else.
+
 *Nothing pending.*
 
 ## [0.20.4](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.20.3...create-nimbus-connector-v0.20.4) (2026-12-28)
