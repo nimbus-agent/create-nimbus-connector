@@ -40,9 +40,10 @@ function babelParserKeywords(): string[] {
  * The `keyword` / `strict` / `strictBind` arrays in @babel/helper-validator-identifier.
  *
  * Not redundant with the tokenizer above, and the difference is the point: `package`, `private`,
- * `protected`, `public`, `eval` and `arguments` appear in NEITHER of the parser's two keyword
- * tables — they are ordinary identifiers to the tokenizer and reserved only by strict mode, which
- * every emitted module is in. Six words a parser-only universe would have missed.
+ * `protected`, `public` and `eval` appear in NEITHER of the parser's two keyword tables — they are
+ * ordinary identifiers to the tokenizer and reserved only by strict mode, which every emitted
+ * module is in. Five words a parser-only universe would have missed. (`arguments` was the sixth
+ * until the tokenizer of 8.1 listed it.)
  */
 function babelReservedWordTables(): string[] {
   const src = readFileSync(
@@ -140,13 +141,14 @@ describe("the universe the sweep searches", () => {
     expect(UNIVERSE.length).toBeGreaterThanOrEqual(90);
   });
 
-  it("contains the six words only the strict-mode tables carry", () => {
+  it("contains the five words only the strict-mode tables carry", () => {
     // The claim the second extractor's docstring makes, checked rather than asserted in prose.
     const fromParser = new Set(babelParserKeywords());
-    for (const w of ["package", "private", "protected", "public", "eval", "arguments"]) {
+    for (const w of ["package", "private", "protected", "public", "eval"]) {
       expect(fromParser.has(w)).toBe(false);
       expect(UNIVERSE).toContain(w);
     }
+    expect(UNIVERSE).toContain("arguments");
   });
 
   it("contains words on both sides of the answer", () => {

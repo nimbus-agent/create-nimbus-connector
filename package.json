@@ -45,17 +45,17 @@
     "standalone-acceptance": "bun scripts/standalone-acceptance.ts"
   },
   "dependencies": {
-    "zod": "^4.6.5"
+    "zod": "^4.6.7"
   },
   "optionalDependencies": {
-    "@babel/parser": "^8.0.6",
-    "@babel/types": "^8.0.6",
-    "@biomejs/js-api": "^6.0.0",
-    "@biomejs/wasm-nodejs": "^2.5.15"
+    "@babel/parser": "^8.1.9",
+    "@babel/types": "^8.1.8",
+    "@biomejs/js-api": "^6.1.0",
+    "@biomejs/wasm-nodejs": "^2.6.12"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.5.15",
+    "@biomejs/biome": "^2.6.12",
     "@types/bun": "latest",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   }
 }
