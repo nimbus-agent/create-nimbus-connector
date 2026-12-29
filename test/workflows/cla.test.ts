@@ -51,6 +51,22 @@ describe("the CLA workflow", () => {
     ).toBe(".github");
   });
 
+  it("checks whoever wrote or opened a pull request after the signatures", () => {
+    const steps = cla.jobs["cla-assistant"]?.steps ?? [];
+    const signing = steps.find((s) => s.uses?.startsWith("contributor-assistant/github-action@"));
+    const authors = steps.at(-1);
+    expect(authors?.uses).toStartWith("nimbus-agent/.github/actions/cla-authors@");
+    // The run of a comment has no pull request; it starts the failed run of the pull request again.
+    expect(authors?.if).toBe("github.event_name == 'pull_request_target'");
+    expect(authors?.with?.["signatures"]).toBe(signing?.with?.["path-to-signatures"]);
+    // The people on the allowlist. Bots need no entry: the step reads the type of the account.
+    expect(authors?.with?.["exceptions"]).toBe(
+      cla.env.CLA_ALLOWLIST.split(",")
+        .filter((login) => !login.includes("*"))
+        .join(","),
+    );
+  });
+
   it("keeps the job name that branch protection requires as a status check", () => {
     // The one assertion here whose failure mode is a repository nobody can merge into.
     //
