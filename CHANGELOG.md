@@ -19,6 +19,13 @@ is written next to the step.
 
 *Nothing pending.*
 
+## [0.20.6](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.20.5...create-nimbus-connector-v0.20.6) (2026-12-30)
+
+
+### Bug Fixes
+
+* support OpenAPI 3.1 nullable scalar unions ([#204](https://github.com/nimbus-agent/create-nimbus-connector/issues/204)) ([69ea6a0](https://github.com/nimbus-agent/create-nimbus-connector/commit/69ea6a0401861260a49b9769932e95e0f7a2453c))
+
 ## [0.20.5](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.20.4...create-nimbus-connector-v0.20.5) (2026-12-29)
 
 
