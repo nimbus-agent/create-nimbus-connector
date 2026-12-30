@@ -14,11 +14,20 @@ import {
   LOOSENED,
   mustAssemble,
   type Raw,
+  renamedNote,
 } from "./assemble.ts";
 
 /* ------------------------------------------------------------------------------------------ *
  * Placeholders
  * ------------------------------------------------------------------------------------------ */
+
+const LIST_RENAMED = renamedNote("zz_widgets_list_widgets", "listWidgets");
+
+/** An operation whose id is already the tool name, so not even the name needs a note. */
+const NOTHING_TO_SAY = onePath("/widgets", "get", {
+  operationId: "zz_widgets_list",
+  summary: "List.",
+});
 
 describe("the placeholders, each of which stands for something no document states", () => {
   it('fills style with "hand-rolled", the only style whose env accessors this wiring emits', () => {
@@ -69,11 +78,13 @@ describe("the placeholders, each of which stands for something no document state
 
   it("gives a tool with no summary the TODO: describe form src/prompt-spec.ts already uses", () => {
     const { spec } = mustAssemble(onePath("/widgets", "get", { operationId: "listWidgets" }));
-    expect(firstTool(spec).description).toBe("TODO: describe listWidgets.");
+    expect(firstTool(spec).description).toBe(
+      ["TODO: describe zz_widgets_list_widgets.", LIST_RENAMED].join("\n"),
+    );
   });
 
   it("leaves a tool with a summary alone", () => {
-    const { spec } = mustAssemble(LIST_WIDGETS);
+    const { spec } = mustAssemble(NOTHING_TO_SAY);
     expect(firstTool(spec).description).toBe("List.");
   });
 
@@ -130,23 +141,27 @@ describe("the notes, which are the only record of what the generated tool does n
 
     const { spec } = mustAssemble(LOOSENED);
     const description = firstTool(spec).description as string;
-    expect(description.split("\n")).toEqual(["List widgets.", ...mapped.mapped.notes]);
+    expect(description.split("\n")).toEqual([
+      "List widgets.",
+      LIST_RENAMED,
+      ...mapped.mapped.notes,
+    ]);
   });
 
   it("appends the notes after the TODO: describe placeholder when the document supplies no summary", () => {
     const { spec } = mustAssemble(onePath("/widgets", "post", { operationId: "createWidget" }, {}));
     const description = firstTool(spec).description as string;
-    expect(description.split("\n")[0]).toBe("TODO: describe createWidget.");
+    expect(description.split("\n")[0]).toBe("TODO: describe zz_widgets_create_widget.");
     expect(description).toContain('TODO: this POST is mapped with no "effect"');
   });
 
   it("reports every note to the caller as well, each naming the tool it came from", () => {
     const { notes } = mustAssemble(LOOSENED);
-    expect(notes).toContain(`listWidgets: ${EXCLUSIVE_BOUND_NOTE}`);
+    expect(notes).toContain(`zz_widgets_list_widgets: ${EXCLUSIVE_BOUND_NOTE}`);
   });
 
   it("reports no notes for an operation with nothing to say", () => {
-    expect(mustAssemble(LIST_WIDGETS).notes).toEqual([]);
+    expect(mustAssemble(NOTHING_TO_SAY).notes).toEqual([]);
   });
 });
 

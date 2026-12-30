@@ -170,8 +170,14 @@ argument any guard in the tool happens to test.
 
 **A guard narrows only the argument it names.** Any *other* optional argument interpolated into
 any path in the tool — the fallthrough `path`, or another guard's own path — must itself be
-guarded, or the generated package will not compile; see [the roadmap's Known
-limitations](./ROADMAP-LIMITATIONS.md) for the uncaught defect this leaves when it isn't.
+guarded by an earlier entry, or the spec is refused.
+
+**Every path is held to this, with or without `pathWhen`.** An argument that is `"optional": true`
+with no `"default"` may stand in a `path`, a guard's `path` or a `preState.path` only where an
+earlier guard has handled its absence: `|enc` on it would not compile, and `|raw` or `|num` would
+request `/x/undefined`. Make it required, give it a `"default"`, or guard it. (`preState.path` has
+no guards, so there it is one of the first two.) An optional boolean is allowed: it is rendered as
+`false`.
 
 **Rejected at parse time:**
 

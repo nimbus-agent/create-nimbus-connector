@@ -159,11 +159,9 @@ connector, `fixtures/mercury.spec.json` for search, `fixtures/zzwrite.spec.json`
 bunx create-nimbus-connector --spec ./acme.spec.json --standalone --dry-run
 ```
 
-**Use it, because it also reports what a real run would refuse.** On the nimbus-mcp-servers target a
-non-empty connector directory is refused without `--force` (and `--dry-run` says so), but a
-**standalone** run has no existence check and no prompt: `writeFiles` creates parent directories and
-writes each file, replacing a connector already there. The two Gateway wiring files refuse to
-overwrite unless you pass `--force`.
+**Use it, because it also reports what a real run would refuse.** A non-empty output directory is
+refused without `--force` on both targets, and `--dry-run` says so. The two Gateway wiring files
+also refuse to overwrite unless you pass `--force`.
 
 ---
 
@@ -330,7 +328,7 @@ flags that shape a write have anything to act on.
 | `--out-dir <path>` | Write somewhere other than the default. The nimbus-mcp-servers checkout is found by walking up from it |
 | `--license <spdx>` | SPDX identifier for the generated `package.json`. **`--standalone` only** — a nimbus-mcp-servers connector is AGPL-3.0-only unconditionally, since it lives in the AGPL repo and imports AGPL code. Rejects npm's `SEE LICENSE IN <file>` form, which is not SPDX |
 | `--gateway-wiring <root>` | Also emit the Gateway wiring skeleton and checklist. nimbus-mcp-servers target only |
-| `--force` | Allow replacement: a non-empty connector directory, an existing root `exports` key, and existing **wiring** files. An error with `--standalone` and no `--gateway-wiring` |
+| `--force` | Allow replacement: a non-empty connector directory, an existing root `exports` key, and existing **wiring** files. |
 | `--from-connector <dir>` | Read an existing connector directory and print its derived spec. Excludes a positional name, `--spec`, `--gateway-wiring`, `--out-dir`, `--standalone`, `--license` and `--dry-run` |
 | `--partial` | With `--from-connector`, print a draft spec (marked so it cannot be generated) instead of only a blocker report. Only valid with `--from-connector` |
 | `--from-openapi <doc>` | Read an OpenAPI 3 document (JSON or YAML) and print the spec for the operations `--op` selects. Excludes a positional name, `--spec`, `--from-connector` and every flag that shapes a write |

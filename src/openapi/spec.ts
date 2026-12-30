@@ -53,6 +53,7 @@
  *   security-scheme-shape      a scheme object missing the field its own `type` requires
  *   security-scheme            a scheme the spec language has no env auth mode for
  *   no-operations              nothing to turn into a tool
+ *   tool-name                  an operationId with no letter or digit to make a tool name from
  *   duplicate-tool-name        two selected operations mapping onto one tool name
  *   spec-rejected              the assembled spec failed the real `parseSpec`/`validateSpec`
  *

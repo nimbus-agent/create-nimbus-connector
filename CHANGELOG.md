@@ -17,6 +17,19 @@ section carries no `###` sub-heading and no bulleted entry. The gate runs before
 `npm publish`, because npm cannot unpublish after 72 hours; the recovery path when it fires
 is written next to the step.
 
+### What a user of this generator has to know
+
+- **A `--standalone` run into a folder that already holds files is refused** and writes nothing. It
+  used to replace every file, and with them the handlers you had filled in. A script that
+  regenerates in place now needs `--force`.
+- **`--from-openapi` names its tools in snake_case, after the connector:** `listWidgets` in a
+  document titled *Acme* becomes `acme_list_widgets`. It used to copy the `operationId`, which
+  nimbus-mcp-servers refuses for most documents. `--op` still takes the `operationId` as written. A
+  spec printed earlier keeps its names.
+- **A spec whose path uses an optional argument with no default is refused**, unless an earlier
+  `pathWhen` entry handles its absence. The package it generated did not compile, or requested
+  `/x/undefined`.
+
 *Nothing pending.*
 
 ## [0.20.6](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.20.5...create-nimbus-connector-v0.20.6) (2026-12-30)

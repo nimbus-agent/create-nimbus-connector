@@ -240,12 +240,36 @@ describe("bun src/cli.ts (the real binary)", () => {
     });
   });
 
-  it("rejects --force with --standalone and no --gateway-wiring, writing nothing", () => {
+  it("a second --standalone run keeps an edited package, and --force replaces it", () => {
     withTempDir((dir) => {
-      const { exitCode, output } = runCli(["--standalone", "--force"], dir);
-      expect(exitCode).toBe(1);
-      expect(output).toContain("--gateway-wiring");
-      expect(existsSync(join(dir, CONNECTOR))).toBe(false);
+      const server = join(dir, CONNECTOR, "src", "server.ts");
+      expect(runCli(["--standalone"], dir).exitCode).toBe(0);
+      const generated = readFileSync(server, "utf8");
+      writeFileSync(server, "// my own handlers\n", "utf8");
+
+      for (const args of [["--standalone"], ["--standalone", "--dry-run"]]) {
+        const { exitCode, output } = runCli(args, dir);
+        expect(exitCode).toBe(1);
+        expect(output).toContain("--force");
+        expect(output).not.toContain("Created");
+        expect(output).not.toContain("Would write");
+        expect(readFileSync(server, "utf8")).toBe("// my own handlers\n");
+      }
+
+      const preview = runCli(["--standalone", "--force", "--dry-run"], dir);
+      expect(preview.exitCode).toBe(0);
+      expect(preview.output).toContain("Would write");
+      expect(readFileSync(server, "utf8")).toBe("// my own handlers\n");
+
+      expect(runCli(["--standalone", "--force"], dir).exitCode).toBe(0);
+      expect(readFileSync(server, "utf8")).toBe(generated);
+    });
+  });
+
+  it("--standalone generates into an empty directory that already exists", () => {
+    withTempDir((dir) => {
+      mkdirSync(join(dir, CONNECTOR), { recursive: true });
+      expect(runCli(["--standalone"], dir).exitCode).toBe(0);
     });
   });
 

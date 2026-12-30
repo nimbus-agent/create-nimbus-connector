@@ -29,8 +29,27 @@ describe("the assembled spec is a spec", () => {
     expect(parsed.name).toBe("zz-widgets");
     expect(parsed.style).toBe("hand-rolled");
     expect(parsed.tools).toHaveLength(1);
-    expect(parsed.tools[0]?.name).toBe("listWidgets");
+    expect(parsed.tools[0]?.name).toBe("zz_widgets_list_widgets");
     expect(parsed.fetchHelper!.headers).toBe(parsed.env[0]?.local);
+  });
+
+  it.each([
+    ["listWidgets", "zz_widgets_list_widgets"],
+    ["repos/list-for-user", "zz_widgets_repos_list_for_user"],
+    ["List all widgets", "zz_widgets_list_all_widgets"],
+    ["getAPIKeyV2", "zz_widgets_get_api_key_v2"],
+    ["zz-widgets.list", "zz_widgets_list"],
+    ["zzWidgetsList", "zz_widgets_list"],
+    ["ZZWidgets", "zz_widgets_zz_widgets"],
+  ])("names the tool of operation %p %p, and says so in a note", (operationId, name) => {
+    const { spec, notes } = mustAssemble(
+      onePath("/widgets", "get", { operationId, summary: "L." }),
+    );
+    expect(toolsOf(spec)[0]?.name).toBe(name);
+    expect(name).toMatch(/^[a-z][a-z0-9_]*$/);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toStartWith(`${name}: TODO: the tool "${name}" is the document's operation `);
+    expect(notes[0]).toContain(JSON.stringify(operationId));
   });
 
   it("passes both for every auth mode, since each one builds a different env entry", () => {
@@ -142,6 +161,24 @@ describe("what cannot be assembled at all", () => {
     if (result.ok) throw new Error("expected refusals");
     expect(kindsOf(result.refusals)).toEqual(["duplicate-tool-name"]);
     expect(detailOf(result.refusals, "duplicate-tool-name")).toContain("listWidgets");
+  });
+
+  it("refuses two operationIds that become one tool name, naming both", () => {
+    const refusals = mustRefuse({
+      "/widgets": { get: { operationId: "listWidgets" } },
+      "/v2/widgets": { get: { operationId: "list-widgets" } },
+    });
+    expect(kindsOf(refusals)).toEqual(["duplicate-tool-name"]);
+    const detail = detailOf(refusals, "duplicate-tool-name");
+    for (const part of ['"listWidgets"', '"list-widgets"', '"zz_widgets_list_widgets"']) {
+      expect(detail).toContain(part);
+    }
+  });
+
+  it("refuses an operationId with no letter or digit, which leaves no tool name", () => {
+    const refusals = mustRefuse(onePath("/widgets", "get", { operationId: "--/--" }));
+    expect(kindsOf(refusals)).toEqual(["tool-name"]);
+    expect(detailOf(refusals, "tool-name")).toContain('"--/--"');
   });
 
   it("refuses a title that slugifies to nothing a connector name can hold", () => {

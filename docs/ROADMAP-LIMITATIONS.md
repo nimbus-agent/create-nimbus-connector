@@ -108,27 +108,6 @@ alone.
   URL-doubling divergence recorded above under *An upstream defect this generator deliberately does
   not reproduce* — a deliberate refusal to reproduce a defect, untouched by this work and not
   proposed for closing. Closing the scheme gap would not move its tier or its file count.
-- **An unguarded optional argument interpolated into a path emits a package that does not
-  typecheck.** An arg with `"optional": true` and no `"default"` is `string | undefined` in the
-  emitted `z.object`, and `renderPath`'s `|enc` mode wraps it in `encodeURIComponent`, which
-  accepts `string | number | boolean`. So `"path": "/x/${arg.a|enc}"` with
-  `"a": { "type": "string", "optional": true }` emits
-  `encodeURIComponent(p.a)` and the generated package fails `tsc` under its own strict
-  `tsconfig.json`. Nothing rejects the spec — the arg IS used, so the unreferenced-arg checks
-  pass, and hoisting does not apply because there is no default to hoist. **A `pathWhen` guard
-  narrows only the arg it names**, so this survives the guard ladder: a tool whose fallthrough
-  path interpolates a *second*, unguarded optional arg takes the block form and still emits the
-  uncompilable call. `fixtures/zzcond.spec.json` compiles only because its one guard happens to
-  cover its one path argument; the emitter does not guarantee that pairing.
-
-  **No gate in the merge gate catches it.** `test/emit/emitted-typecheck.test.ts`'s own header
-  (`:63`) records that hand-rolled and rest-kit `src/server.ts` are compiled nowhere in `bun test`
-  at either target, apart from the servers-target write tools; the read-only-kit × servers cases that *are* compiled there do
-  not include this shape. The since-retired `diff:golden` was a byte comparison against real
-  connectors, and no real connector writes it. Pre-existing and unrelated to the conditional-endpoint work, which
-  neither introduced nor closed it. The cheap close is a read-only-kit × servers case in
-  `emitted-typecheck.test.ts` — that path IS compiled — which would turn this from an
-  uncaught defect into a failing test naming the arg.
 - **A `pathWhen` ladder cannot be combined with a hoisted argument the guards do not read.**
   `renderTool` emits every hoisted-argument const above the guard ladder, and `splitHoists` reads
   a hoist run only off the front of a handler block. A connector that writes the hoist *below* its
@@ -409,12 +388,12 @@ human edits**, and the `TODO:` markers are how it says so.
 - **Search tools do not come from a document.** `impl: "search"`, `filter`, `rows` and `maxLimit`
   describe how a connector presents results to an agent; an OpenAPI operation describes a request.
   Every mapped operation becomes a plain tool.
-- **Tool names are `operationId`s verbatim, and that collides with the Gateway wiring's one
-  convention.** `mapOperation` (`src/openapi/operation/map-operation.ts`) sets `name: op.operationId`, while
-  `emitWiring`'s `findListTool` (`src/emit/wiring.ts`) selects the tool whose name
+- **Tool names come from `operationId`s, and few of them meet the Gateway wiring's one
+  convention.** `toolNameOf` (`src/openapi/spec/identifiers.ts`) writes the connector's name and the
+  id's words in snake_case, while `emitWiring`'s `findListTool` (`src/emit/wiring.ts`) selects the tool whose name
   `endsWith("_list")` and **throws** when none does — the same corpus convention `src/questionnaire.ts`
   defaults a hand-authored tool name to, as `${name}_list`. So a document declaring
-  `operationId: listWidgets` produces a spec `--gateway-wiring` **refuses outright**, not one that
+  `operationId: listWidgets` (`<connector>_list_widgets`) produces a spec `--gateway-wiring` **refuses outright**, not one that
   merely wires the wrong tool. Rename the tool before wiring it.
 - **A refusal names its operation by method and path, not by `operationId`.** `mapOperation` builds
   its refusal context as `` where: `${op.method} ${op.path}` ``, and every refusal routes through

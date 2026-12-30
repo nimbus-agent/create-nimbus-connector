@@ -187,8 +187,8 @@ describe("parseCliArgs", () => {
       expect(parseCliArgs(["acme", "--force"]).force).toBe(true);
     });
 
-    it("rejects --force with --standalone and no --gateway-wiring rather than ignoring it", () => {
-      expect(() => parseCliArgs(["acme", "--standalone", "--force"])).toThrow(/--gateway-wiring/);
+    it("is accepted with --standalone, where it governs a non-empty output directory", () => {
+      expect(parseCliArgs(["acme", "--standalone", "--force"]).force).toBe(true);
     });
   });
 });
