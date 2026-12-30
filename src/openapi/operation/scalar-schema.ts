@@ -35,6 +35,67 @@ export type ArgDecl = {
   values?: string[];
 };
 
+const COMPOSITION_KEYS = ["oneOf", "anyOf", "allOf"] as const;
+// Metadata that does not change which instances a null branch accepts.
+const NULL_BRANCH_KEYS = new Set(["type", "title", "description", "$comment", "examples"]);
+
+/**
+ * Recognize only the scalar subset of nullable JSON Schema unions. Flatten the scalar branch
+ * without dropping sibling constraints. A conflicting keyword would require computing a schema
+ * intersection, so leave that composition to the existing named refusal instead of overwriting it.
+ */
+function nullableScalar(schema: OpenApiSchemaNode): OpenApiSchemaNode | undefined {
+  const composed = COMPOSITION_KEYS.filter((k) => schema[k] !== undefined);
+  if (composed.length === 0 && Array.isArray(schema.type) && schema.type.length === 2) {
+    const type = schema.type.find((t) => t !== "null");
+    if (schema.type.includes("null") && typeof type === "string" && SCALAR_TYPES.has(type)) {
+      return { ...schema, type };
+    }
+    return undefined;
+  }
+  const keyword = composed[0];
+  if (
+    composed.length !== 1 ||
+    keyword === undefined ||
+    keyword === "allOf" ||
+    schema.type !== undefined
+  ) {
+    return undefined;
+  }
+  const branches = schema[keyword];
+  if (!Array.isArray(branches) || branches.length !== 2) return undefined;
+
+  const parsed = branches.map((branch) => OpenApiSchemaNodeSchema.safeParse(branch));
+  if (!parsed[0]?.success || !parsed[1]?.success) return undefined;
+  const nodes = [parsed[0].data, parsed[1].data];
+  const nullBranch = nodes.find(
+    (branch) =>
+      branch.type === "null" && Object.keys(branch).every((key) => NULL_BRANCH_KEYS.has(key)),
+  );
+  const scalarBranch = nodes.find(
+    (branch) =>
+      typeof branch.type === "string" &&
+      SCALAR_TYPES.has(branch.type) &&
+      COMPOSITION_KEYS.every((key) => branch[key] === undefined),
+  );
+  if (nullBranch === undefined || scalarBranch === undefined) return undefined;
+  const flattened = { ...schema };
+  delete flattened[keyword];
+  for (const [key, value] of Object.entries(scalarBranch)) {
+    // Outer annotations describe the argument; unlike constraints, they need not agree.
+    if (NULL_BRANCH_KEYS.has(key) && Object.hasOwn(flattened, key)) continue;
+    if (Object.hasOwn(flattened, key) && !Object.is(flattened[key], value)) return undefined;
+    // Define a data property even for unusual names such as "__proto__".
+    Object.defineProperty(flattened, key, {
+      value,
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+  }
+  return flattened;
+}
+
 /**
  * One scalar schema node as an `ArgSchema` declaration, or `undefined` once it has been refused.
  *
@@ -56,11 +117,10 @@ export function mapScalarSchema(
   if (!parsed.success) {
     return refuse(c, "schema-shape", `${where} has an unreadable schema (${issuesOf(parsed)}).`);
   }
-  const schema = parsed.data;
+  const nullable = nullableScalar(parsed.data);
+  const schema = nullable ?? parsed.data;
 
-  const composed = ["oneOf", "anyOf", "allOf"].filter(
-    (k) => (schema as Record<string, unknown>)[k] !== undefined,
-  );
+  const composed = COMPOSITION_KEYS.filter((k) => schema[k] !== undefined);
   if (composed.length > 0) {
     return refuse(
       c,
@@ -88,7 +148,17 @@ export function mapScalarSchema(
 
   const arg: ArgDecl = { type: scalar.type };
   if (!required) arg.optional = true;
-  if (!applyDefault(schema, arg, where, required, c)) return undefined;
+  if (nullable !== undefined) {
+    note(c, `TODO: ${where} allows null in the document, but the generated tool cannot send null.`);
+  }
+  if (nullable !== undefined && schema.default === null) {
+    note(
+      c,
+      `TODO: ${where} declares a default of null, which is dropped — a tool argument cannot carry it.`,
+    );
+  } else if (!applyDefault(schema, arg, where, required, c)) {
+    return undefined;
+  }
   applyBounds(schema, arg, where, c);
   if (scalar.int === true) arg.int = true;
 
@@ -99,7 +169,19 @@ export function mapScalarSchema(
         "carry — the generated schema does not check it.",
     );
   }
-  if (Array.isArray(schema.enum)) applyEnum(schema.enum, arg, where, c);
+  if (Array.isArray(schema.enum)) {
+    // A nullable union's null enum member is already covered by the null TODO; keep any
+    // representable non-null enum members rather than letting the null widen a string enum.
+    const members = nullable === undefined ? schema.enum : schema.enum.filter((v) => v !== null);
+    if (nullable !== undefined && members.length === 0) {
+      return refuse(
+        c,
+        "schema-type",
+        `${where} declares an enum with no non-null members, so the generated tool cannot send any allowed value.`,
+      );
+    }
+    applyEnum(members, arg, where, c);
+  }
   applyUncarried(schema, where, c);
   return arg;
 }

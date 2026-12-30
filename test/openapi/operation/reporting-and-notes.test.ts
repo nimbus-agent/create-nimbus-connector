@@ -445,3 +445,126 @@ describe("detailOf, the shared refusal reader", () => {
     );
   });
 });
+
+function query(schema: unknown, required = false): Record<string, unknown> {
+  return onePath("/widgets", "get", {
+    parameters: [{ name: "q", in: "query", required, schema }],
+  });
+}
+
+describe("nullable scalar schemas", () => {
+  for (const schema of [
+    { type: ["string", "null"] },
+    { type: ["null", "string"] },
+    { anyOf: [{ type: "string" }, { type: "null" }] },
+    { oneOf: [{ type: "null" }, { type: "string" }] },
+  ]) {
+    it(`maps ${JSON.stringify(schema)} with requiredness unchanged`, () => {
+      const optional = mustMap(query(schema));
+      expect(argsOf(optional)).toEqual({ q: { type: "string", optional: true } });
+      expect(optional.notes.join("\n")).toContain("cannot send null");
+      expect(argsOf(mustMap(query(schema, true)))).toEqual({ q: { type: "string" } });
+    });
+  }
+
+  it("retains scalar-branch constraints and sibling keywords", () => {
+    const mapped = mustMap(
+      query({
+        anyOf: [{ type: "string", enum: ["a", "b"] }, { type: "null" }],
+        format: "custom",
+        default: "b",
+      }),
+    );
+    expect(argsOf(mapped)).toEqual({
+      q: { type: "string", optional: true, default: "b", values: ["a", "b"] },
+    });
+    expect(mapped.notes.join("\n")).toContain('format "custom"');
+  });
+
+  it("maps optional enum unions with distinct inner and outer annotations", () => {
+    for (const keyword of ["anyOf", "oneOf"]) {
+      const mapped = mustMap(
+        query({
+          [keyword]: [
+            { type: "string", enum: ["a", "b"], title: "Color", description: "Enum values" },
+            { type: "null" },
+          ],
+          title: "Q",
+          description: "Selected color",
+        }),
+      );
+      expect(argsOf(mapped)).toEqual({ q: { type: "string", optional: true, values: ["a", "b"] } });
+      expect(mapped.notes.join("\n")).toContain("cannot send null");
+    }
+  });
+
+  it("maps nullable integer body properties with preserved bounds and drops a null default", () => {
+    const mapped = mustMap(
+      onePath("/widgets", "post", {
+        requestBody: {
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["count"],
+                properties: {
+                  count: {
+                    oneOf: [{ type: "integer", minimum: 2 }, { type: "null" }],
+                    maximum: 10,
+                    default: null,
+                  },
+                },
+              },
+            },
+          },
+        },
+      }),
+    );
+    expect(argsOf(mapped)).toEqual({ count: { type: "number", int: true, min: 2, max: 10 } });
+    expect(mapped.notes.join("\n")).toContain("default of null");
+    expect(mapped.notes.join("\n")).toContain("cannot send null");
+  });
+
+  it("refuses non-null unions, nested types, multi-arm compositions and conflicting constraints", () => {
+    for (const schema of [
+      { type: ["string", "number"] },
+      { type: ["object", "null"] },
+      { type: ["array", "null"] },
+    ]) {
+      expect(kindsOf(mustRefuse(query(schema)))).toEqual(["schema-type"]);
+    }
+    for (const schema of [
+      { anyOf: [{ type: "string" }, { type: "number" }] },
+      { anyOf: [{ type: "object" }, { type: "null" }] },
+      { anyOf: [{ type: "string" }, { type: "null" }, { type: "boolean" }] },
+      { anyOf: [{ type: "string" }, { type: "null" }], allOf: [{ type: "string" }] },
+      { anyOf: [{ type: "number", minimum: 3 }, { type: "null" }], minimum: 4 },
+      { anyOf: [{ type: "string", anyOf: [{ type: "string" }] }, { type: "null" }] },
+    ]) {
+      expect(kindsOf(mustRefuse(query(schema)))).toEqual(["schema-composition"]);
+    }
+  });
+
+  it("retains the non-null values of a nullable string enum", () => {
+    for (const schema of [
+      { type: ["string", "null"], enum: ["a", null, "b"] },
+      {
+        anyOf: [{ type: "string" }, { type: "null", description: "No value." }],
+        enum: [null, "a", "b"],
+      },
+    ]) {
+      const mapped = mustMap(query(schema));
+      expect(argsOf(mapped)).toEqual({ q: { type: "string", optional: true, values: ["a", "b"] } });
+      expect(mapped.notes.join("\n")).toContain("cannot send null");
+    }
+    expect(kindsOf(mustRefuse(query({ type: ["string", "null"], enum: [null] })))).toEqual([
+      "schema-type",
+    ]);
+  });
+
+  it("still refuses a null default when the schema does not allow null", () => {
+    expect(kindsOf(mustRefuse(query({ type: "string", default: null })))).toEqual([
+      "schema-default",
+    ]);
+  });
+});
