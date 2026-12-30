@@ -17,6 +17,15 @@ section carries no `###` sub-heading and no bulleted entry. The gate runs before
 `npm publish`, because npm cannot unpublish after 72 hours; the recovery path when it fires
 is written next to the step.
 
+*Nothing pending.*
+
+## [0.20.7](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.20.6...create-nimbus-connector-v0.20.7) (2026-12-30)
+
+
+### Bug Fixes
+
+* keep an edited standalone package, and give OpenAPI tools valid names ([#213](https://github.com/nimbus-agent/create-nimbus-connector/issues/213)) ([befe47d](https://github.com/nimbus-agent/create-nimbus-connector/commit/befe47d3adab8053d0e3f4ae3906ac783a5c00b1))
+
 ### What a user of this generator has to know
 
 - **A `--standalone` run into a folder that already holds files is refused** and writes nothing. It
@@ -29,8 +38,6 @@ is written next to the step.
 - **A spec whose path uses an optional argument with no default is refused**, unless an earlier
   `pathWhen` entry handles its absence. The package it generated did not compile, or requested
   `/x/undefined`.
-
-*Nothing pending.*
 
 ## [0.20.6](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.20.5...create-nimbus-connector-v0.20.6) (2026-12-30)
 
