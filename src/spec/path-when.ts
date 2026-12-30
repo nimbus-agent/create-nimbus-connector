@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import type { ArgSchema } from "./args.ts";
-import { parsePathTemplate } from "./path-template.ts";
+import { type PathSegment, parsePathTemplate } from "./path-template.ts";
 import {
   type AddQueryIssue,
   canOmitQueryValue,
@@ -52,12 +52,59 @@ export const PathWhenSchema = z.strictObject({
 
 export type PathWhen = z.infer<typeof PathWhenSchema>;
 
-/** The fields of a tool its `pathWhen` rules read. */
+/** The fields of a tool its path-argument rules read. */
 interface GuardedTool {
+  name: string;
+  path?: string | undefined;
+  preState?: { path?: string | undefined } | undefined;
   impl: string;
   method: string;
   args: Readonly<Record<string, z.infer<typeof ArgSchema>>>;
-  pathWhen?: PathWhen[];
+  pathWhen?: PathWhen[] | undefined;
+}
+
+/**
+ * Refuses an argument a caller can leave out where a path would interpolate it.
+ *
+ * `|enc` on one does not compile (`encodeURIComponent` takes no `undefined`), and `|raw` and
+ * `|num` compile and request `/x/undefined`. `canOmitQueryValue` is the one answer to "can it be
+ * left out": it is what lets an optional boolean through, which is rendered as `false`.
+ *
+ * `present` holds the arguments an earlier guard has already tested, so they have a value here.
+ * An undeclared argument and a template that does not parse are `validateToolPath`'s to report.
+ */
+function checkPathArgs(
+  t: GuardedTool,
+  template: string,
+  at: (string | number)[],
+  present: ReadonlySet<string>,
+  add: AddQueryIssue,
+): void {
+  let segments: PathSegment[];
+  try {
+    segments = parsePathTemplate(template);
+  } catch {
+    return;
+  }
+  const reported = new Set<string>();
+  for (const seg of segments) {
+    if (seg.kind !== "arg" || present.has(seg.name) || reported.has(seg.name)) continue;
+    const arg = Object.hasOwn(t.args, seg.name) ? t.args[seg.name] : undefined;
+    if (arg === undefined || !canOmitQueryValue(arg)) continue;
+    reported.add(seg.name);
+    // A before-state read is one GET with no ladder in front of it, so a guard cannot help there.
+    const guard =
+      at[0] === "preState"
+        ? ""
+        : `, or guard it with an earlier "pathWhen" entry ({ "absent": ${JSON.stringify(seg.name)}, … })`;
+    add({
+      path: at,
+      message:
+        `tool ${JSON.stringify(t.name)} interpolates arg ${JSON.stringify(seg.name)} into ` +
+        `"${at.join(".")}", but that arg is optional with no default, so a call without it would ` +
+        `have no value to put in the URL — make it required, give it a "default"${guard}`,
+    });
+  }
 }
 
 /**
@@ -128,8 +175,9 @@ function checkGuardQuery(
 }
 
 /**
- * Every `pathWhen` rule of one tool: its shape first, then each guard in order. A guard is judged
- * knowing which arguments the guards before it already tested.
+ * Every `pathWhen` rule of one tool: its shape first, then each guard in order, then the paths
+ * that follow. A guard, and the tool's own `path` after the last one, is judged knowing which
+ * arguments the guards before it already tested.
  */
 export function checkPathWhen(t: GuardedTool, add: AddQueryIssue): void {
   if (checkPathWhenShape(t, add)) return;
@@ -137,6 +185,10 @@ export function checkPathWhen(t: GuardedTool, add: AddQueryIssue): void {
   (t.pathWhen ?? []).forEach((g, i) => {
     checkPathGuard(t, g, i, guarded, add);
   });
+  if (t.path !== undefined) checkPathArgs(t, t.path, ["path"], guarded, add);
+  if (t.preState?.path !== undefined) {
+    checkPathArgs(t, t.preState.path, ["preState", "path"], new Set(), add);
+  }
 }
 
 /** One guard. It records the argument it tests in `guarded`, once that test is a legal one. */
@@ -186,6 +238,9 @@ function checkPathGuard(
   }
   guarded.add(g.absent);
   checkGuardQuery(t, g, i, add);
+  // `guarded` holds this guard's own arg too: a path that uses it is refused just below, in words
+  // about the guard, and one mistake is one issue.
+  checkPathArgs(t, g.path, ["pathWhen", i, "path"], guarded, add);
 
   // POSITIONAL, not global. Guard i may reference any arg EXCEPT the one it tests: reaching
   // guard i means every earlier guard's test was false, so those args are non-undefined here.

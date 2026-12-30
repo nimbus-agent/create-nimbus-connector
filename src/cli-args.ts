@@ -24,8 +24,8 @@ export type CliOptions = {
   /** --gateway-wiring <nimbus-root>: opt-in, off by default. See emitWiring's module doc. */
   gatewayWiring?: string;
   /**
-   * Fix round 1, CRITICAL 2: --gateway-wiring refuses to overwrite an existing target file
-   * (a hand-authored real connector, or Gateway wiring already filled in) unless this is set.
+   * Overwrite what a run otherwise refuses to replace: a non-empty output directory, an existing
+   * root package.json export, and --gateway-wiring files that already exist.
    */
   force: boolean;
   /** --from-connector <dir>: read an existing connector directory and print its derived spec. */
@@ -400,15 +400,6 @@ function assertFlagPrerequisites(opts: CliOptions): void {
         `connector is ${SERVERS_LICENSE} unconditionally, because it lives inside the AGPL ` +
         `nimbus-mcp-servers repo and imports AGPL code from ../../shared/*. Add --standalone, or ` +
         `drop --license.`,
-    );
-  }
-  // --force has two jobs: replace an existing root package.json export key (servers target) and
-  // overwrite --gateway-wiring files. --standalone without --gateway-wiring has neither.
-  if (opts.force && opts.standalone && opts.gatewayWiring === undefined) {
-    throw new Error(
-      "--force replaces a root package.json export or overwrites --gateway-wiring files, and a " +
-        "--standalone package with no --gateway-wiring has neither. Drop --force, or add " +
-        "--gateway-wiring.",
     );
   }
   if (opts.partial && opts.fromConnector === undefined) {

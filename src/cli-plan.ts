@@ -115,9 +115,9 @@ Flags:
   --standalone             emit a self-contained package importing @nimbus-dev/sdk
   --license <id>           SPDX licence for --standalone output (default: UNLICENSED)
   --gateway-wiring <root>  also emit Nimbus Gateway sync/mapping skeletons (servers target only)
-  --force                  allow overwriting: a non-empty connector directory (servers
-                           target, with or without a checkout), an existing root
-                           package.json export, and --gateway-wiring target files
+  --force                  allow overwriting: a non-empty output directory (either
+                           target), an existing root package.json export, and
+                           --gateway-wiring target files
   --from-connector <dir>   read an existing connector directory and print its spec
   --partial                with --from-connector, emit a DRAFT spec instead of a blocker report
   --from-openapi <doc>     read an OpenAPI 3 document (JSON or YAML) and print a spec
@@ -262,8 +262,8 @@ export function readRootPackage(root: string): string {
 }
 
 /**
- * A servers-target connector directory that already holds files is somebody's connector: refuse
- * before any write unless --force. An empty one is fine. Standalone behaviour is unchanged.
+ * An output directory that already holds files is somebody's connector, on either target: refuse
+ * before any write unless --force. An empty one is fine.
  */
 export function assertOutDirReplaceable(outDir: string, force: boolean): void {
   if (!existsSync(outDir)) return;

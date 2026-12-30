@@ -213,9 +213,9 @@ function planGeneration(opts: CliOptions, spec: ConnectorSpec): GenerationPlan {
   // (so --out-dir <root>/connectors/<name> still registers the export), otherwise from cwd.
   const root = opts.standalone ? undefined : findServersRoot(opts.outDir ?? process.cwd());
   const outDir = resolveOutDir(opts, spec.name, root);
-  if (!opts.standalone) assertOutDirReplaceable(outDir, opts.force);
+  assertOutDirReplaceable(outDir, opts.force);
   // Read before anything is written: after writeFiles every target directory holds files.
-  const dirExisted = !opts.standalone && holdsFiles(outDir);
+  const dirExisted = holdsFiles(outDir);
   const checkout = root === undefined ? undefined : { root, pkgText: readRootPackage(root) };
   const ranges: DependencyRanges | undefined =
     root === undefined ? undefined : readDependencyRanges(root);

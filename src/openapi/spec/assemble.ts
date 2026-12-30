@@ -7,7 +7,7 @@ import { mapOperation, type Refusal } from "../operation.ts";
 import type { OpenApiDocument } from "../schema.ts";
 import { type Collected, refuse } from "./collected.ts";
 import { envEntry, readCredential } from "./credential.ts";
-import { derivedIdentifier, ENV_LOCAL, slugifyConnectorName } from "./identifiers.ts";
+import { derivedIdentifier, ENV_LOCAL, slugifyConnectorName, toolNameOf } from "./identifiers.ts";
 import { readServer } from "./server.ts";
 
 export type Assembled =
@@ -93,25 +93,34 @@ function foldNotes(
   return { name: tool.name, description: [base, ...notes].join("\n"), ...rest };
 }
 
+/** What a tool's author must know when its name is not the document's `operationId`. */
+function renamedNote(name: string, operationId: string): string[] {
+  if (name === operationId) return [];
+  return [
+    `TODO: the tool "${name}" is the document's operation ${JSON.stringify(operationId)}, renamed ` +
+      "because a tool name must be snake_case and start with the connector's name. The request is " +
+      "unchanged.",
+  ];
+}
+
 /**
  * Every selected operation as a tool, in the order they were selected.
  *
  * A refusing operation contributes its refusals and no tool, and the loop continues — one run
  * names every operation standing in the way.
  *
- * **The duplicate check has exactly one reachable cause, and it is worth stating which, because
- * the obvious one does not exist.** No slugification of `operationId` happens anywhere in this
- * pipeline: `mapOperation` sets `name: op.operationId` verbatim (see the tool object it builds),
- * and `listOperations` already refuses `duplicate-operation-id` before any of them reach here. So
- * two DISTINCT operationIds can never collide onto one tool name, and a check written for that
- * cause would be unreachable. What is reachable is the same operation arriving twice — `--op` is
- * repeatable, so `--op x --op x` hands this function one operation in two slots. That is what the
- * refusal is for, and what its test drives. If a later change ever does slugify tool names, this
- * comment is the thing that has to move with it.
+ * `mapOperation` names a tool after its `operationId`, unchanged; the name it is given here is
+ * `toolNameOf`'s, with a note when the two differ. Without a connector name (its refusal is already
+ * recorded, so no spec comes out) the id stays as it is.
+ *
+ * **The duplicate check has two causes.** Two different operationIds can become one tool name
+ * (`listWidgets` and `list-widgets`), and `--op` is repeatable, so `--op x --op x` hands this
+ * function one operation in two slots. The refusal names both ids, which tells them apart.
  */
 function assembleTools(
   doc: OpenApiDocument,
   ops: readonly Operation[],
+  connector: string | undefined,
   c: Collected,
 ): Record<string, unknown>[] {
   if (ops.length === 0) {
@@ -126,26 +135,40 @@ function assembleTools(
   }
 
   const tools: Record<string, unknown>[] = [];
-  const seen = new Set<string>();
+  /** Tool name to the operationId that took it. */
+  const seen = new Map<string, string>();
   for (const op of ops) {
     const mapped = mapOperation(op, doc);
     if (!mapped.ok) {
       c.refusals.push(...mapped.refusals);
       continue;
     }
-    const name = String(mapped.mapped.tool.name);
-    if (seen.has(name)) {
+    const id = op.operationId;
+    const name = connector === undefined ? id : toolNameOf(connector, id);
+    if (name === undefined) {
+      refuse(
+        c,
+        "tool-name",
+        `operationId ${JSON.stringify(id)} has no letter or digit in it, so there is nothing to ` +
+          "make a tool name from.",
+      );
+      continue;
+    }
+    const first = seen.get(name);
+    if (first !== undefined) {
       refuse(
         c,
         "duplicate-tool-name",
-        `two selected operations both map onto the tool name "${name}". Tool names are unique ` +
+        `two selected operations (operationIds ${JSON.stringify(first)} and ` +
+          `${JSON.stringify(id)}) both map onto the tool name "${name}". Tool names are unique ` +
           "within a connector, so one of them would silently replace the other.",
       );
       continue;
     }
-    seen.add(name);
-    for (const note of mapped.mapped.notes) c.notes.push(`${name}: ${note}`);
-    tools.push(foldNotes(mapped.mapped.tool, mapped.mapped.notes));
+    seen.set(name, id);
+    const notes = [...renamedNote(name, id), ...mapped.mapped.notes];
+    for (const note of notes) c.notes.push(`${name}: ${note}`);
+    tools.push(foldNotes({ ...mapped.mapped.tool, name }, notes));
   }
   return tools;
 }
@@ -188,7 +211,7 @@ export function assembleSpec(doc: OpenApiDocument, ops: readonly Operation[]): A
   // nothing the name supplies (see `Credential`), so a document with a nameless title AND no
   // security scheme has two independent faults and reports both.
   const credential = readCredential(doc, c);
-  const tools = assembleTools(doc, ops, c);
+  const tools = assembleTools(doc, ops, name, c);
 
   // Each of the four pushes a refusal on its way out, so this narrowing can never return an empty
   // refusal list. The second check is what catches an operation-level refusal, where all four

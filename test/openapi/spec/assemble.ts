@@ -12,6 +12,11 @@ export const LIST_WIDGETS = {
   "/widgets": { get: { operationId: "listWidgets", summary: "List." } },
 };
 
+/** The note every tool named after `listWidgets` or `createWidget` carries: see `toolNameOf`. */
+export const renamedNote = (name: string, operationId: string): string =>
+  `TODO: the tool "${name}" is the document's operation "${operationId}", renamed because a tool ` +
+  "name must be snake_case and start with the connector's name. The request is unchanged.";
+
 /**
  * A document carrying a readable server and a readable security scheme, so a case that is about
  * neither does not have to restate both. `extra` is spread last, so a case that IS about one of

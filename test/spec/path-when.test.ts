@@ -186,9 +186,10 @@ describe("ToolSchema pathWhen guards", () => {
         ],
       });
 
-    // The paired control: the SAME spec without pathWhen parses. Without it, a rest-kit spec that
+    // The paired control: the SAME spec without pathWhen parses, once its path no longer needs
+    // the argument the guard was there for. Without it, a rest-kit spec that
     // became invalid for some unrelated reason would keep this test green while proving nothing.
-    expect(restKit({})).not.toThrow();
+    expect(restKit({ path: "/builds" })).not.toThrow();
 
     expect(restKit({ pathWhen: [{ absent: "buildId", path: "/builds" }] })).toThrow(
       /"rest-kit" cannot declare "pathWhen"/,
@@ -267,5 +268,109 @@ describe("ToolSchema pathWhen guards", () => {
         }),
       ).toThrow(/only on a GET tool/);
     });
+  });
+});
+
+describe("an argument a caller can leave out, inside a path", () => {
+  type Args = Record<string, Record<string, unknown>>;
+  const optional = { type: "string", optional: true };
+  const messages = (tool: Record<string, unknown>, args: Args): string[] => {
+    const r = ToolSchema.safeParse({ name: "acme_get", description: "Get.", args, ...tool });
+    return r.success ? [] : r.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
+  };
+
+  it.each(["raw", "enc", "num"])(
+    "is refused in |%s, naming the tool, the argument and the ways out",
+    (mode) => {
+      const type = mode === "num" ? "number" : "string";
+      const found = messages({ path: `/x/\${arg.a|${mode}}` }, { a: { type, optional: true } });
+      expect(found).toHaveLength(1);
+      expect(found[0]).toStartWith('path: tool "acme_get" interpolates arg "a"');
+      for (const way of ["make it required", '"default"', '"pathWhen"', '"absent": "a"']) {
+        expect(found[0]).toContain(way);
+      }
+    },
+  );
+
+  it("is reported once however often one path uses it", () => {
+    expect(messages({ path: "/x/${arg.a|enc}/${arg.a|enc}" }, { a: optional })).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      "an optional boolean in |bool, rendered as false",
+      "/x/${arg.a|bool}",
+      { type: "boolean", optional: true },
+    ],
+    ["one with a default", "/x/${arg.a|enc}", { ...optional, default: "d" }],
+    ["a required one", "/x/${arg.a|enc}", { type: "string" }],
+  ])("allows %s", (_what, path, a) => {
+    expect(messages({ path }, { a })).toEqual([]);
+  });
+
+  it("allows it after a guard that handles its absence, in a later guard and in the path", () => {
+    expect(
+      messages(
+        {
+          path: "/c/${arg.a|enc}/${arg.b|enc}",
+          pathWhen: [
+            { absent: "a", path: "/c" },
+            { absent: "b", path: "/c/${arg.a|enc}" },
+          ],
+        },
+        { a: optional, b: optional },
+      ),
+    ).toEqual([]);
+  });
+
+  it("refuses it after a guard for another argument", () => {
+    const found = messages(
+      { path: "/x/${arg.a|enc}", pathWhen: [{ absent: "b", path: "/x" }] },
+      { a: optional, b: optional },
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0]).toStartWith("path: ");
+  });
+
+  it("refuses it in a guard that runs before the one that tests it", () => {
+    const found = messages(
+      {
+        path: "/c/${arg.a|enc}/${arg.b|enc}",
+        pathWhen: [
+          { absent: "b", path: "/c/${arg.a|enc}" },
+          { absent: "a", path: "/c" },
+        ],
+      },
+      { a: optional, b: optional },
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0]).toStartWith("pathWhen.0.path: ");
+  });
+
+  it("reports an argument in its own guard's path once, in the guard's own words", () => {
+    const found = messages(
+      { path: "/x/${arg.a|enc}", pathWhen: [{ absent: "a", path: "/x/${arg.a|enc}" }] },
+      { a: optional },
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain("the arg it tests for absence");
+  });
+
+  it("refuses it in a before-state read, where no guard can help", () => {
+    const found = messages(
+      {
+        path: "/x",
+        method: "DELETE",
+        effect: "delete",
+        mutates: "item.delete",
+        recoverable: false,
+        scopeTarget: { kind: "item", arg: "id" },
+        preState: { path: "/x/${arg.a|enc}" },
+      },
+      { id: { type: "string" }, a: optional },
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0]).toStartWith("preState.path: ");
+    expect(found[0]).not.toContain("pathWhen");
   });
 });

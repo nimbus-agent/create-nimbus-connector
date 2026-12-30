@@ -40,6 +40,27 @@ export function slugifyConnectorName(title: string): string {
 }
 
 /**
+ * An `operationId` as a tool name: `<connector>_<words>`, in the snake_case nimbus-mcp-servers
+ * requires of every tool, or `undefined` when the id has no letter or digit to make a word from.
+ *
+ * `listWidgets`, `repos/list-for-user` and `List all widgets` are all ordinary ids. A run of
+ * capitals is one word (`getAPIKey` is `get_api_key`). An id that already starts with the
+ * connector's name is not given it twice.
+ */
+export function toolNameOf(connector: string, operationId: string): string | undefined {
+  const words = operationId
+    .replaceAll(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replaceAll(/([A-Z])([A-Z][a-z])/g, "$1_$2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word !== "")
+    .join("_");
+  if (words === "") return undefined;
+  const prefix = `${connector.replaceAll("-", "_")}_`;
+  return words.startsWith(prefix) ? words : `${prefix}${words}`;
+}
+
+/**
  * One derived module-scope name, or `undefined` once it has been refused.
  *
  * Two conditions, one refusal, because they are one question — "can the spec language hold this

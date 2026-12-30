@@ -124,7 +124,7 @@ describe("--from-openapi --list-operations", () => {
       const valid = runCliBare(["--from-openapi", doc, "--op", "listWidgets"], dir);
       expect(valid.exitCode).toBe(0);
       expect(JSON.parse(valid.stdout).tools.map((tool: { name: string }) => tool.name)).toEqual([
-        "listWidgets",
+        "zz_widgets_list_widgets",
       ]);
       const { exitCode, stdout, stderr } = runCliBare(
         ["--from-openapi", doc, "--op", "getWidget"],
@@ -229,7 +229,10 @@ describe("--from-openapi --op", () => {
       // The assertion the brief asks for: parse it, then run it through the real spec language.
       const spec = parseSpec(JSON.parse(stdout));
       expect(spec.name).toBe("zz-widgets");
-      expect(spec.tools.map((t) => t.name)).toEqual(["listWidgets", "getWidget"]);
+      expect(spec.tools.map((t) => t.name)).toEqual([
+        "zz_widgets_list_widgets",
+        "zz_widgets_get_widget",
+      ]);
       expect(spec.fetchHelper!.base).toBe("https://api.zzwidgets.test/v1");
       expect(spec.network).toEqual(["api.zzwidgets.test"]);
 
@@ -257,7 +260,7 @@ describe("--from-openapi --op", () => {
       // A note leaking into stdout would break this parse, which is the point of asserting it
       // here rather than asserting stdout "starts with {".
       const printed = JSON.parse(stdout) as { tools: { name: string }[] };
-      expect(printed.tools.map((t) => t.name)).toEqual(["createWidget"]);
+      expect(printed.tools.map((t) => t.name)).toEqual(["zz_widgets_create_widget"]);
       // createWidget is a POST, so the printed spec carries the write-safety placeholders and is
       // REFUSED by parseSpec until they are replaced — which is the point of them, and why this
       // cannot assert a clean parse the way it did before the placeholders existed.
