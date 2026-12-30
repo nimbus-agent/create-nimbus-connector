@@ -32,6 +32,13 @@ is written next to the step.
 
 *Nothing pending.*
 
+## [0.20.7](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.20.6...create-nimbus-connector-v0.20.7) (2026-12-30)
+
+
+### Bug Fixes
+
+* keep an edited standalone package, and give OpenAPI tools valid names ([#213](https://github.com/nimbus-agent/create-nimbus-connector/issues/213)) ([befe47d](https://github.com/nimbus-agent/create-nimbus-connector/commit/befe47d3adab8053d0e3f4ae3906ac783a5c00b1))
+
 ## [0.20.6](https://github.com/nimbus-agent/create-nimbus-connector/compare/create-nimbus-connector-v0.20.5...create-nimbus-connector-v0.20.6) (2026-12-30)
 
 
